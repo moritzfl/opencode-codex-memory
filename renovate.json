@@ -13,6 +13,13 @@
       "matchDepTypes": ["devDependencies"],
       "matchPackageNames": ["@opentui/core", "@opentui/solid"],
       "groupName": "OpenTUI"
+    },
+    {
+      "description": "Keep Solid within the peer range supported by @opentui/solid.",
+      "matchManagers": ["bun"],
+      "matchDepTypes": ["devDependencies"],
+      "matchPackageNames": ["solid-js"],
+      "allowedVersions": "^1.9.12"
     }
   ]
 }
