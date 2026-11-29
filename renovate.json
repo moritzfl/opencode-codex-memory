@@ -15,11 +15,12 @@
       "groupName": "OpenTUI"
     },
     {
-      "description": "Keep Solid within the peer range supported by @opentui/solid.",
+      "description": "Review OpenTUI peer compatibility before approving Solid major updates.",
       "matchManagers": ["bun"],
       "matchDepTypes": ["devDependencies"],
       "matchPackageNames": ["solid-js"],
-      "allowedVersions": "^1.9.12"
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
     }
   ]
 }
