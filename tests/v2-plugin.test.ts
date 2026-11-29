@@ -163,7 +163,12 @@ describe("v2 setup", () => {
       dependencies?: Record<string, string>
       peerDependencies?: Record<string, string>
     }
-    const ts = require("typescript") as typeof import("typescript")
+    const transpilers = {
+      ts: new Bun.Transpiler({ loader: "ts" }),
+      // Classic JSX avoids injecting a synthetic JSX runtime into the import scan.
+      tsx: new Bun.Transpiler({ loader: "tsx", tsconfig: { compilerOptions: { jsx: "react" } } }),
+    }
+    const scanner = new Bun.Transpiler({ loader: "js" })
     const { builtinModules } = require("node:module") as { builtinModules: string[] }
     const builtins = new Set([...builtinModules, ...builtinModules.map((m) => `node:${m}`)])
 
@@ -179,18 +184,15 @@ describe("v2 setup", () => {
           continue
         }
         if (!/\.tsx?$/.test(entry.name)) continue
-        const emitted = ts.transpileModule(fs.readFileSync(full, "utf8"), {
-          fileName: full,
-          compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext, jsx: ts.JsxEmit.Preserve },
-        }).outputText
-        const info = ts.preProcessFile(emitted, true, true)
-        for (const ref of info.importedFiles) bare.add(ref.fileName)
+        const transpiler = entry.name.endsWith(".tsx") ? transpilers.tsx : transpilers.ts
+        const emitted = transpiler.transformSync(fs.readFileSync(full, "utf8"))
+        for (const ref of scanner.scanImports(emitted)) bare.add(ref.path)
       }
     }
     for (const root of ["src", "tools"]) walk(path.join(import.meta.dir, "..", root))
     for (const entry of ["server.js", "tui.js"]) {
       const source = fs.readFileSync(path.join(import.meta.dir, "..", entry), "utf8")
-      for (const ref of ts.preProcessFile(source, true, true).importedFiles) bare.add(ref.fileName)
+      for (const ref of scanner.scanImports(source)) bare.add(ref.path)
     }
 
     // These exact specifiers are supplied by the V2 host. An arbitrary optional

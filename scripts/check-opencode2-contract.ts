@@ -401,6 +401,8 @@ async function main(): Promise<void> {
             [
               path.join(root, "node_modules", ".bin", "tsc"),
               "--noEmit",
+              "--types",
+              "node",
               "--skipLibCheck",
               "false",
               "--module",

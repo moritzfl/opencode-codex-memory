@@ -15,7 +15,6 @@
     "jsxImportSource": "@opentui/solid",
     "outDir": "dist",
     "rootDir": ".",
-    "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"]
     }
