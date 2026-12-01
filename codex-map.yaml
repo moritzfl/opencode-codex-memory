@@ -16,8 +16,12 @@
 #   read-path, or job-level partitioning. See consolidation.md mapping note.
 
 # codex commit this map was last verified against.
-codex_ref: d18dddd984247ee852af1d5cc9e7b683b5963205
-codex_ref_date: 2026-11-24
+codex_ref: 624fdeeceef695398d120bbcac02eb5e67d6ce7b
+codex_ref_date: 2026-12-01
+# Since d18dddd984: memory tool changes simplify Rust executor lifetimes
+# (#64159); the memory writer change is Bazel test wiring (#63773).
+# The configurable context spill limit applies to Codex MCP hooks (#63922).
+# No memory port required.
 # Since 553c7f8e: rollout events gained metadata but remain excluded from
 # extraction. Removed SQLite listing helpers were unused by the port, which
 # discovers sessions via the host API. New output budgets apply to Codex
