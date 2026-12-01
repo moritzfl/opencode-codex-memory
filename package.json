@@ -66,14 +66,14 @@
   "license": "Apache-2.0",
   "dependencies": {
     "@opencode-ai/plugin": "1.19.6",
-    "@opencode/client": "2.4.2",
+    "@opencode/client": "2.4.3",
     "diff": "9.0.0",
     "isomorphic-git": "1.44.20",
     "xdg-basedir": "5.1.0"
   },
   "devDependencies": {
-    "@opencode/plugin": "2.4.2",
-    "@opencode/theme": "2.4.2",
+    "@opencode/plugin": "2.4.3",
+    "@opencode/theme": "2.4.3",
     "@opentui/core": "0.9.12",
     "@opentui/solid": "0.9.12",
     "@types/bun": "1.4.5",
