@@ -7,10 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-02
+
 ### Added
 
-- OpenCode Desktop has a Memory panel with live status, session and global
-  learning controls, recall, manual consolidation, and confirmed reset.
+- OpenCode Desktop 2.4.2 or later has a Memory panel with live status,
+  session and global learning controls, recall, manual consolidation, and
+  confirmed reset.
 
 ## [0.10.3] - 2026-11-24
 
@@ -1098,7 +1101,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Initial public development release. All stages (0–5) implemented and tested. Ready for manual end-to-end testing against the official opencode release.
 
-[Unreleased]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.10.3...HEAD
+[Unreleased]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.10.3...v0.11.0
 [0.10.3]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.10.0...v0.10.1

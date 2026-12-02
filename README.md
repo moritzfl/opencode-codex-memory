@@ -34,7 +34,7 @@ to your existing global `~/.config/opencode/opencode.jsonc` or `opencode.json`
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": [{ "package": "opencode-codex-memory@0.10.3" }],
+  "plugins": [{ "package": "opencode-codex-memory@0.11.0" }],
 }
 ```
 
@@ -43,7 +43,7 @@ to your existing global `~/.config/opencode/opencode.jsonc` or `opencode.json`
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": ["opencode-codex-memory@0.10.3"]
+  "plugin": ["opencode-codex-memory@0.11.0"]
 }
 ```
 
@@ -63,9 +63,9 @@ On OpenCode 1.x, restart OpenCode. If an IDE or another app manages your
 OpenCode server, restart that server too.
 
 Start a conversation and ask **“Check my memory status.”** The agent can run
-`memory_inspect` to show progress and any warnings. In OpenCode 2's terminal
-and Desktop apps, [**`/memory-inspect`**](./docs/usage.md#memory-panel) also
-opens the Memory panel.
+`memory_inspect` to show progress and any warnings.
+[**`/memory-inspect`**](./docs/usage.md#memory-panel) opens the Memory panel in
+the OpenCode 2 terminal UI and in OpenCode Desktop 2.4.2 or later.
 
 ## Try it
 
