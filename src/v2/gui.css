@@ -1,0 +1,117 @@
+.oc-memory-panel {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  min-block-size: 0;
+  color: var(--v2-text-text-base);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.oc-memory-panel[data-global] {
+  max-block-size: 70dvh;
+}
+
+.oc-memory-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 12px 4px 16px;
+  border-block-end: 1px solid var(--v2-border-border-weak);
+  font-weight: 500;
+}
+
+.oc-memory-body {
+  overflow-y: auto;
+  padding: 12px 16px 16px;
+}
+
+.oc-memory-body > * + * {
+  margin-block-start: 16px;
+}
+
+.oc-memory-panel h3,
+.oc-memory-panel h4 {
+  margin-block-end: 6px;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.oc-memory-panel h4 {
+  margin-block-start: 10px;
+}
+
+.oc-memory-panel p,
+.oc-memory-panel dt {
+  color: var(--v2-text-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.oc-memory-notice {
+  padding: 8px;
+  color: var(--v2-text-text-muted);
+}
+
+.oc-memory-control,
+.oc-memory-values > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-block: 7px;
+  border-block-end: 1px solid var(--v2-border-border-weak);
+}
+
+.oc-memory-control {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.oc-memory-control > :first-child {
+  flex: 1 1 9rem;
+}
+
+.oc-memory-control > :last-child {
+  flex-shrink: 0;
+}
+
+.oc-memory-control strong {
+  font-weight: 500;
+}
+
+.oc-memory-values dd {
+  max-inline-size: 60%;
+  margin: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.oc-memory-values [data-tone="muted"] {
+  color: var(--v2-text-text-muted);
+}
+
+.oc-memory-values [data-tone="ok"] {
+  color: var(--v2-text-text-feedback-success);
+}
+
+.oc-memory-values [data-tone="warn"],
+.oc-memory-warnings {
+  color: var(--v2-text-text-feedback-warning);
+  overflow-wrap: anywhere;
+}
+
+.oc-memory-panel summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.oc-memory-readiness {
+  margin-block-start: 10px;
+}
+
+.oc-memory-readiness p {
+  margin-block-start: 6px;
+  user-select: text;
+}

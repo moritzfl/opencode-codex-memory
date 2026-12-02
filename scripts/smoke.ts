@@ -16,6 +16,7 @@
 import fs from "fs"
 import os from "os"
 import path from "path"
+import { runInNewContext } from "node:vm"
 
 // process.exit() skips `finally` in bun and node, so every exit path funnels
 // through here; otherwise each run leaks its temp tree.
@@ -137,6 +138,25 @@ async function main(): Promise<number> {
   const pluginDir = path.join(consumer, "node_modules", "opencode-codex-memory")
   if (!fs.existsSync(pluginDir)) fail("installed package directory missing", tempDirs)
 
+  // The desktop host loads one CommonJS bundle and provides the GUI/renderer
+  // modules. Evaluate its declarations, including Solid's hoisted templates.
+  const manifest = JSON.parse(fs.readFileSync(path.join(pluginDir, "package.json"), "utf8"))
+  const guiEntry = manifest.exports?.["./gui-experimental"]
+  if (typeof guiEntry !== "string" || !guiEntry.endsWith(".cjs")) fail("packed desktop entry missing", tempDirs)
+  const guiModule = { exports: {} as { default?: { setup?: unknown } } }
+  runInNewContext(fs.readFileSync(path.join(pluginDir, guiEntry), "utf8"), {
+    exports: guiModule.exports,
+    module: guiModule,
+    require(id: string) {
+      if (id === "@opencode/plugin/gui") return { Plugin: { define: (definition: unknown) => definition } }
+      if (id === "solid-js/web") return { template: () => () => {} }
+      if (id === "solid-js") return {}
+      throw new Error(`unexpected desktop bundle dependency ${id}`)
+    },
+  })
+  if (typeof guiModule.exports.default?.setup !== "function")
+    fail("packed desktop GUI has no default setup()", tempDirs)
+
   // Every bare specifier the plugin imports at runtime must resolve from the
   // installed copy. Optional peers (V2 SDK, opentui) are intentionally absent,
   // so probe the entrypoints that need only runtime dependencies: the V1 entry
@@ -214,7 +234,7 @@ async function main(): Promise<number> {
   if (result.ok !== true) fail(`installed artifact failed to load: ${(result.errors ?? []).join("; ")}`, tempDirs)
 
   console.log(
-    `smoke: OK — dev entry loads (${tools.length} tools, agents, templates) + packed V1 hooks/assets/tui and V2 schemas/tools work`,
+    `smoke: OK — dev entry loads (${tools.length} tools, agents, templates) + packed V1 hooks/assets/tui, V2 schemas/tools and desktop GUI work`,
   )
   return 0
 }

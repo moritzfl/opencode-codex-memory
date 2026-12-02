@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- OpenCode Desktop has a Memory panel with live status, session and global
+  learning controls, recall, manual consolidation, and confirmed reset.
+
 ## [0.10.3] - 2026-11-24
 
 ### Fixed

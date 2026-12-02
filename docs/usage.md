@@ -64,11 +64,18 @@ warnings. Checking status does not start learning.
 
 ### Memory panel
 
-In **OpenCode 2's terminal UI**, open **`/memory-inspect`**
-or choose **Inspect memory** from the command palette. A compact
-**Memory** indicator also appears in the sidebar. The panel works with both
-memory implementations and refreshes while open. Because memory is global,
-work from another window can appear here too.
+On **OpenCode 2**, open **`/memory-inspect`** or choose **Inspect memory** from
+the command palette. The panel works with both memory implementations and
+refreshes while open. Because memory is global, work from another window can
+appear here too.
+
+- **Desktop (2.4.2 or newer):** Click **Memory** above the composer, or add the
+  **Memory** tab from the side panel’s **+** menu. Narrow windows open Memory
+  in its own view. Configure the plugin globally in `opencode.json(c)` so
+  Desktop can load its GUI. The panel appears in sessions on Desktop’s own
+  server. **Inspect memory** from Home opens the global view.
+- **Terminal:** A compact **Memory** indicator appears in the sidebar.
+- **Browser and OpenCode 1.x:** Ask the agent to run `memory_inspect`.
 
 The recap count is the **total stored**, not a count of unconsolidated sessions.
 Extraction and consolidation have separate status rows. **Queued** can appear
@@ -78,7 +85,7 @@ cooldown ends; the next activity or idle event can then start another run.
 **Retry** indicates a failed attempt, with extraction errors shown under
 **Attention**, and is separate from that normal cooldown.
 
-The panel is fully keyboard-accessible:
+Terminal keyboard controls:
 
 | Key                               | Action                                                              |
 | --------------------------------- | ------------------------------------------------------------------- |
@@ -101,12 +108,12 @@ memory without waiting for the usual consolidation cooldown. Learning must be
 enabled, and sessions must still meet the [idle and age limits](configuration.md#frequency-and-retention).
 
 **Reset memory** erases all learned memory and notes, like `memory_reset`.
-Press Enter once to arm it and again to confirm; moving the selection cancels.
+Desktop opens a confirmation dialog. In the terminal, press Enter once to
+arm it and again to confirm; moving the selection cancels.
 On OpenCode 2, reset is a panel-only action. Restoring learning for a
 polluted session requires approval, even if learning was disabled in between.
 On older hosts without plugin permission prompts, use the panel to restore it.
 
-On OpenCode 1.x or an interface without the panel, use `memory_inspect`.
 If the panel shows **Unavailable**, see [Troubleshooting](troubleshooting.md).
 
 ## Pause learning or recall

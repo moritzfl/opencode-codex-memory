@@ -197,7 +197,13 @@ describe("v2 setup", () => {
 
     // These exact specifiers are supplied by the V2 host. An arbitrary optional
     // peer (the 0.9.5 failure) or optional dependency cannot satisfy this guard.
-    const hostProvided = new Set(["@opencode/plugin", "@opencode/plugin/tui", "@opentui/solid", "solid-js"])
+    const hostProvided = new Set([
+      "@opencode/plugin",
+      "@opencode/plugin/gui",
+      "@opencode/plugin/tui",
+      "@opentui/solid",
+      "solid-js",
+    ])
     const packageName = (spec: string): string => {
       const parts = spec.split("/")
       return spec.startsWith("@") ? `${parts[0]}/${parts[1]}` : parts[0]!

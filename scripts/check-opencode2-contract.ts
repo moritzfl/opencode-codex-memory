@@ -446,12 +446,17 @@ async function main(): Promise<void> {
                   "location[directory]": packedSandbox.project,
                 })
                 const plugin = (
-                  plugins.json as { data?: { id: string; state: { status: string }; features?: { tui?: boolean } }[] }
+                  plugins.json as {
+                    data?: { id: string; state: { status: string }; features?: { tui?: boolean; gui?: boolean } }[]
+                  }
                 )?.data?.find((plugin) => plugin.id === "opencode-codex-memory" || plugin.state.status === "failed")
                 if (plugin?.state.status === "failed")
                   throw new Error(`packed plugin failed: ${JSON.stringify(plugin)}`)
-                if (plugin?.state.status === "active")
+                if (plugin?.state.status === "active") {
                   note(plugin.features?.tui === true, "packed local TUI entry discovered by V2")
+                  if (versionGte(version, "2.4.2"))
+                    note(plugin.features?.gui === true, "packed local GUI entry discovered by V2")
+                }
                 return plugin?.state.status === "active"
               },
               { timeoutMs: 30_000, intervalMs: 200 },
