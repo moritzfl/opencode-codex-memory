@@ -1,5 +1,5 @@
 /**
- * Shared server↔TUI wire contract for the memory sidebar status.
+ * Shared server↔UI wire contract for the memory panels.
  *
  * Dependency-free on purpose: the TUI bundle runs in the CLI sandbox, where
  * only `@opencode/plugin/tui` (+ rendering peers) is guaranteed to resolve.
