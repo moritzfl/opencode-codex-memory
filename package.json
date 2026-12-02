@@ -82,7 +82,7 @@
     "solid-js": "1.9.20",
     "typescript": "7.0.2",
     "vite": "7.3.7",
-    "vite-plugin-solid": "2.11.10"
+    "vite-plugin-solid": "2.11.17"
   },
   "peerDependencies": {
     "@opencode/client": ">=2.0.3",
