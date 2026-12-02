@@ -68,7 +68,7 @@
     "@opencode-ai/plugin": "1.19.6",
     "@opencode/client": "2.4.3",
     "diff": "9.0.0",
-    "isomorphic-git": "1.44.20",
+    "isomorphic-git": "1.44.21",
     "xdg-basedir": "5.1.0"
   },
   "devDependencies": {
