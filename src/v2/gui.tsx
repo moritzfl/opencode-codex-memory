@@ -13,7 +13,7 @@ import {
   type PanelTab,
 } from "@opencode/plugin/gui"
 import { createMemo, createSignal, For, getOwner, Index, onCleanup, runWithOwner, Show, type JSX } from "solid-js"
-import { MemoryStatusRpc, type MemoryRetryPhase } from "./status-rpc.js"
+import { MemoryStatusRpc, type MemoryRetry, type MemoryRetryPhase } from "./status-rpc.js"
 import {
   configRows,
   diagnosticRows,
@@ -28,8 +28,10 @@ import {
   memoryHelp,
   memoryHelpURL,
   noticeDetail,
+  extractionRetryUnavailable,
   retryActionLabel,
-  retryLabels,
+  retryAllLabel,
+  retryResultLabel,
   retryResultText,
   type MemoryMessage,
 } from "./panel-messages.js"
@@ -152,6 +154,14 @@ function MessageBody(props: {
 
 type Action = Exclude<keyof typeof MemoryStatusRpc.methods, "status">
 
+function WorkResult(props: { retry: MemoryRetry }) {
+  return (
+    <p class="oc-memory-retry-result" role="status" data-retry-state={props.retry.state}>
+      <strong>{retryResultLabel(props.retry)}:</strong> {retryResultText(props.retry)}
+    </p>
+  )
+}
+
 function MemoryPanel(props: {
   ctx: Context
   watch: ReturnType<typeof watchStatus>
@@ -190,6 +200,12 @@ function MemoryPanel(props: {
   async function apply(method: Action, input: Record<string, unknown>, success?: string) {
     if (signal.aborted || disabled() || !watch.status()) return
     setBusy(method)
+    const reportFailure = (description: string) =>
+      ctx.toast.show({
+        title: method === "retryFailed" ? "Couldn’t start memory retry" : "Memory change failed",
+        description,
+        variant: "error",
+      })
     try {
       if (method === "resetMemory") {
         const confirmed = await runWithOwner(owner, () =>
@@ -210,34 +226,51 @@ function MemoryPanel(props: {
       })) as { ok?: boolean; status?: string; message?: string } | null
       if (signal.aborted) return
       if (method === "consolidateNow" ? reply?.status !== "started" : reply?.ok !== true) {
-        throw new Error(reply?.message ?? "The server did not apply the request.")
+        reportFailure(reply?.message ?? "The server did not apply the request.")
+      } else if (success) {
+        ctx.toast.show({ title: success, variant: "success" })
       }
-      if (success) ctx.toast.show({ title: success, variant: "success" })
       await watch.refresh()
     } catch (error) {
       if (signal.aborted) return
-      ctx.toast.show({
-        title: method === "retryFailed" ? "Couldn’t start memory retry" : "Memory change failed",
-        description: error instanceof Error ? error.message : String(error),
-        variant: "error",
-      })
+      reportFailure(error instanceof Error ? error.message : String(error))
       await watch.refresh()
     } finally {
       if (!signal.aborted) setBusy(null)
     }
   }
 
-  const retryButton = (phase: MemoryRetryPhase) => (
-    <ui.Button
-      size="small"
-      variant="contrast"
-      disabled={disabled() || running() || !watch.status()?.generateMemories}
-      busy={busy() === "retryFailed"}
-      onClick={() => void apply("retryFailed", { phase })}
-    >
-      {retryActionLabel(phase, watch.status())}
-    </ui.Button>
-  )
+  const retryButton = (phase: MemoryRetryPhase) => {
+    const blocked = () =>
+      disabled() ||
+      running() ||
+      !watch.status()?.generateMemories ||
+      (phase === "extraction" && extractionRetryUnavailable(watch.status()))
+    return (
+      <>
+        <ui.Button
+          size="small"
+          variant="contrast"
+          disabled={blocked()}
+          busy={busy() === "retryFailed"}
+          onClick={() => void apply("retryFailed", { phase })}
+        >
+          {retryActionLabel(phase, watch.status())}
+        </ui.Button>
+        <Show when={phase === "extraction" && retryAllLabel(watch.status())}>
+          {(label) => (
+            <ui.Button
+              size="small"
+              disabled={blocked()}
+              onClick={() => void apply("retryFailed", { phase, all: true })}
+            >
+              {label()}
+            </ui.Button>
+          )}
+        </Show>
+      </>
+    )
+  }
   const retryResult = () => {
     const retry = watch.status()?.manualRetry
     return !watch.unavailable() && retry?.state !== "running" ? retry : null
@@ -275,12 +308,8 @@ function MemoryPanel(props: {
                   Try connection again
                 </ui.Button>
               </Show>
-              <Show when={retryResult()}>
-                {(retry) => (
-                  <p class="oc-memory-retry-result" role="status" data-retry-state={retry().state}>
-                    <strong>{retryLabels[retry().phase].result}:</strong> {retryResultText(retry())}
-                  </p>
-                )}
+              <Show when={retryResult()?.action !== "update" && retryResult()}>
+                {(retry) => <WorkResult retry={retry()} />}
               </Show>
               <Show when={!watch.unavailable() && watch.status()?.lastSuccessAt != null}>
                 <p class="oc-memory-last-update">
@@ -339,7 +368,11 @@ function MemoryPanel(props: {
                       void apply(
                         "setOption",
                         { key: "generate_memories", value },
-                        value ? "Learning resumed." : "Learning paused.",
+                        value
+                          ? "Learning resumed."
+                          : running()
+                            ? "Pausing after current memory work."
+                            : "Learning paused.",
                       )
                     }
                   />
@@ -349,7 +382,7 @@ function MemoryPanel(props: {
                     size="small"
                     disabled={disabled() || running() || !status().generateMemories}
                     busy={busy() === "consolidateNow"}
-                    onClick={() => void apply("consolidateNow", {}, "Background run requested.")}
+                    onClick={() => void apply("consolidateNow", {})}
                   >
                     Consolidate now
                   </ui.Button>
@@ -360,6 +393,9 @@ function MemoryPanel(props: {
                         ? "Skip the consolidation cooldown. Session eligibility and retry limits still apply."
                         : "Turn on Learn from sessions first."}
                   </p>
+                  <Show when={retryResult()?.action === "update" && retryResult()}>
+                    {(retry) => <WorkResult retry={retry()} />}
+                  </Show>
                 </div>
               </section>
 
@@ -526,6 +562,8 @@ export default Plugin.define({
         const watch = matchingWatch(input.session)
         const status = watch?.status()
         const unavailable = watch?.unavailable()
+        const working = !!(watch && status && isMemoryRunning(status, watch.updatedAt()))
+        const pausing = working && !status?.generateMemories
         const retrying = status?.manualRetry?.state === "running"
         const warning = !!(
           watch &&
@@ -534,20 +572,24 @@ export default Plugin.define({
         )
         const detail = unavailable
           ? "Unavailable"
-          : retrying
-            ? `Retrying ${status.manualRetry!.phase}…`
-            : warning
-              ? "Needs attention"
-              : status
-                ? `Recall ${status.useMemories ? "on" : "off"} · learn ${status.generateMemories ? "on" : "off"}`
-                : "Loading…"
+          : pausing
+            ? "Pausing learning"
+            : retrying
+              ? status.manualRetry!.action === "update"
+                ? "Updating memory…"
+                : `Retrying ${status.manualRetry!.phase}…`
+              : warning
+                ? "Needs attention"
+                : status
+                  ? `Recall ${status.useMemories ? "on" : "off"} · learn ${status.generateMemories ? "on" : "off"}`
+                  : "Loading…"
         return {
           label: `Memory · ${detail}`,
           title: `Inspect memory · ${detail}`,
           icon: "brain",
           tone: unavailable
             ? "danger"
-            : retrying
+            : retrying || pausing
               ? undefined
               : warning
                 ? "warning"

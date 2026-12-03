@@ -10,6 +10,7 @@ import {
   MEMORY_NOTICE_KINDS,
   MEMORY_RETRY_PHASES,
   MEMORY_RETRY_STATES,
+  type ExtractionQueue,
   type MemoryNotice,
   type MemoryRetry,
   type MemoryRetryPhase,
@@ -67,6 +68,7 @@ export interface MemoryStatus {
   notices?: MemoryNotice[]
   /** Distinct conversations with exhausted attempts across active memory versions. */
   extractionBacklog?: { count: number; historical: boolean }
+  extractionQueue?: ExtractionQueue
   /** Latest visible result; absent on servers without manual retry support. */
   manualRetry?: MemoryRetry | null
   /** Per-session read/write mode when a sessionID was supplied. */
@@ -157,6 +159,18 @@ export const MemoryStatusRpc = {
             required: ["count", "historical"],
             additionalProperties: false,
           },
+          extractionQueue: {
+            type: "object",
+            properties: {
+              ready: { type: ["integer", "null"], minimum: 0 },
+              waitingForIdle: { type: "integer", minimum: 0 },
+              unavailable: { type: "integer", minimum: 0 },
+              checking: { type: "boolean" },
+              multipleBatches: { type: "boolean" },
+            },
+            required: ["ready", "waitingForIdle", "unavailable"],
+            additionalProperties: false,
+          },
           notices: {
             type: "array",
             items: {
@@ -182,6 +196,9 @@ export const MemoryStatusRpc = {
               state: { type: "string", enum: [...MEMORY_RETRY_STATES] },
               message: { type: "string" },
               conversationsProcessed: { type: "integer", minimum: 1 },
+              conversationsFailed: { type: "integer", minimum: 1 },
+              conversationsSkipped: { type: "integer", minimum: 1 },
+              action: { type: "string", enum: ["update"] },
             },
             required: ["phase", "state", "message"],
             additionalProperties: false,
@@ -264,7 +281,7 @@ export const MemoryStatusRpc = {
     retryFailed: {
       input: {
         type: "object",
-        properties: { phase: RETRY_PHASE_SCHEMA },
+        properties: { phase: RETRY_PHASE_SCHEMA, all: { type: "boolean" } },
         required: ["phase"],
         additionalProperties: false,
       },
@@ -403,8 +420,20 @@ export function isMemoryStatus(value: unknown): value is MemoryStatus {
       !isMemoryRetryPhase(retry.phase) ||
       typeof retry.message !== "string" ||
       !(MEMORY_RETRY_STATES as readonly unknown[]).includes(retry.state) ||
-      (retry.conversationsProcessed !== undefined &&
-        (!Number.isInteger(retry.conversationsProcessed) || (retry.conversationsProcessed as number) < 1)))
+      (retry.action !== undefined && retry.action !== "update") ||
+      ![retry.conversationsProcessed, retry.conversationsFailed, retry.conversationsSkipped].every(
+        (count) => count === undefined || (Number.isInteger(count) && (count as number) >= 1),
+      ))
+  )
+    return false
+  const queue = value.extractionQueue
+  if (
+    queue !== undefined &&
+    (!isRecord(queue) ||
+      ![queue.waitingForIdle, queue.unavailable].every((count) => Number.isInteger(count) && (count as number) >= 0) ||
+      (queue.ready !== null && (!Number.isInteger(queue.ready) || (queue.ready as number) < 0)) ||
+      (queue.checking !== undefined && typeof queue.checking !== "boolean") ||
+      (queue.multipleBatches !== undefined && typeof queue.multipleBatches !== "boolean"))
   )
     return false
   if (

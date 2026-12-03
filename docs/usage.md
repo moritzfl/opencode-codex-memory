@@ -85,6 +85,9 @@ eligible failed conversations, including ones that ran out of attempts.
 You don't need to send another chat message. **Retry consolidation** retries
 a failed memory update without running extraction. Both actions use the
 current background models and show progress and the result in the panel.
+When more than one batch is ready, **Retry all eligible (N)** processes it in
+bounded batches. Each failed job is attempted at most once per run. The panel
+separates conversations ready to retry from ones that still need to go idle.
 
 Manual retries skip the usual failure delay. They still respect learning
 preferences, session eligibility, work already running, and provider rate
@@ -111,6 +114,7 @@ Terminal keyboard controls:
 | `PgUp` / `PgDn`                   | Scroll a page                                                       |
 | `r`                               | Refresh status or retry a failed connection                         |
 | `e` / `c`                         | Retry failed extraction or consolidation when offered in Overview   |
+| `a`                               | Retry all eligible extraction failures when offered in Overview     |
 | `p` / `s`                         | Open provider settings or an affected session when offered          |
 | `Esc`                             | Close the panel and return to the prompt                            |
 
@@ -123,7 +127,8 @@ The panel offers the [learning and recall controls](#pause-learning-or-recall)
 below, plus **Consolidate now**. This processes eligible sessions and updates
 memory without waiting for the usual consolidation cooldown. Learning must be
 enabled, sessions must still meet the [idle and age limits](configuration.md#frequency-and-retention),
-and retry limits still apply.
+and retry limits still apply. The panel reports whether memory updated, had
+nothing to consolidate, or is still waiting for a retry or provider limit.
 
 **Reset memory** erases all learned memory and notes, like `memory_reset`.
 On Desktop, expand **Reset memory** to find the button and confirmation.
@@ -151,6 +156,8 @@ Learning from a conversation and using existing memory are separate controls:
 The two global panel toggles last until the server restarts. Use the
 [configuration file](configuration.md) for persistent settings. Per-session
 learning modes persist across restarts and apply to both memory writers.
+On OpenCode 2, pausing learning lets the current batch or consolidation finish.
+It stops new batches from starting, including consolidation after an extraction.
 
 Disabling a session controls future extraction; it does not immediately erase
 already consolidated information or hide existing memory from the conversation.
@@ -179,7 +186,8 @@ In ACP and other clients without the panel, ask the agent to run
 `memory_inspect` to find the cause and available actions. After correcting
 the issue, ask it to run `memory_retry` with `phase: "extraction"` or
 `phase: "consolidation"`. The tool returns the outcome, and `memory_inspect`
-also reports it. Run these tools from a different conversation so the
-affected sessions can stay idle.
+also reports it. On OpenCode 2, `memory_retry` accepts `all: true` for extraction
+when you request retries for all eligible conversations. Run these tools from
+a different conversation so the affected sessions can stay idle.
 
 If learning or recall seems stuck, start with [Troubleshooting](troubleshooting.md).

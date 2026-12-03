@@ -9,9 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Pausing learning lets current work finish without starting another batch or
+  consolidation. **Consolidate now** reports the result, including when a
+  retry delay prevents an update.
 - The Memory panel keeps successful extraction retry results visible and
   separates older failures from current ones. It counts affected conversations
-  once across both memory versions and lets you retry the next batch.
+  once across both memory versions, shows which failures are ready to retry,
+  and gives other conversations a turn after a failed batch. Desktop, terminal,
+  and ACP can also retry all eligible conversations in bounded batches.
 
 ## [0.12.1] - 2026-12-03
 

@@ -1,5 +1,6 @@
 import { activeMemoryWork, hasConsolidationLease, remaining } from "./panel-status.js"
-import { modelRecoveryGuidance } from "../recovery-info.js"
+import { extractionQueueText, modelRecoveryGuidance } from "../recovery-info.js"
+export { retryResultText } from "../recovery-info.js"
 import {
   MEMORY_NOTICE_KINDS,
   type MemoryNotice,
@@ -34,10 +35,18 @@ export function retryActionLabel(phase: MemoryRetryPhase, status?: MemoryStatus 
     : retryLabels[phase].action
 }
 
-export function retryResultText(retry: MemoryRetry): string {
-  const count = retry.conversationsProcessed
-  const progress = count === undefined ? "" : `${count} ${count === 1 ? "conversation" : "conversations"} processed. `
-  return `${progress}${retry.message}`
+export function retryResultLabel(retry: MemoryRetry): string {
+  return retry.action === "update" ? "Memory update" : retryLabels[retry.phase].result
+}
+
+export function retryAllLabel(status?: MemoryStatus | null): string | undefined {
+  const queue = status?.extractionQueue
+  if (queue?.multipleBatches && queue.ready) return `Retry all eligible (${queue.ready})`
+}
+
+export function extractionRetryUnavailable(status?: MemoryStatus | null): boolean {
+  const queue = status?.extractionQueue
+  return !!queue && !queue.ready
 }
 
 export function noticeDetail(notice: MemoryNotice): string {
@@ -206,6 +215,13 @@ export function memoryMessages(status: MemoryStatus, now: number, sessionID?: st
     return [{ title: "Memory is stopping", description: "Wait for OpenCode to reconnect." }]
 
   const work = activeMemoryWork(status, now)
+  if (!status.generateMemories && work)
+    return [
+      {
+        title: "Pausing learning",
+        description: "Current memory work is finishing. No new batches or consolidation will start.",
+      },
+    ]
   const retryBlockedReason = !status.generateMemories
     ? "Turn on Learn from sessions to retry."
     : work
@@ -224,16 +240,26 @@ export function memoryMessages(status: MemoryStatus, now: number, sessionID?: st
       }
     }
     const offersRetry = retryPhases.length > 0
+    const queue = retryPhases.includes("extraction") ? status.extractionQueue : undefined
+    const blocked = retryBlockedReason ?? (queue && !queue.ready ? extractionQueueText(queue) : undefined)
+    const message = noticeMessage(kind, notices, now, offersRetry, blocked, status, sessionID)
     return [
       {
-        ...noticeMessage(kind, notices, now, offersRetry, retryBlockedReason, status, sessionID),
+        ...message,
+        description: queue?.ready ? `${message.description} ${extractionQueueText(queue)}` : message.description,
         retryPhases,
-        retryBlockedReason: offersRetry ? retryBlockedReason : undefined,
+        retryBlockedReason: offersRetry ? blocked : undefined,
       },
     ]
   })
   if (status.manualRetry?.state === "running")
-    return [{ title: `Retrying ${status.manualRetry.phase}…`, description: status.manualRetry.message }, ...messages]
+    return [
+      {
+        title: status.manualRetry.action === "update" ? "Updating memory…" : `Retrying ${status.manualRetry.phase}…`,
+        description: status.manualRetry.message,
+      },
+      ...messages,
+    ]
   if (status.generateMemories) {
     const active = status.pipelines.filter((pipeline) => status.dualWrite || pipeline.version === status.version)
     if (status.activity === "consolidating") {

@@ -90,6 +90,17 @@ function fakeCtx(options: Record<string, unknown> = {}, events: any[] = []) {
   return { ctx, added, hooks, agentUpdates, rpcHandlers, toolReloads: () => toolReloads }
 }
 
+function useFixtureTranscript() {
+  setV2ServiceDependenciesForTest({
+    service: { discover: async () => ({ url: "http://127.0.0.1:4096" }), headers: () => undefined },
+    make: () => ({
+      health: { get: async () => ({ healthy: true, version: "2.4.3", pid: process.pid }) },
+      session: { list: async () => ({ data: [], cursor: { next: null } }) },
+      message: { list: async () => ({ data: [{ id: "msg_user", type: "user", text: "Remember a test note." }] }) },
+    }),
+  })
+}
+
 beforeEach(() => {
   fs.mkdirSync(TEST_ROOT, { recursive: true })
   process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT = TEST_ROOT
@@ -375,10 +386,11 @@ describe("v2 setup", () => {
     expect(new MemoryStore().getMemoryMode("ses_ctl")).toBe("disabled")
     expect(await handlers.setSessionMode({ sessionID: "ses_ctl", mode: "polluted" })).toEqual({ ok: false })
 
-    // consolidateNow returns immediately and runs detached; with generation off
-    // it is a no-op rather than an error.
     expect(await handlers.retryFailed({ phase: "extraction" })).toMatchObject({ ok: false })
-    expect(await handlers.consolidateNow()).toEqual({ status: "started" })
+    expect(await handlers.consolidateNow()).toEqual({
+      status: "blocked",
+      message: "Turn on Learn from sessions first.",
+    })
     await waitForV2BackgroundTasks()
     expect(new MemoryStore().phase2JobSnapshot()).toBeNull()
     await cleanup?.()
@@ -502,6 +514,7 @@ describe("v2 setup", () => {
       const now = Date.now()
       const leased = {
         ...snapshot,
+        extractionQueue: { ready: 1, waitingForIdle: 0, unavailable: 0 },
         pipelines: snapshot.pipelines.map((pipeline) => ({
           ...pipeline,
           phase2Status: "running" as const,
@@ -510,7 +523,9 @@ describe("v2 setup", () => {
       }
       expect(memoryMessages(leased, now)[0]).toMatchObject({
         title: "Learning stopped for some sessions",
-        description: "A model request returned HTTP 404. Check extract_model and its provider in OpenCode.",
+        description: expect.stringContaining(
+          "A model request returned HTTP 404. Check extract_model and its provider in OpenCode.",
+        ),
         help: "models",
         retryPhases: ["extraction"],
         retryBlockedReason: "A background memory update is running. You can retry when it finishes.",
@@ -664,6 +679,151 @@ describe("v2 setup", () => {
       pluginOptions.dual_write = false
       const inactive = parseMemoryStatus(await f.rpcHandlers.status())
       expect(inactive).toMatchObject({ activity: baseline.activity, retryAt: null, warnings: baseline.warnings })
+    } finally {
+      await cleanup?.()
+    }
+  })
+
+  it.each(["panel", "ACP"])("retries all eligible conversations once per writer from %s", async (origin) => {
+    const f = fakeCtx({ dual_write: true, max_rollouts_per_startup: 1, extract_model: "test/extract" })
+    const handlers = f.rpcHandlers as Record<string, (input?: unknown) => Promise<any>>
+    const idle = Date.now() - 7 * 3600_000
+    const sessions = [
+      { id: "ses_blocked", updated_at: idle + 300 },
+      { id: "ses_second", updated_at: idle + 200 },
+      { id: "ses_third", updated_at: idle + 100 },
+      { id: "ses_active", updated_at: Date.now() },
+      { id: "ses_old", updated_at: idle - 12 * 86_400_000 },
+      { id: "ses_disabled", updated_at: idle },
+    ]
+    f.ctx.session.list = async () => sessions.map(({ id, updated_at }) => ({ id, time: { updated: updated_at } }))
+    const calls: string[] = []
+    f.ctx.generate.text = async ({ prompt }: { prompt: string }) => {
+      const id = sessions.find(({ id }) => prompt.includes(`session_id: ${id}`))?.id
+      if (!id) throw new Error("Missing fixture session")
+      calls.push(id)
+      if (id === "ses_blocked") throw new Error("Model unavailable: test/extract")
+      return { text: JSON.stringify({ raw_memory: "Note.", rollout_summary: "Recap.", rollout_slug: "recap" }) }
+    }
+    useFixtureTranscript()
+    const cleanup = await setup(f.ctx)
+    try {
+      for (const version of ["v1", "v2"] as const)
+        withMemoryVersion(version, () => {
+          const store = new MemoryStore()
+          for (const session of sessions) {
+            const [claim] = store.claimStage1Jobs([session])
+            openDb().prepare("UPDATE memory_jobs SET retry_remaining=1 WHERE job_key=?").run(session.id)
+            store.markStage1Failed(session.id, claim!.ownershipToken, "Model unavailable: test/old")
+          }
+          store.setMemoryMode("ses_disabled", "disabled")
+        })
+      const ctx = { sessionID: "ses_control", messageID: "msg_control", agent: "build" }
+      const inspect = f.added.find((tool) => tool.name === "memory_inspect")
+      const retry = f.added.find((tool) => tool.name === "memory_retry")
+      const first = await inspect.execute({}, ctx)
+      expect(first.content).toContain('memory_retry({"phase":"extraction","all":true})')
+      const queue = { ready: 3, waitingForIdle: 1, unavailable: 1, multipleBatches: true }
+      expect(first.metadata.extraction_queue).toEqual(queue)
+      expect(parseMemoryStatus(await handlers.status()).extractionQueue).toEqual(queue)
+
+      for (const expected of ["ses_blocked", "ses_second"]) {
+        expect(await handlers.retryFailed({ phase: "extraction" })).toEqual({ ok: true })
+        await waitForV2BackgroundTasks()
+        expect(calls.slice(-2)).toEqual([expected, expected])
+      }
+      const beforeBulk = calls.length
+      if (origin === "panel") {
+        expect(await handlers.retryFailed({ phase: "extraction", all: true })).toEqual({ ok: true })
+        await waitForV2BackgroundTasks()
+      } else {
+        const result = await retry.execute({ phase: "extraction", all: true }, ctx)
+        expect(result.content).toContain("1 conversation processed. 1 conversation still failed.")
+      }
+      expect(calls.slice(beforeBulk).sort()).toEqual(["ses_blocked", "ses_blocked", "ses_third", "ses_third"])
+      expect(parseMemoryStatus(await handlers.status()).manualRetry).toMatchObject({
+        state: "failed",
+        conversationsProcessed: 1,
+        conversationsFailed: 1,
+      })
+    } finally {
+      await cleanup?.()
+    }
+  })
+
+  it.each(["update", "bulk"])("pauses a manual %s after the current extraction", async (action) => {
+    const f = fakeCtx({ test: true, extract_model: "test/extract", max_rollouts_per_startup: 1 })
+    const handlers = f.rpcHandlers as Record<string, (input?: unknown) => Promise<any>>
+    const started = Promise.withResolvers<void>()
+    const finish = Promise.withResolvers<void>()
+    const idle = Date.now() - 7 * 3600_000
+    const sessions = [
+      { id: "ses_drain", updated_at: idle },
+      { id: "ses_not_started", updated_at: idle - 1000 },
+    ]
+    f.ctx.session.list = async () => sessions.map(({ id, updated_at }) => ({ id, time: { updated: updated_at } }))
+    let calls = 0
+    f.ctx.generate.text = async () => {
+      calls++
+      started.resolve()
+      await finish.promise
+      return { text: JSON.stringify({ raw_memory: "Note.", rollout_summary: "Recap.", rollout_slug: "recap" }) }
+    }
+    useFixtureTranscript()
+    const cleanup = await setup(f.ctx)
+    try {
+      const store = new MemoryStore()
+      if (action === "bulk") {
+        for (const session of sessions) {
+          const [claim] = store.claimStage1Jobs([session])
+          store.markStage1Failed(session.id, claim!.ownershipToken, "Temporary error")
+        }
+        expect(await handlers.retryFailed({ phase: "extraction", all: true })).toEqual({ ok: true })
+      } else {
+        expect(await handlers.consolidateNow()).toEqual({ status: "started" })
+      }
+      await started.promise
+      expect(await handlers.setOption({ key: "generate_memories", value: false })).toEqual({ ok: true })
+      const status = parseMemoryStatus(await handlers.status())
+      expect(memoryMessages(status, Date.now())[0]?.title).toBe("Pausing learning")
+      expect(await handlers.consolidateNow()).toMatchObject({ status: "blocked" })
+      finish.resolve()
+      await waitForV2BackgroundTasks()
+      const after = parseMemoryStatus(await handlers.status())
+      expect(store.hasStage1Output("ses_drain")).toBe(true)
+      expect(store.hasStage1Output("ses_not_started")).toBe(false)
+      expect(calls).toBe(1)
+      expect(after.pipelines[0]?.phase2Status).toBe("pending")
+      expect(after.manualRetry).toMatchObject({
+        state: "blocked",
+        message: expect.stringContaining("Stopped because learning was paused."),
+      })
+      if (action === "bulk") expect(after.manualRetry?.conversationsSkipped).toBe(1)
+      expect(memoryMessages(after, Date.now())[0]?.title).toBe("Learning paused")
+    } finally {
+      finish.resolve()
+      await cleanup?.()
+    }
+  })
+
+  it("reports a scheduled consolidation retry instead of claiming a successful update", async () => {
+    const f = fakeCtx()
+    const cleanup = await setup(f.ctx)
+    try {
+      const store = new MemoryStore()
+      const claim = store.claimGlobalPhase2Job()
+      if (claim.type !== "claimed") throw new Error("expected claim")
+      store.markPhase2Failed(claim.ownershipToken, "Transient failure")
+      const scheduled = store.phase2JobSnapshot()?.retry_at
+      expect(await f.rpcHandlers.consolidateNow()).toEqual({ status: "started" })
+      await waitForV2BackgroundTasks()
+      const status = parseMemoryStatus(await f.rpcHandlers.status())
+      expect(status.manualRetry).toMatchObject({
+        action: "update",
+        state: "blocked",
+        message: expect.stringContaining("An earlier update is waiting to retry until"),
+      })
+      expect(store.phase2JobSnapshot()?.retry_at).toBe(scheduled)
     } finally {
       await cleanup?.()
     }

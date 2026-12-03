@@ -33,7 +33,6 @@ import {
 import { pluginOptions, reserveMemoryConfig } from "../options.js"
 import { beginPluginShutdown, isPluginShuttingDown, resetPluginLifecycle } from "../lifecycle.js"
 import { externalContextClassifier } from "../host-client.js"
-import { recordDiagnostic } from "../diagnostics.js"
 import { resetAgentHealth } from "../agent-health.js"
 import { applyPluginOptions, handleSessionDeleted } from "../index.js"
 import { setV2Context, buildV1ClientShim, rememberV2Session, localMcpStatus, type V2Context } from "./shim.js"
@@ -47,9 +46,16 @@ import {
   clearMemoryRetryResult,
   memoryRetryStatus,
   onMemoryRetryChanged,
-  requestMemoryRetry,
+  requestMemoryUpdate,
   waitForMemoryRetry,
 } from "../retry.js"
+import {
+  clearRetryQueue,
+  extractionQueue,
+  memoryLearningPermit,
+  pauseMemoryLearning,
+  requestV2MemoryRetry,
+} from "./memory-work.js"
 import { recordInjection, resetInjectionStats } from "./injection.js"
 import { overlayV2CitationInstructions } from "./citation-overlay.js"
 import { estimateTokens } from "../token.js"
@@ -118,6 +124,8 @@ export function resetV2ModuleStateForTest(): void {
   statusNotifyTimer = null
   backgroundTasks.clear()
   clearMemoryRetryResult()
+  clearRetryQueue()
+  pauseMemoryLearning()
   seenTurnSessions.clear()
   liveInstances.length = 0
   activeConfig = undefined
@@ -203,27 +211,20 @@ function stampAndPump(sid: string, directory?: string | null): void {
 }
 
 async function triggerPhase1(currentSessionId: string): Promise<void> {
+  if (memoryRetryStatus()?.state === "running") return
+  const canStart = memoryLearningPermit()
   notifyStatusChanged()
   try {
-    await runMemoryPipeline(currentSessionId)
+    await runMemoryPipeline(currentSessionId, false, canStart)
   } finally {
     notifyStatusChanged()
   }
 }
 
 async function triggerPhase2(): Promise<string> {
+  if (memoryRetryStatus()?.state === "running") return "already_running"
   try {
-    return (await runMemoryConsolidation()).join(", ")
-  } finally {
-    notifyStatusChanged()
-  }
-}
-
-/** Panel "Consolidate now": one phase-1 pass over idle sessions, then phase 2 without cooldown. */
-async function consolidateNow(): Promise<string> {
-  notifyStatusChanged()
-  try {
-    return (await runMemoryPipeline(undefined, true)).join(", ")
+    return (await runMemoryConsolidation(false, memoryLearningPermit())).join(", ")
   } finally {
     notifyStatusChanged()
   }
@@ -264,8 +265,11 @@ async function attach(ctx: V2Context): Promise<() => void> {
     status: async (input: unknown) => {
       const sessionID = (input as { sessionID?: unknown } | undefined)?.sessionID
       const minimum = (input as { minConsolidatedThreads?: number } | undefined)?.minConsolidatedThreads
+      const status = readMemoryStatus(typeof sessionID === "string" ? sessionID : null, minimum)
+      const canRetryExtraction = status.notices?.some(({ retryPhase }) => retryPhase === "extraction")
       return {
-        ...readMemoryStatus(typeof sessionID === "string" ? sessionID : null, minimum),
+        ...status,
+        ...(canRetryExtraction ? { extractionQueue: extractionQueue(notifyStatusChanged) } : {}),
         manualRetry: memoryRetryStatus(RETRY_RESULT_LIFETIME_MS),
       }
     },
@@ -285,6 +289,7 @@ async function attach(ctx: V2Context): Promise<() => void> {
       }
       const previous = pluginOptions[key]
       pluginOptions[key] = value
+      if (key === "generate_memories" && !value && previous) pauseMemoryLearning()
       if (key === "use_memories" && value !== previous) {
         // Transforms capture options but the host only replays them after an
         // explicit registry invalidation. Affect future tool snapshots now,
@@ -314,23 +319,22 @@ async function attach(ctx: V2Context): Promise<() => void> {
       return { ok: true }
     },
     consolidateNow: async () => {
-      if (memoryRetryStatus()?.state === "running")
-        return { status: "already_running", message: "A memory retry is in progress." }
-      // Runs detached so the dialog does not block on a multi-minute turn.
-      const run = consolidateNow()
-      trackBackgroundTask(run.then(() => {}))
-      return { status: "started" }
+      const canStart = memoryLearningPermit()
+      const request = requestMemoryUpdate(() => runMemoryPipeline(undefined, true, canStart))
+      return request.ok ? { status: "started" } : { status: "blocked", message: request.message }
     },
     retryFailed: async (input: unknown) => {
-      const phase = (input as { phase?: unknown } | undefined)?.phase
+      const { phase, all } = (input ?? {}) as { phase?: unknown; all?: boolean }
       if (!isMemoryRetryPhase(phase)) return { ok: false, message: "Choose extraction or consolidation to retry." }
-      const request = requestMemoryRetry(phase)
+      if (all && phase !== "extraction") return { ok: false, message: "Retry all is only available for extraction." }
+      const request = requestV2MemoryRetry(phase, undefined, all)
       return request.ok ? { ok: true } : request
     },
     resetMemory: async (input: unknown) => {
       if ((input as { confirm?: unknown } | undefined)?.confirm !== true)
         return { ok: false, message: "Reset not confirmed." }
       const result = performMemoryReset()
+      if (result.ok) clearRetryQueue()
       notifyStatusChanged()
       return result
     },
@@ -442,7 +446,7 @@ async function attach(ctx: V2Context): Promise<() => void> {
   await ctx.tool.hook("execute.before", async (ev: any) => {
     try {
       if (!pluginOptions.disable_on_external_context || !ev?.sessionID) return
-      if ((await classifyExternalContextTool(ev.tool)) !== true) return
+      if (!(await classifyExternalContextTool(ev.tool))) return
       getStore().markPolluted(ev.sessionID)
     } catch (err) {
       console.error("[opencode-codex-memory] v2 tool hook error:", err)
@@ -549,6 +553,7 @@ function releaseLocation(ctx: V2Context): Promise<void> | void {
     setSubSessionDirectory()
     setV2Context(null)
     clearMemoryRetryResult()
+    clearRetryQueue()
     activeConfig = undefined
     draining = undefined
     invalidateCache()

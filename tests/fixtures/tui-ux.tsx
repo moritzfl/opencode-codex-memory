@@ -450,8 +450,8 @@ await check("recovery actions use the failed phase and report actual retry resul
     await f.open()
     const frame = await f.frame()
     assert.match(frame, /HTTP 404.*extract_model/)
-    assert.match(frame, /\[e\] Retry extraction/)
-    assert.match(frame, /\[c\] Retry consolidation/)
+    assert.match(frame, /\[e] Retry extraction/)
+    assert.match(frame, /\[c] Retry consolidation/)
     assert.match(frame, /Background model setup/)
 
     const pending = deferred<unknown>()
@@ -497,7 +497,7 @@ await check("recovery actions use the failed phase and report actual retry resul
     const history = await f.frame()
     assert.match(history, /Extraction retry: 1 conversation processed/)
     assert.match(history, /9 conversations still have earlier failures/)
-    assert.match(history, /\[e\] Retry next batch/)
+    assert.match(history, /\[e] Retry next batch/)
     assert.doesNotMatch(history, /Check extract_model/)
     f.setStatus({
       notices: [consolidation],
@@ -506,7 +506,7 @@ await check("recovery actions use the failed phase and report actual retry resul
     })
     await f.changed()
     assert.match(await f.frame(), /Extraction retry: Saved 1 recap/)
-    assert.doesNotMatch(await f.frame(), /\[e\] Retry extraction/)
+    assert.doesNotMatch(await f.frame(), /\[e] Retry extraction/)
     await f.press("e")
     assert.equal(f.calls.length, 2)
     await f.press("c")
@@ -552,12 +552,12 @@ await check("retries respect leases, provider limits, paused learning and connec
     await f.changed()
     const blocked = await f.press("e")
     assert.match(blocked, /A background memory update is\s+running\. You can retry when it\s+finishes\./)
-    assert.doesNotMatch(blocked, /\[e\] Retry extraction|e retry extraction|Retry a batch/)
+    assert.doesNotMatch(blocked, /\[e] Retry extraction|e retry extraction|Retry a batch/)
     assert.equal(f.calls.length, 0)
     f.setStatus({ pipelines: FULL_STATUS.pipelines })
     await f.changed()
     const available = await f.frame()
-    assert.match(available, /\[e\] Retry extraction/)
+    assert.match(available, /\[e] Retry extraction/)
     assert.doesNotMatch(available, /A background memory update is/)
     f.setStatus({ pipelines: FULL_STATUS.pipelines, generateMemories: false })
     await f.changed()
@@ -580,6 +580,43 @@ await check("retries respect leases, provider limits, paused learning and connec
   }
 })
 
+await check("retry all has an eligibility count, a key binding and a pause state", async () => {
+  const f = await fixture({ height: 36 })
+  try {
+    f.setStatus({
+      notices: [{ kind: "extraction_exhausted", retryPhase: "extraction" }],
+      extractionBacklog: { count: 4, historical: true },
+      extractionQueue: { ready: 0, waitingForIdle: 4, unavailable: 0 },
+      manualRetry: null,
+    })
+    await f.open()
+    assert.match(await f.press("e"), /0 ready to retry · 4 waiting to go idle/)
+    assert.equal(f.calls.length, 0)
+    f.setStatus({ extractionQueue: { ready: 3, waitingForIdle: 1, unavailable: 0, multipleBatches: true } })
+    await f.changed()
+    assert.match(await f.frame(), /\[a] Retry all eligible \(3\)/)
+    await f.press("a")
+    assert.deepEqual(f.calls, [["retryFailed", { phase: "extraction", all: true }]])
+
+    f.setStatus({
+      generateMemories: false,
+      manualRetry: { phase: "extraction", state: "running", message: "1 of 3 conversations attempted." },
+    })
+    await f.changed()
+    assert.match(await f.frame(), /Pausing learning/)
+    assert.match(await f.frame(), /No new batches or consolidation will start/)
+    await f.press("a")
+    assert.equal(f.calls.length, 1)
+    f.setStatus({
+      manualRetry: { phase: "extraction", state: "blocked", message: "Stopped because learning was paused." },
+    })
+    await f.changed()
+    assert.match(await f.frame(), /Learning paused/)
+  } finally {
+    await f.close()
+  }
+})
+
 await check("recovery guidance opens provider settings and the affected conversation", async () => {
   const f = await fixture()
   try {
@@ -595,10 +632,10 @@ await check("recovery guidance opens provider settings and the affected conversa
       manualRetry: null,
     })
     await f.open()
-    assert.match(await f.frame(), /\[p\] Open provider settings/)
+    assert.match(await f.frame(), /\[p] Open provider settings/)
     assert.match(await f.press("p"), /Prompt ready/)
     await f.open()
-    assert.match(await f.frame(), /\[s\] Open affected session/)
+    assert.match(await f.frame(), /\[s] Open affected session/)
     assert.match(await f.press("s"), /Prompt ready/)
     assert.deepEqual(f.opened, ["provider.connect", { type: "session", sessionID: "ses_affected" }])
     assert.equal(f.calls.length, 0)

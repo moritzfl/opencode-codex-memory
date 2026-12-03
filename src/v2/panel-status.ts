@@ -29,7 +29,10 @@ export function watchMemoryStatus(
     try {
       const next = await read(AbortSignal.any([lifetime.signal, AbortSignal.timeout(5_000)]))
       if (lifetime.signal.aborted || request !== revision) return
-      if (!isMemoryStatus(next)) throw new Error("invalid memory status payload")
+      if (!isMemoryStatus(next)) {
+        setUnavailable(true)
+        return
+      }
       setStatus(next)
       setUpdatedAt(Date.now())
       setUnavailable(false)
@@ -55,9 +58,10 @@ export function hasConsolidationLease(pipeline: MemoryStatus["pipelines"][number
 }
 
 export function activeMemoryWork(status: MemoryStatus, now: number) {
-  if (status.manualRetry?.state === "running") return "retry"
+  if (status.manualRetry?.state === "running" && status.manualRetry.action !== "update") return "retry"
   if (status.activity === "consolidating") return "consolidation"
   if (status.activity === "extracting") return "extraction"
+  if (status.manualRetry?.state === "running") return "consolidation"
   if (status.pipelines.some((pipeline) => hasConsolidationLease(pipeline, now))) return "consolidation"
   if (status.pipelines.some((pipeline) => pipeline.extracting > 0)) return "extraction"
 }

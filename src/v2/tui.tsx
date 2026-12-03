@@ -16,8 +16,10 @@ import {
   memoryHelp,
   memoryHelpURL,
   noticeDetail,
+  extractionRetryUnavailable,
   retryActionLabel,
-  retryLabels,
+  retryAllLabel,
+  retryResultLabel,
   retryResultText,
 } from "./panel-messages.js"
 
@@ -150,7 +152,10 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
     )
   }
   const canRetry = (phase: MemoryRetryPhase) =>
-    !retryDisabled() && messages().some((message) => message.retryPhases?.includes(phase))
+    !retryDisabled() &&
+    (phase !== "extraction" || !extractionRetryUnavailable(status())) &&
+    messages().some((message) => message.retryPhases?.includes(phase))
+  const canRetryAll = () => canRetry("extraction") && !!retryAllLabel(status())
   const needsProvider = () => messages().some((message) => message.help === "providers")
   const affectedSession = () => messages().find((message) => message.affectedSessionID)?.affectedSessionID
   const diagnostics = createMemo(() => {
@@ -164,6 +169,10 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
     if (busy() || unavailable() || status()?.activity === "stopping") return
     setBusy(id)
     setNotice(null)
+    const reportFailure = (description: string) => {
+      const label = method === "retryFailed" ? "Couldn’t start retry" : "Failed"
+      setNotice({ message: `${label}: ${description}`, tone: "error" })
+    }
     try {
       const result = await rpc[method](input, {
         location: context.location ?? context.data.location.default(),
@@ -172,14 +181,14 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
       if (signal.aborted) return
       const reply = result as { ok?: boolean; status?: string; message?: string } | null
       if (method === "consolidateNow" ? reply?.status !== "started" : reply?.ok !== true) {
-        throw new Error(reply?.message ?? "The server did not apply the request. Refresh and try again.")
+        reportFailure(reply?.message ?? "The server did not apply the request. Refresh and try again.")
+      } else if (done) {
+        setNotice({ message: done, tone: "ok" })
       }
-      if (done) setNotice({ message: done, tone: "ok" })
       await refresh()
     } catch (error) {
       if (signal.aborted) return
-      const label = method === "retryFailed" ? "Couldn’t start retry" : "Failed"
-      setNotice({ message: `${label}: ${error instanceof Error ? error.message : String(error)}`, tone: "error" })
+      reportFailure(error instanceof Error ? error.message : String(error))
       // A timeout can happen after the server applied a change. Reconcile it.
       await refresh()
     } finally {
@@ -187,10 +196,10 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
     }
   }
 
-  const startRetry = (phase: MemoryRetryPhase) => {
-    if (!canRetry(phase)) return
+  const startRetry = (phase: MemoryRetryPhase, all = false) => {
+    if (all ? !canRetryAll() : !canRetry(phase)) return
     scroll?.scrollTo(0)
-    void call("retry", "retryFailed", { phase })
+    void call("retry", "retryFailed", all ? { phase, all } : { phase })
   }
   const openProviders = () => {
     context.ui.dialog.clear()
@@ -232,7 +241,11 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
             "learn",
             "setOption",
             { key: "generate_memories", value: !s.generateMemories },
-            s.generateMemories ? "Learning paused." : "Learning resumed.",
+            s.generateMemories
+              ? isMemoryRunning(s, updatedAt())
+                ? "Pausing after current memory work."
+                : "Learning paused."
+              : "Learning resumed.",
           ),
       },
     ]
@@ -261,18 +274,21 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
       })
     }
     const running = isMemoryRunning(s, updatedAt())
+    const update = s.manualRetry?.action === "update" ? s.manualRetry : undefined
     list.push({
       id: "now",
       title: "Consolidate now",
-      hint: running
-        ? "Already running. Progress appears in Overview."
-        : s.activity === "stopping"
-          ? "The memory service is stopping."
-          : s.generateMemories
-            ? "Process eligible sessions now, bypassing the consolidation cooldown."
-            : "Turn on Learn from sessions first.",
+      hint: update
+        ? `${retryResultLabel(update)}: ${retryResultText(update)}`
+        : running
+          ? "Already running. Progress appears in Overview."
+          : s.activity === "stopping"
+            ? "The memory service is stopping."
+            : s.generateMemories
+              ? "Process eligible sessions now, bypassing the consolidation cooldown."
+              : "Turn on Learn from sessions first.",
       enabled: s.generateMemories && !running && s.activity !== "stopping",
-      run: () => void call("now", "consolidateNow", {}, "Background run requested. See Overview for progress."),
+      run: () => void call("now", "consolidateNow", {}),
     })
     list.push({
       id: "reset",
@@ -350,6 +366,7 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
   const retryShortcuts = () =>
     RETRY_PHASES.filter(canRetry)
       .map((phase) => `${RETRY_KEYS[phase]} ${retryActionLabel(phase, status()).toLowerCase()}`)
+      .concat(canRetryAll() ? ["a retry all"] : [])
       .join(" · ")
 
   // The SDK defaults to "base"; the host pushes "modal" while a dialog is open.
@@ -390,6 +407,12 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
         enabled: () => tab() === "Overview" && canRetry(phase),
         run: () => startRetry(phase),
       })),
+      {
+        title: "Retry all eligible conversations",
+        bind: "a",
+        enabled: () => tab() === "Overview" && canRetryAll(),
+        run: () => startRetry("extraction", true),
+      },
       {
         title: memoryHelp.providers.label,
         bind: "p",
@@ -521,7 +544,7 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
             {notice()?.tone === "error" ? <Note fg={color.error}>{notice()!.message}</Note> : <box />}
             {retryResult() ? (
               <Note fg={retryResult()!.state === "completed" ? color.ok : color.warn}>
-                {`${retryLabels[retryResult()!.phase].result}: ${retryResultText(retryResult()!)}`}
+                {`${retryResultLabel(retryResult()!)}: ${retryResultText(retryResult()!)}`}
               </Note>
             ) : (
               <box />
@@ -548,6 +571,18 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
                       </text>
                     )}
                   </For>
+                  {message().retryPhases?.includes("extraction") && retryAllLabel(status()) ? (
+                    <text
+                      fg={canRetryAll() ? color.text : color.muted}
+                      onMouseUp={click(() => startRetry("extraction", true))}
+                      wrapMode="word"
+                    >
+                      {canRetryAll() ? "[a] " : ""}
+                      {retryAllLabel(status())}
+                    </text>
+                  ) : (
+                    <box />
+                  )}
                   {message().retryBlockedReason ? (
                     <text fg={color.muted} wrapMode="word">
                       {message().retryBlockedReason}
@@ -687,11 +722,13 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
                 : notice()!.message}
           </text>
         </box>
-      ) : tab() === "Controls" && retry() ? (
+      ) : tab() === "Controls" && retry() && retry()!.action !== "update" ? (
         <Note fg={color.muted}>
           {retry()!.state === "running"
-            ? `Retrying ${retry()!.phase}…`
-            : `${retryLabels[retry()!.phase].result}: ${retry()!.state}. See Overview.`}
+            ? retry()!.action === "update"
+              ? "Updating memory…"
+              : `Retrying ${retry()!.phase}…`
+            : `${retryResultLabel(retry()!)}: ${retry()!.state}. See Overview.`}
         </Note>
       ) : (
         <box />
@@ -713,7 +750,7 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
 
 function StatusPanel(context: TuiContext, sessionID?: string) {
   const rpc = context.client.rpc(MemoryStatusRpc)
-  const { status, unavailable } = watchStatus(rpc, context, sessionID)
+  const { status, unavailable, updatedAt } = watchStatus(rpc, context, sessionID)
   const palette = colors(context)
 
   // Distinguish recall and learning: either can be enabled without the other.
@@ -721,7 +758,8 @@ function StatusPanel(context: TuiContext, sessionID?: string) {
     if (unavailable()) return "Unavailable"
     const s = status()
     if (!s) return "Loading…"
-    return `Recall ${s.useMemories ? "on" : "off"} · learn ${s.generateMemories ? "on" : "off"}`
+    const learning = s.generateMemories ? "on" : isMemoryRunning(s, updatedAt()) ? "pausing" : "off"
+    return `Recall ${s.useMemories ? "on" : "off"} · learn ${learning}`
   }
   const color = () => {
     if (unavailable()) return palette.error
