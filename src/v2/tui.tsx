@@ -1,8 +1,8 @@
 import { Plugin } from "@opencode/plugin/tui"
 import type { MouseEvent, ScrollBoxRenderable } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
-import { createSignal, For } from "solid-js"
-import { MemoryStatusRpc } from "./status-rpc.js"
+import { createMemo, createSignal, For, Index } from "solid-js"
+import { MemoryStatusRpc, type MemoryRetryPhase } from "./status-rpc.js"
 import {
   configRows,
   isMemoryRunning,
@@ -11,6 +11,7 @@ import {
   watchMemoryStatus,
   type StatusRow,
 } from "./panel-status.js"
+import { memoryMessages, memoryHelp, memoryHelpURL, retryLabels } from "./panel-messages.js"
 
 type TuiContext = Parameters<Parameters<typeof Plugin.define>[0]["setup"]>[0]
 type RpcClient = ReturnType<TuiContext["client"]["rpc"]>
@@ -98,6 +99,9 @@ function watchStatus(rpc: RpcClient, context: TuiContext, sessionID?: string) {
 
 const TABS = ["Overview", "Controls"] as const
 type Tab = (typeof TABS)[number]
+const RETRY_KEYS = { extraction: "e", consolidation: "c" } as const
+const RETRY_PHASES = Object.keys(RETRY_KEYS) as MemoryRetryPhase[]
+type Action = Exclude<keyof typeof MemoryStatusRpc.methods, "status">
 
 type Control = {
   id: string
@@ -122,14 +126,38 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
   // Reset is irreversible: the first activation arms it, the second runs it.
   const [armed, setArmed] = createSignal(false)
   let scroll: ScrollBoxRenderable | undefined
+  const messages = createMemo(() => {
+    const snapshot = status()
+    return snapshot && !unavailable() ? memoryMessages(snapshot, updatedAt(), sessionID) : []
+  })
+  const retry = () => (unavailable() ? null : status()?.manualRetry)
+  const retryResult = () => (retry()?.state === "running" ? null : retry())
+  const retryDisabled = () => {
+    const snapshot = status()
+    return (
+      busy() !== null ||
+      !snapshot?.generateMemories ||
+      snapshot.activity === "stopping" ||
+      isMemoryRunning(snapshot, updatedAt())
+    )
+  }
+  const canRetry = (phase: MemoryRetryPhase) =>
+    !retryDisabled() && messages().some((message) => message.retryPhases?.includes(phase))
+  const needsProvider = () => messages().some((message) => message.help === "providers")
+  const affectedSession = () => messages().find((message) => message.affectedSessionID)?.affectedSessionID
+  const diagnostics = createMemo(() => {
+    const snapshot = status()
+    return snapshot?.notices === undefined || unavailable()
+      ? (snapshot?.warnings ?? [])
+      : messages().flatMap((message) =>
+          (message.details ?? []).flatMap(({ detail, version }) =>
+            detail ? [`${version ? `${version.toUpperCase()}: ` : ""}${detail}`] : [],
+          ),
+        )
+  })
 
-  const call = async (
-    id: string,
-    method: "setOption" | "setSessionMode" | "consolidateNow" | "resetMemory",
-    input: Record<string, unknown>,
-    done: string,
-  ) => {
-    if (busy() || unavailable()) return
+  const call = async (id: string, method: Action, input: Record<string, unknown>, done?: string) => {
+    if (busy() || unavailable() || status()?.activity === "stopping") return
     setBusy(id)
     setNotice(null)
     try {
@@ -142,16 +170,33 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
       if (method === "consolidateNow" ? reply?.status !== "started" : reply?.ok !== true) {
         throw new Error(reply?.message ?? "The server did not apply the request. Refresh and try again.")
       }
-      setNotice({ message: done, tone: "ok" })
+      if (done) setNotice({ message: done, tone: "ok" })
       await refresh()
     } catch (error) {
       if (signal.aborted) return
-      setNotice({ message: `Failed: ${error instanceof Error ? error.message : String(error)}`, tone: "error" })
+      const label = method === "retryFailed" ? "Couldn’t start retry" : "Failed"
+      setNotice({ message: `${label}: ${error instanceof Error ? error.message : String(error)}`, tone: "error" })
       // A timeout can happen after the server applied a change. Reconcile it.
       await refresh()
     } finally {
       if (!signal.aborted) setBusy(null)
     }
+  }
+
+  const startRetry = (phase: MemoryRetryPhase) => {
+    if (!canRetry(phase)) return
+    scroll?.scrollTo(0)
+    void call("retry", "retryFailed", { phase })
+  }
+  const openProviders = () => {
+    context.ui.dialog.clear()
+    context.keymap.dispatch("provider.connect")
+  }
+  const openAffected = () => {
+    const id = affectedSession()
+    if (!id) return
+    context.ui.dialog.clear()
+    context.ui.router.navigate({ type: "session", sessionID: id })
   }
 
   const controls = (): Control[] => {
@@ -211,7 +256,7 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
           ),
       })
     }
-    const running = isMemoryRunning(s)
+    const running = isMemoryRunning(s, updatedAt())
     list.push({
       id: "now",
       title: "Consolidate now",
@@ -298,6 +343,11 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
     action()
   }
 
+  const retryShortcuts = () =>
+    RETRY_PHASES.filter(canRetry)
+      .map((phase) => `${RETRY_KEYS[phase]} retry ${phase}`)
+      .join(" · ")
+
   // The SDK defaults to "base"; the host pushes "modal" while a dialog is open.
   // Component ownership removes this layer on close, so keys never leak into the prompt.
   context.keymap.layer(() => ({
@@ -329,6 +379,24 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
         run: () => {
           void refresh()
         },
+      },
+      ...RETRY_PHASES.map((phase) => ({
+        title: retryLabels[phase].action,
+        bind: RETRY_KEYS[phase],
+        enabled: () => tab() === "Overview" && canRetry(phase),
+        run: () => startRetry(phase),
+      })),
+      {
+        title: memoryHelp.providers.label,
+        bind: "p",
+        enabled: () => tab() === "Overview" && needsProvider(),
+        run: openProviders,
+      },
+      {
+        title: "Open affected session",
+        bind: "s",
+        enabled: () => tab() === "Overview" && !!affectedSession(),
+        run: openAffected,
       },
       ...["return", "space"].map((bind) => ({
         title: "Change selected control",
@@ -418,8 +486,8 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
         <box marginTop={1} flexShrink={0}>
           <text fg={color.error} wrapMode="word">
             {status()
-              ? "Offline: last known status. Press r to retry."
-              : "Memory status unavailable. Press r to retry."}
+              ? "Offline: last known status. Press r to reconnect."
+              : "Memory status unavailable. Press r to reconnect."}
           </text>
         </box>
       ) : (
@@ -447,12 +515,62 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
         ) : tab() === "Overview" ? (
           <box flexDirection="column">
             {notice()?.tone === "error" ? <Note fg={color.error}>{notice()!.message}</Note> : <box />}
+            {retryResult() ? (
+              <Note fg={retryResult()!.state === "completed" ? color.ok : color.warn}>
+                {`${retryLabels[retryResult()!.phase].result}: ${retryResult()!.message}`}
+              </Note>
+            ) : (
+              <box />
+            )}
+            <Index each={messages()}>
+              {(message) => (
+                <box marginTop={1} flexDirection="column" flexShrink={0}>
+                  <text fg={message().warning ? color.warn : color.text} wrapMode="word">
+                    <b>{message().title}</b>
+                  </text>
+                  <text fg={color.muted} wrapMode="word">
+                    {message().description}
+                  </text>
+                  <For each={message().retryPhases}>
+                    {(phase) => (
+                      <text
+                        fg={canRetry(phase) ? color.text : color.muted}
+                        onMouseUp={click(() => startRetry(phase))}
+                        wrapMode="word"
+                      >
+                        {canRetry(phase) ? `[${RETRY_KEYS[phase]}] ` : ""}
+                        {retryLabels[phase].action}
+                        {canRetry(phase) ? "" : " (unavailable)"}
+                      </text>
+                    )}
+                  </For>
+                  {message().help === "providers" ? (
+                    <text fg={color.text} onMouseUp={click(openProviders)}>
+                      [p] {memoryHelp.providers.label}
+                    </text>
+                  ) : message().help ? (
+                    <text fg={color.text} wrapMode="word">
+                      <a href={memoryHelpURL(message().help!)!}>{memoryHelp[message().help!].label}</a>
+                    </text>
+                  ) : (
+                    <box />
+                  )}
+                  {message().affectedSessionID ? (
+                    <text fg={color.text} onMouseUp={click(openAffected)}>
+                      [s] Open affected session
+                    </text>
+                  ) : (
+                    <box />
+                  )}
+                </box>
+              )}
+            </Index>
             <Section title="Status" />
             <Rows rows={statusRows(status()!, updatedAt())} />
-            {status()!.warnings.length > 0 ? (
+            {diagnostics().length > 0 ? (
               <box flexDirection="column" flexShrink={0}>
-                <Section title="Attention" />
-                <For each={status()!.warnings}>{(w) => <text fg={color.warn} wrapMode="word">{`! ${w}`}</text>}</For>
+                <Section title="Diagnostic details" />
+                <For each={diagnostics()}>{(w) => <text fg={color.warn} wrapMode="word">{`! ${w}`}</text>}</For>
               </box>
             ) : (
               <box />
@@ -548,7 +666,9 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
             wrapMode="word"
           >
             {busy()
-              ? "Applying change…"
+              ? busy() === "retry"
+                ? "Starting retry…"
+                : "Applying change…"
               : notice()?.tone === "error"
                 ? tab() === "Overview"
                   ? "Change failed. Details above."
@@ -556,10 +676,23 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
                 : notice()!.message}
           </text>
         </box>
+      ) : tab() === "Controls" && retry() ? (
+        <Note fg={color.muted}>
+          {retry()!.state === "running"
+            ? `Retrying ${retry()!.phase}…`
+            : `${retryLabels[retry()!.phase].result}: ${retry()!.state}. See Overview.`}
+        </Note>
       ) : (
         <box />
       )}
       <box flexDirection="column" marginTop={1} flexShrink={0}>
+        {tab() === "Overview" && retryShortcuts() ? (
+          <text fg={color.text} wrapMode="word">
+            {retryShortcuts()}
+          </text>
+        ) : (
+          <box />
+        )}
         <text fg={color.muted}>←→/Tab tabs · ↑↓ {tab() === "Controls" ? "select" : "scroll"}</text>
         <text fg={color.muted}>{tab() === "Controls" ? "Enter/Space change" : "PgUp/PgDn page · Home/End ends"}</text>
       </box>

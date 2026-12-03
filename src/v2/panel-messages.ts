@@ -11,6 +11,16 @@ export const memoryHelp = {
   codex: { label: "Codex import setup", path: "integrations.md#sharing-memory-with-the-codex-cli" },
 } as const
 
+export function memoryHelpURL(help: keyof typeof memoryHelp): string | null {
+  const page = memoryHelp[help].path
+  return page === null ? null : `https://github.com/moritzfl/opencode-codex-memory/blob/main/docs/${page}`
+}
+
+export const retryLabels = {
+  extraction: { action: "Retry extraction", result: "Extraction retry" },
+  consolidation: { action: "Retry consolidation", result: "Consolidation retry" },
+} satisfies Record<MemoryRetryPhase, { action: string; result: string }>
+
 export interface MemoryMessage {
   title: string
   description: string
@@ -154,7 +164,7 @@ function noticeMessage(
   }
 }
 
-export function desktopMemoryMessages(status: MemoryStatus, now: number, sessionID?: string): MemoryMessage[] {
+export function memoryMessages(status: MemoryStatus, now: number, sessionID?: string): MemoryMessage[] {
   if (status.activity === "stopping")
     return [{ title: "Memory is stopping", description: "Wait for OpenCode to reconnect." }]
 
@@ -194,8 +204,7 @@ export function desktopMemoryMessages(status: MemoryStatus, now: number, session
       return [
         {
           title: "Check memory status",
-          description:
-            "See the reported warnings in Details, or ask the agent to run memory_inspect for recent errors.",
+          description: "See the reported warnings, or ask the agent to run memory_inspect for recent errors.",
           warning: true,
           help: "troubleshooting",
         },

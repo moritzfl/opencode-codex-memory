@@ -77,13 +77,14 @@ appear here too.
 - **Terminal:** A compact **Memory** indicator appears in the sidebar.
 - **Browser and OpenCode 1.x:** Ask the agent to run `memory_inspect`.
 
-Desktop shows the current status and what you can do about it above the
-controls. **Details** holds per-version progress, context usage, and setup.
+Desktop and terminal show what failed and what you can do about it. Desktop
+shows per-version progress, context usage, and setup under **Details**; in
+the terminal these are below the recovery actions in **Overview**.
 After addressing an error, use **Retry extraction** to reprocess a batch of
 eligible failed conversations, including ones that ran out of attempts.
 You don't need to send another chat message. **Retry consolidation** retries
 a failed memory update without running extraction. Both actions use the
-current background models and show the result in the panel.
+current background models and show progress and the result in the panel.
 
 Manual retries skip the usual failure delay. They still respect learning
 preferences, session eligibility, work already running, and provider rate
@@ -96,8 +97,8 @@ The recap count is the **total stored**, not a count of unconsolidated sessions.
 **Queued** can appear right after a successful consolidation if another
 extraction finishes after the run's input snapshot. An activity or idle
 event can start another run after the cooldown ends. A **retry** follows a
-failed attempt and has its own delay. In the terminal, extraction and
-consolidation have separate status rows, with errors under **Attention**.
+failed attempt and has its own delay. Extraction and consolidation have
+separate status rows in the terminal, with errors under **Diagnostic details**.
 
 Terminal keyboard controls:
 
@@ -109,6 +110,8 @@ Terminal keyboard controls:
 | `Home` / `End`                    | Jump to the first or last control, or the top or bottom of Overview |
 | `PgUp` / `PgDn`                   | Scroll a page                                                       |
 | `r`                               | Refresh status or retry a failed connection                         |
+| `e` / `c`                         | Retry failed extraction or consolidation when offered in Overview   |
+| `p` / `s`                         | Open provider settings or an affected session when offered          |
 | `Esc`                             | Close the panel and return to the prompt                            |
 
 Tabs and controls also respond to left-clicks. Long content scrolls; the tabs

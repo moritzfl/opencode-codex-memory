@@ -63,13 +63,14 @@ async function fixture(
         : { ok: true }
   }
   const requests: AbortSignal[] = []
+  const opened: unknown[] = []
   const rpc = {
     status: async (_input: unknown, request: { signal: AbortSignal }) => {
       requests.push(request.signal)
       return getStatus()
     },
     ...Object.fromEntries(
-      ["setOption", "setSessionMode", "consolidateNow", "resetMemory"].map((method) => [
+      ["setOption", "setSessionMode", "consolidateNow", "resetMemory", "retryFailed"].map((method) => [
         method,
         async (input: any) => {
           calls.push([method, input])
@@ -94,6 +95,7 @@ async function fixture(
       return theme()
     },
     keymap: {
+      dispatch: (id: string) => opened.push(id),
       layer: (layer: () => KeymapLayer) => {
         assert.ok(getOwner(), "keymaps must have a Solid owner")
         layers.add(layer)
@@ -116,6 +118,7 @@ async function fixture(
       },
       router: {
         current: () => (options.session === false ? { type: "home" } : { type: "session", sessionID: "ses_x" }),
+        navigate: (destination: unknown) => opened.push(destination),
       },
     },
   }
@@ -184,6 +187,7 @@ async function fixture(
     layers,
     listeners,
     calls,
+    opened,
     requests,
     frame,
     open,
@@ -423,6 +427,156 @@ await check("successful consolidation with late recaps and unrelated extraction 
     assert.match(frame, /Extraction retry \(2 jobs\)/)
     assert.match(frame, /Model unavailable: xai\/grok-4.7/)
     assert.equal(f.calls.length, 0, "viewing status must not start another run")
+  } finally {
+    await f.close()
+  }
+})
+
+await check("recovery actions use the failed phase and report actual retry results", async () => {
+  const f = await fixture({ height: 32 })
+  try {
+    const extraction = {
+      kind: "extraction_exhausted",
+      detail: 'prompt failed: {"statusCode":404}',
+      retryPhase: "extraction",
+    } as const
+    const consolidation = {
+      kind: "consolidation_failed",
+      detail: "Transient consolidation failure",
+      retryPhase: "consolidation",
+      retryAt: Date.now() + 10 * 60_000,
+    } as const
+    f.setStatus({ activity: "retrying", notices: [extraction, consolidation], manualRetry: null })
+    await f.open()
+    const frame = await f.frame()
+    assert.match(frame, /HTTP 404.*extract_model/)
+    assert.match(frame, /\[e\] Retry extraction/)
+    assert.match(frame, /\[c\] Retry consolidation/)
+    assert.match(frame, /Background model setup/)
+
+    const pending = deferred<unknown>()
+    f.mutate(() => pending.promise)
+    assert.match(await f.press("e"), /Starting retry/)
+    await f.press("e")
+    await f.press("c")
+    assert.deepEqual(f.calls, [["retryFailed", { phase: "extraction" }]])
+    f.setStatus({
+      manualRetry: { phase: "extraction", state: "running", message: "Retrying eligible failed sessions." },
+    })
+    pending.resolve({ ok: true })
+    assert.match(await f.frame(), /Retrying extraction/)
+    assert.match(await f.press("TAB"), /Retrying extraction/)
+    await f.press("END")
+    await f.press("RETURN")
+    assert.equal(f.calls.length, 1, "reset cannot run during a retry")
+    await f.press("TAB")
+    await f.press("e")
+    assert.equal(f.calls.length, 1, "an accepted request is still busy until the server reports a result")
+    f.setStatus({ manualRetry: { phase: "extraction", state: "failed", message: "Some attempts still failed." } })
+    await f.changed()
+    assert.match(await f.frame(), /Extraction retry: Some attempts still failed/)
+
+    f.mutate(async () => ({ ok: true }))
+    const lines = (await f.frame()).split("\n")
+    const row = lines.findIndex((line) => line.includes("[e] Retry extraction"))
+    assert.ok(row >= 0)
+    await f.mockMouse.click(lines[row]!.indexOf("[e] Retry extraction"), row)
+    assert.deepEqual(f.calls.at(-1), ["retryFailed", { phase: "extraction" }])
+    f.setStatus({
+      notices: [consolidation],
+      manualRetry: { phase: "extraction", state: "completed", message: "Saved 1 recap for consolidation." },
+    })
+    await f.changed()
+    assert.match(await f.frame(), /Extraction retry: Saved 1 recap/)
+    assert.doesNotMatch(await f.frame(), /\[e\] Retry extraction/)
+    await f.press("e")
+    assert.equal(f.calls.length, 2)
+    await f.press("c")
+    assert.deepEqual(f.calls.at(-1), ["retryFailed", { phase: "consolidation" }])
+    f.setStatus({
+      activity: "idle",
+      notices: [],
+      manualRetry: { phase: "consolidation", state: "completed", message: "Consolidation finished." },
+    })
+    await f.changed()
+    assert.match(await f.frame(), /Consolidation retry: Consolidation finished/)
+  } finally {
+    await f.close()
+  }
+})
+
+await check("retries respect leases, provider limits, paused learning and connection failures", async () => {
+  const f = await fixture({ width: 40, height: 16 })
+  try {
+    const extraction = { kind: "extraction_exhausted", retryPhase: "extraction" } as const
+    f.setStatus({
+      manualRetry: null,
+      notices: [
+        { kind: "provider_capacity", retryAt: Date.now() + 600_000, detail: "429 Too many requests" },
+        extraction,
+      ],
+      activity: "retrying",
+    })
+    await f.open()
+    assert.match(await f.frame(), /e retry extraction/)
+    assert.doesNotMatch(await f.frame(), /c retry consolidation/)
+    await f.press("c")
+    assert.equal(f.calls.length, 0)
+    f.setStatus({
+      pipelines: [
+        {
+          ...FULL_STATUS.pipelines[0]!,
+          phase2Status: "running",
+          phase2LeaseUntil: Date.now() + 90_000,
+        },
+      ],
+    })
+    await f.changed()
+    assert.doesNotMatch(await f.press("e"), /e retry extraction/)
+    assert.equal(f.calls.length, 0)
+    f.setStatus({ pipelines: FULL_STATUS.pipelines, generateMemories: false })
+    await f.changed()
+    assert.match(await f.press("e"), /Learning paused/)
+    assert.equal(f.calls.length, 0)
+    f.setStatus({ generateMemories: true, notices: [extraction] })
+    f.failStatus(async () => {
+      throw new Error("offline")
+    })
+    await f.press("r")
+    assert.match(await f.press("e"), /Press r\s+to reconnect/)
+    assert.equal(f.calls.length, 0)
+    f.restoreStatus()
+    assert.match(await f.press("r"), /e retry extraction/)
+    f.mutate(async () => ({ ok: false, message: "Memory work is already running." }))
+    assert.match(await f.press("e"), /Couldn’t start retry:/)
+    assert.equal(f.calls.length, 1)
+  } finally {
+    await f.close()
+  }
+})
+
+await check("recovery guidance opens provider settings and the affected conversation", async () => {
+  const f = await fixture()
+  try {
+    f.setStatus({
+      notices: [
+        {
+          kind: "extraction_exhausted",
+          detail: 'prompt failed: {"statusCode":401}',
+          retryPhase: "extraction",
+          sessionID: "ses_affected",
+        },
+      ],
+      manualRetry: null,
+    })
+    await f.open()
+    assert.match(await f.frame(), /\[p\] Open provider settings/)
+    assert.match(await f.press("p"), /Prompt ready/)
+    await f.open()
+    assert.match(await f.frame(), /\[s\] Open affected session/)
+    assert.match(await f.press("s"), /Prompt ready/)
+    assert.deepEqual(f.opened, ["provider.connect", { type: "session", sessionID: "ses_affected" }])
+    assert.equal(f.calls.length, 0)
   } finally {
     await f.close()
   }

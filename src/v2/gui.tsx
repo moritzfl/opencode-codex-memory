@@ -23,7 +23,7 @@ import {
   watchMemoryStatus,
   type StatusRow,
 } from "./panel-status.js"
-import { desktopMemoryMessages, memoryHelp, type MemoryMessage } from "./gui-status.js"
+import { memoryMessages, memoryHelp, memoryHelpURL, retryLabels, type MemoryMessage } from "./panel-messages.js"
 import css from "./gui.css?inline"
 
 function watchStatus(client: Context["client"], sessionID?: string) {
@@ -106,9 +106,8 @@ function MessageBody(props: {
               <ui.Button
                 size="small"
                 onClick={() => {
-                  const page = memoryHelp[help()].path
-                  if (page)
-                    ctx.system.openExternal(`https://github.com/moritzfl/opencode-codex-memory/blob/main/docs/${page}`)
+                  const url = memoryHelpURL(help())
+                  if (url) ctx.system.openExternal(url)
                   else {
                     ctx.layout.settings("providers")
                     props.onNavigate?.()
@@ -177,7 +176,7 @@ function MemoryPanel(props: {
         },
       ] satisfies MemoryMessage[]
     }
-    return status ? desktopMemoryMessages(status, watch.updatedAt(), sessionID) : []
+    return status ? memoryMessages(status, watch.updatedAt(), sessionID) : []
   })
   const primary = () => messages()[0]
 
@@ -229,7 +228,7 @@ function MemoryPanel(props: {
       busy={busy() === "retryFailed"}
       onClick={() => void apply("retryFailed", { phase })}
     >
-      {phase === "extraction" ? "Retry extraction" : "Retry consolidation"}
+      {retryLabels[phase].action}
     </ui.Button>
   )
   const retryResult = () => {
@@ -272,8 +271,7 @@ function MemoryPanel(props: {
               <Show when={retryResult()}>
                 {(retry) => (
                   <p class="oc-memory-retry-result" role="status" data-retry-state={retry().state}>
-                    <strong>{retry().phase === "extraction" ? "Extraction retry:" : "Consolidation retry:"}</strong>{" "}
-                    {retry().message}
+                    <strong>{retryLabels[retry().phase].result}:</strong> {retry().message}
                   </p>
                 )}
               </Show>
@@ -525,7 +523,7 @@ export default Plugin.define({
         const warning = !!(
           watch &&
           status &&
-          desktopMemoryMessages(status, watch.updatedAt()).some((message) => message.warning)
+          memoryMessages(status, watch.updatedAt()).some((message) => message.warning)
         )
         const detail = unavailable
           ? "Unavailable"

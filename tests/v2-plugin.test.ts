@@ -10,7 +10,7 @@ import { pluginOptions, resetPluginOptions } from "../src/options.js"
 import { resetAgentHealth } from "../src/agent-health.js"
 import { MemoryStore, PHASE2_COOLDOWN_MS } from "../src/store.js"
 import { parseMemoryStatus } from "../src/v2/status-rpc.js"
-import { desktopMemoryMessages } from "../src/v2/gui-status.js"
+import { memoryMessages } from "../src/v2/panel-messages.js"
 import { isMemoryRunning } from "../src/v2/panel-status.js"
 import { openDb } from "../src/db.js"
 import { withMemoryVersion } from "../src/memory-version.js"
@@ -271,11 +271,11 @@ describe("v2 setup", () => {
     expect(leased.activity).toBe("error")
     expect(leased.warnings.some((w) => w.startsWith("Consolidation lease held by another process"))).toBe(true)
     expect(isMemoryRunning(leased)).toBe(true)
-    expect(desktopMemoryMessages(leased, Date.now())[0]).toMatchObject({ title: "Waiting for consolidation" })
+    expect(memoryMessages(leased, Date.now())[0]).toMatchObject({ title: "Waiting for consolidation" })
     openDb().prepare("UPDATE memory_jobs SET lease_until=1 WHERE kind='memory_consolidate_global'").run()
     const expired = parseMemoryStatus(await f.rpcHandlers.status())
     expect(isMemoryRunning(expired)).toBe(false)
-    expect(desktopMemoryMessages(expired, Date.now())[0]?.title).toBe("Idle")
+    expect(memoryMessages(expired, Date.now())[0]?.title).toBe("Idle")
     store.markPhase2Succeeded(first.ownershipToken, [])
     const success = parseMemoryStatus(await f.rpcHandlers.status())
     expect(success.activity).toBe("idle")
@@ -292,7 +292,7 @@ describe("v2 setup", () => {
     expect(failed.retryAt).toBeGreaterThan(Date.now())
     expect(failed.lastSuccessAt).toBeNull()
     expect(failed.warnings.length).toBeGreaterThan(0)
-    expect(desktopMemoryMessages(failed, Date.now())[0]).toMatchObject({
+    expect(memoryMessages(failed, Date.now())[0]).toMatchObject({
       title: "Consolidation waiting to retry",
       warning: false,
     })
@@ -407,7 +407,7 @@ describe("v2 setup", () => {
       const before = openDb().query("SELECT * FROM memory_jobs ORDER BY kind, job_key").all()
       const queued = parseMemoryStatus(await f.rpcHandlers.status())
       expect(queued).toMatchObject({ activity: "idle", lastSuccessAt: finished, retryAt: null, warnings: [] })
-      expect(desktopMemoryMessages(queued, Date.now())[0]).toMatchObject({ title: "Consolidation queued" })
+      expect(memoryMessages(queued, Date.now())[0]).toMatchObject({ title: "Consolidation queued" })
       expect(queued.pipelines).toEqual([
         {
           version: "v1",
@@ -436,7 +436,7 @@ describe("v2 setup", () => {
         phase2RetryAt: null,
       })
       expect(retrying.warnings).toEqual(["v1: Extraction retry (1 job): Model unavailable: xai/grok-4.7"])
-      expect(desktopMemoryMessages(retrying, Date.now())[0]).toMatchObject({
+      expect(memoryMessages(retrying, Date.now())[0]).toMatchObject({
         title: "Extraction failed",
         description: expect.stringContaining("extract_model"),
         help: "models",
@@ -476,7 +476,7 @@ describe("v2 setup", () => {
         })
       }
       const snapshot = parseMemoryStatus(await f.rpcHandlers.status())
-      const messages = desktopMemoryMessages(snapshot, Date.now())
+      const messages = memoryMessages(snapshot, Date.now())
       expect(messages.map((message) => message.title)).toEqual([
         "Learning stopped for some sessions",
         "Extraction can retry",
@@ -494,14 +494,14 @@ describe("v2 setup", () => {
       expect(messages[0]?.details?.[0]?.detail).toContain("[REDACTED]")
       expect(messages[1]?.retryPhases).toEqual([])
       delete snapshot.manualRetry
-      expect(desktopMemoryMessages(snapshot, Date.now(), sessionID)[0]).toMatchObject({
+      expect(memoryMessages(snapshot, Date.now(), sessionID)[0]).toMatchObject({
         description: expect.stringContaining("this conversation"),
         affectedSessionID: undefined,
       })
       pluginOptions.generate_memories = false
-      expect(
-        desktopMemoryMessages(parseMemoryStatus(await f.rpcHandlers.status()), Date.now()).map((m) => m.title),
-      ).toEqual(["Learning paused"])
+      expect(memoryMessages(parseMemoryStatus(await f.rpcHandlers.status()), Date.now()).map((m) => m.title)).toEqual([
+        "Learning paused",
+      ])
     } finally {
       await cleanup?.()
     }
