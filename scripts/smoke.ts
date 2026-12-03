@@ -17,6 +17,7 @@ import fs from "fs"
 import os from "os"
 import path from "path"
 import { runInNewContext } from "node:vm"
+import { $ } from "bun"
 
 // process.exit() skips `finally` in bun and node, so every exit path funnels
 // through here; otherwise each run leaks its temp tree.
@@ -37,15 +38,10 @@ function fail(msg: string, tempDirs: string[]): never {
 }
 
 async function run(command: string[], cwd: string): Promise<{ code: number; stdout: string; stderr: string }> {
-  // Bun's implicit environment does not include process.env changes made
-  // after startup. Carry the test-root override into the installed probe.
-  const proc = Bun.spawn(command, { cwd, env: process.env, stdout: "pipe", stderr: "pipe" })
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ])
-  return { code, stdout, stderr }
+  // npm is a .cmd shim on Windows. Bun Shell also escapes argument paths.
+  // Pass the current env so the installed probe sees the test-root override.
+  const result = await $`${command}`.cwd(cwd).env(process.env).quiet().nothrow()
+  return { code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() }
 }
 
 const root = path.resolve(import.meta.dirname, "..")
