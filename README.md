@@ -67,7 +67,7 @@ Start a conversation and ask **“Check my memory status.”** The agent can run
 [**`/memory-inspect`**](./docs/usage.md#memory-panel) opens the Memory panel in
 the OpenCode 2 terminal UI and in OpenCode Desktop 2.4.2 or later.
 
-![OpenCode Desktop session with the Memory panel open, showing recall and learning switches, the Consolidate now button, and V2 readiness.](./docs/screenshots/desktop-memory-panel.png)
+![OpenCode Desktop Memory panel showing a failed extraction, the Retry extraction button, and controls for recall, learning, and consolidation.](./docs/screenshots/desktop-memory-panel.png)
 
 ## Try it
 
