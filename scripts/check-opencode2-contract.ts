@@ -328,6 +328,7 @@ async function main(): Promise<void> {
       "memory_add_note",
       "memory_inspect",
       "memory_mode",
+      "memory_retry",
     ]) {
       note(names.includes(t), `v2 tool ${t} registered`)
     }

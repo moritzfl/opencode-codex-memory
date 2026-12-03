@@ -179,7 +179,7 @@ async function main(): Promise<number> {
         project: { id: "packed-smoke" },
       });
       try {
-        assert.equal(Object.keys(hooks.tool).length, 7);
+        assert.equal(Object.keys(hooks.tool).length, 8);
         const config = {};
         await hooks.config(config);
         assert.ok(config.agent?.memorize && config.agent?.["memorize-extract"], "packed agents missing");
@@ -188,6 +188,9 @@ async function main(): Promise<number> {
         assert.ok(out.system.join("\\n").includes("smoke memory"), "packed read-path template missing");
         const read = await hooks.tool.memory_read.execute({ path: "memory_summary.md" }, { sessionID: "ses_packed_v1" });
         assert.ok(read.output.includes("smoke memory"), "packed V1 read failed");
+        const retry = await hooks.tool.memory_retry.execute({ phase: "consolidation" }, { sessionID: "ses_packed_v1" });
+        assert.equal(retry.metadata.retry.state, "blocked");
+        assert.ok(retry.output.includes("No failed consolidation"), "packed V1 retry failed");
       } finally { await hooks.dispose?.(); }
       const tui = (await import("opencode-codex-memory/tui")).default;
       assert.equal((await import("./tui.js")).default, tui, "local TUI entry must match npm export");
@@ -200,7 +203,8 @@ async function main(): Promise<number> {
       const { buildV2Tools } = await import(${JSON.stringify(toolsModule)});
       const { tool: sdkTool } = await import("@opencode-ai/plugin");
       const tools = buildV2Tools();
-      assert.equal(tools.length, 6);
+      assert.equal(tools.length, 7);
+      assert.ok(tools.some((t) => t.name === "memory_retry"));
       for (const tool of tools) {
         assert.equal(tool.options.codemode, false);
         assert.equal(sdkTool.schema.toJSONSchema(tool.input).type, "object");

@@ -10,7 +10,7 @@ import {
   dataRoot,
   memoryHomeSource,
 } from "../src/paths.js"
-import { clearAllVersionMemoryData, MemoryStore, PHASE2_COOLDOWN_MS } from "../src/store.js"
+import { clearAllVersionMemoryData, existingMemoryStores, MemoryStore, PHASE2_COOLDOWN_MS } from "../src/store.js"
 import { invalidateCache } from "../src/source.js"
 import { estimateTokens } from "../src/token.js"
 import { assertMemoryRootSafe, readRegularFileNoFollow } from "../src/path-guard.js"
@@ -25,6 +25,14 @@ import { activeProviderCapacityBackoffs } from "../src/ratelimit.js"
 import { readMigrationStatus, memoryPipelineSnapshots } from "../src/migration.js"
 import { peekSessionMemoryVersion } from "../src/session-version.js"
 import { withMemoryVersion, writeMemoryVersions } from "../src/memory-version.js"
+import { MEMORY_RETRY_PHASES, modelRecoveryGuidance } from "../src/recovery-info.js"
+import { recoveryNotices } from "../src/recovery-status.js"
+import {
+  clearMemoryRetryResult,
+  memoryRetryBlockedReason,
+  memoryRetryStatus,
+  requestMemoryRetry,
+} from "../src/retry.js"
 
 function isSymlinkedRoot(): boolean {
   for (const root of allMemoryRoots()) {
@@ -205,6 +213,7 @@ function renderAgentHealth(): string[] {
 
 function resetBlockedReason(): string | null {
   if (isSymlinkedRoot()) return "Reset refused: memory root is a symlink. Remove it manually to be safe."
+  if (memoryRetryStatus()?.state === "running") return "Wait for the current memory retry to finish."
   // Cheap preflight. The DB barrier checks both writers again after approval.
   if (isPhase2InFlight()) return "Reset refused: memory consolidation is currently running. Try again in a few minutes."
   return null
@@ -222,6 +231,7 @@ export function performMemoryReset(): { ok: boolean; message: string } {
     // codex keeps its state DB pool open across resets (clear_memory_roots_contents
     // only wipes directories); closing here would strand cached handles elsewhere.
     invalidateCache()
+    clearMemoryRetryResult()
     return {
       ok: true,
       message:
@@ -279,15 +289,58 @@ function phase2NoteLines(phase2: { status: string; last_error: string | null; fi
   return []
 }
 
+function inspectRecovery(writers: Parameters<typeof recoveryNotices>[0], now: number) {
+  const notices = recoveryNotices(writers, now)
+  const latest = memoryRetryStatus()
+  const blocked = memoryRetryBlockedReason() ?? null
+  const phases = blocked
+    ? []
+    : MEMORY_RETRY_PHASES.filter((phase) => notices.some((notice) => notice.retryPhase === phase))
+
+  const lines = [
+    "Recovery:",
+    ...(latest ? [`  Latest ${latest.phase} retry (${latest.state}): ${latest.message}`] : []),
+    ...notices.map(({ phase, kind, version, detail, sessionID, retryAt }) => {
+      const label = `${phase ?? "memory"}${version ? ` (${version})` : ""}${sessionID ? ` for ${sessionID}` : ""}`
+      const error =
+        kind === "provider_capacity"
+          ? `Provider rate limit or quota${detail ? `: ${detail}` : ""}`
+          : (detail ?? "A background memory job failed.")
+      const advice =
+        kind === "provider_capacity"
+          ? "Wait for the provider limit to clear. Backup models can help on future runs."
+          : phase
+            ? modelRecoveryGuidance([detail ?? ""], phase)?.description
+            : undefined
+      return [
+        `  ${label}${kind === "extraction_exhausted" ? " ran out of retries" : ""}: ${error}`,
+        ...(retryAt !== undefined
+          ? [`    Automatic retry after ${new Date(retryAt).toISOString()} on OpenCode activity.`]
+          : []),
+        ...(advice ? [`    ${advice}`] : []),
+      ].join("\n")
+    }),
+    ...(blocked
+      ? [`  Manual retry unavailable: ${blocked}`]
+      : phases.length
+        ? phases.map((phase) => `  After fixing the issue, call memory_retry({"phase":"${phase}"}).`)
+        : ["  No failed work is ready for a manual retry."]),
+  ]
+  return {
+    lines,
+    metadata: { notices, retryable_phases: phases, blocked_reason: blocked, latest_retry: latest },
+  }
+}
+
 export const memory_inspect: ToolDefinition = tool({
   description:
     "Inspect the current memory state. Returns: stage1_outputs count, stage-1 job status " +
-    "breakdown, failure classes (backoff / provider_capacity / other_exhausted), recent errors, " +
+    "breakdown, failure classes (backoff / provider_capacity / other_exhausted), recent errors, recovery steps, " +
     "Phase 2 job status (including per-writer last error / retry time), V2 readiness failure reason and UTF-8 summary bytes, " +
     "last discovery outcome, pipeline diagnostics, memory_summary token estimate " +
     "(on-disk; injection caps at ~2500), a listing of the memories directory, the " +
     "effective plugin options, and any configuration warnings. Use it to verify " +
-    "configuration and debug why memory is not building. Read-only.",
+    "configuration, diagnose failed jobs, and see the latest memory_retry outcome. Read-only.",
   args: {
     min_consolidated_threads: tool.schema
       .number()
@@ -308,7 +361,8 @@ function inspect(args: { min_consolidated_threads?: number }, ctx?: { sessionID?
     assertMemoryRootSafe()
     const store = new MemoryStore()
     const outputs = store.stage1Outputs()
-    const staleBeforeSec = Math.floor(Date.now() / 1000) - pluginOptions.max_rollout_age_days * 86_400
+    const now = Date.now()
+    const staleBeforeSec = Math.floor(now / 1000) - pluginOptions.max_rollout_age_days * 86_400
     const stage1Jobs = store.stage1JobSnapshot(staleBeforeSec)
     const summaryPath = memorySummaryPath()
     let summaryChars = 0
@@ -320,6 +374,21 @@ function inspect(args: { min_consolidated_threads?: number }, ctx?: { sessionID?
     }
     const listing = listMemoriesDir()
     const phase2 = store.phase2JobSnapshot()
+    const writeVersions = writeMemoryVersions()
+    const recovery = inspectRecovery(
+      existingMemoryStores()
+        .filter((writer) => writeVersions.includes(writer.version))
+        .map((writer) =>
+          writer.version === store.version
+            ? { version: writer.version, phase1: stage1Jobs, phase2 }
+            : {
+                version: writer.version,
+                phase1: writer.stage1JobSnapshot(staleBeforeSec),
+                phase2: writer.phase2JobSnapshot(),
+              },
+        ),
+      now,
+    )
     const phase2Lines = phase2
       ? [
           `phase2_status: ${phase2.status}`,
@@ -390,6 +459,8 @@ function inspect(args: { min_consolidated_threads?: number }, ctx?: { sessionID?
         ? ["recent_events:", ...diagnostics.map((e) => `  ${formatDiagnosticLine(e)}`)]
         : ["recent_events: none"]
     const out = [
+      ...recovery.lines,
+      "",
       `stage1_outputs: ${outputs.length}`,
       `read_version: ${peekSessionMemoryVersion(ctx?.sessionID)}`,
       `dual_write: ${pluginOptions.dual_write}`,
@@ -425,6 +496,7 @@ function inspect(args: { min_consolidated_threads?: number }, ctx?: { sessionID?
     return {
       output: out,
       metadata: {
+        recovery: recovery.metadata,
         stage1_count: outputs.length,
         migration,
         pipelines,
@@ -502,6 +574,26 @@ export const memory_mode: ToolDefinition = tool({
       }
     } catch (err) {
       return { output: `memory_mode error: ${(err as Error).message}` }
+    }
+  },
+})
+
+export const memory_retry: ToolDefinition = tool({
+  description:
+    "On the user's explicit request, retry failed memory extraction or consolidation once with current background models. " +
+    "This runs only the selected phase and returns its outcome. It skips ordinary failure delays but respects provider " +
+    "rate limits, active work, learning settings, and session eligibility. Use memory_inspect to diagnose failures or " +
+    "check the latest outcome. Do not keep retrying after a failure or blocked result.",
+  args: {
+    phase: tool.schema.enum(MEMORY_RETRY_PHASES).describe("Retry failed session extraction or a failed memory update."),
+  },
+  async execute({ phase }, ctx) {
+    ctx.abort?.throwIfAborted()
+    const request = requestMemoryRetry(phase, ctx.sessionID)
+    const retry = request.ok ? await request.completion : { phase, state: "blocked" as const, message: request.message }
+    return {
+      output: `Memory ${retry.phase} retry (${retry.state}): ${retry.message}`,
+      metadata: { retry },
     }
   },
 })

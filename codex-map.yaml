@@ -291,8 +291,8 @@ mappings:
       guards, throttles and abort scopes are keyed by versioned root/DB path.
       Host startup/idle triggers and provider quota adaptations remain as
       documented on index.ts and ratelimit.ts.
-      OpenCode 2's Desktop panel can explicitly retry failed work for one
-      phase without running the other phase or changing normal triggers.
+      The OpenCode panels and memory_retry tool can explicitly retry failed
+      work for one phase without running the other or changing normal triggers.
   - ours: src/migration.ts
     theirs: codex-rs/app-server/src/request_processors/memory_status.rs
     note: >
@@ -327,7 +327,7 @@ mappings:
       keep status=pending and do not decrement retry_remaining; exhausted
       quota-failed rows are requeued without a newer session watermark. Codex
       instead skips claiming via guard.rs before any job is started.
-      Desktop manual retry claims only existing failed work under the usual
+      Manual retry claims only existing failed work under the usual
       lease. It skips ordinary failure backoff and allows one attempt for an
       exhausted extraction at the same input watermark. Active provider
       backoff and the normal learning exclusions still apply.
@@ -628,7 +628,7 @@ mappings:
   - ours: tools/control.ts
     theirs: codex-rs/memories/write/src/control.rs
     note: >
-      memory_reset/inspect/mode; clearMemoryRootsContents equivalent.
+      memory_reset/inspect/mode/retry; clearMemoryRootsContents equivalent.
       DELIBERATE DIVERGENCE: these are model-invocable tools
       (codex exposes reset/mode only as client-side RPCs / CLI, never to the
       model) — "reset my memory" in plain language is core plugin UX. Guard
@@ -642,6 +642,8 @@ mappings:
       memory_mode additionally accepts
       "polluted" (codex protocol: enabled|disabled, polluted is set only
       automatically); memory_inspect is a port addition (read-only status).
+      memory_retry uses the same phase-specific retry as the panels and
+      returns the outcome in clients without a panel, including ACP.
       memory_reset wipes memories/ and memories_v2/ plus both job DBs,
       preserving memory_session_meta (Codex clears both version roots). Reset
       leaves a phase-2 "done" row as a cooldown marker (codex writes none) so
@@ -829,6 +831,7 @@ mappings:
   #   src/host-client.ts — OpenAPI type-lag cast adapters
   #   src/reasoning-variant.ts — nearest OpenCode effort when Codex low/medium is absent
   #   src/diagnostics.ts — inspect ring buffer (codex has OTEL metrics instead)
+  #   src/retry.ts, src/recovery-{info,status}.ts — explicit retry and guidance across OpenCode clients
 
   # --- Extensions (ad-hoc notes) ---
   - ours: src/workspace.ts

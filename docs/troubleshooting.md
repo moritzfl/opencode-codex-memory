@@ -2,9 +2,11 @@
 
 [Documentation home](../README.md#start-here)
 
-Start by asking the agent to run **`memory_inspect`**. In OpenCode 2's
-terminal UI, **`/memory-inspect`** shows the same underlying status.
-These checks are read-only; opening status does not start learning.
+Start by asking the agent to run **`memory_inspect`** or open
+**`/memory-inspect`** in the OpenCode 2 terminal or Desktop UI.
+These checks are read-only. After correcting a failure, choose the
+relevant **Retry** action or ask the agent to run **`memory_retry`**.
+The panel and tools report the result.
 
 ## Memory has not appeared yet
 

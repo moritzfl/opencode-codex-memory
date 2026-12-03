@@ -1,4 +1,5 @@
 import { hasConsolidationLease, remaining } from "./panel-status.js"
+import { modelRecoveryGuidance } from "../recovery-info.js"
 import { MEMORY_NOTICE_KINDS, type MemoryNotice, type MemoryRetryPhase, type MemoryStatus } from "./status-rpc.js"
 
 export const memoryHelp = {
@@ -31,32 +32,6 @@ export interface MemoryMessage {
   retryPhases?: MemoryRetryPhase[]
 }
 
-function modelHelp(notices: MemoryNotice[], setting: "extract_model" | "consolidation_model") {
-  const errors = notices.map((notice) => notice.detail ?? "")
-  if (errors.some((error) => /"statusCode"\s*:\s*401\b|\bunauthorized\b|invalid api key/i.test(error))) {
-    return {
-      description: "The provider rejected authentication. Reconnect the background model’s provider in OpenCode.",
-      help: "providers",
-    } as const
-  }
-  if (
-    errors.some((error) =>
-      /model (?:unavailable|not found)|ModelNotFoundError|no supported model is available/i.test(error),
-    )
-  ) {
-    return {
-      description: `A background model was unavailable. Check ${setting} and choose a model available in OpenCode.`,
-      help: "models",
-    } as const
-  }
-  if (errors.some((error) => /^prompt failed: .*"statusCode"\s*:\s*404\b/.test(error))) {
-    return {
-      description: `A model request returned HTTP 404. Check ${setting} and its provider in OpenCode.`,
-      help: "models",
-    } as const
-  }
-}
-
 function retryDescription(times: number[], now: number): string {
   return times.every((time) => time > now)
     ? `Automatic retry can run ${remaining(Math.min(...times), now)}, when there’s OpenCode activity.`
@@ -68,20 +43,23 @@ function noticeMessage(
   details: MemoryNotice[],
   now: number,
   retryPhases: MemoryRetryPhase[],
+  supportsRetry: boolean,
   sessionID?: string,
 ): MemoryMessage {
   switch (kind) {
     case "extraction_exhausted": {
       const current = sessionID ? details.find((notice) => notice.sessionID === sessionID) : undefined
       const affected = current ?? details[0]
-      const recovery = modelHelp(
-        details.filter((notice) => notice.sessionID === affected?.sessionID),
-        "extract_model",
+      const recovery = modelRecoveryGuidance(
+        details.filter((notice) => notice.sessionID === affected?.sessionID).map((notice) => notice.detail ?? ""),
+        "extraction",
       )
       const conversation = current ? "this conversation" : "an affected conversation"
       const nextStep = retryPhases.length
         ? "Retry a batch with the current background models. No new message is needed."
-        : `After fixing the issue, send a new message in ${conversation} and let it go idle.`
+        : supportsRetry
+          ? "Wait for the provider limit to clear before retrying."
+          : `After fixing the issue, send a new message in ${conversation} and let it go idle.`
       return {
         title: "Learning stopped for some sessions",
         description: `${recovery?.description ?? "Some conversations ran out of retries."} ${nextStep}`,
@@ -95,7 +73,10 @@ function noticeMessage(
     case "consolidation_failed": {
       const extraction = kind === "extraction_retry"
       const phase = extraction ? "Extraction" : "Consolidation"
-      const recovery = modelHelp(details, extraction ? "extract_model" : "consolidation_model")
+      const recovery = modelRecoveryGuidance(
+        details.map((notice) => notice.detail ?? ""),
+        extraction ? "extraction" : "consolidation",
+      )
       const times = details.map((notice) => notice.retryAt ?? 0)
       const waiting = times.every((time) => time > now)
       const retry = retryDescription(times, now)
@@ -180,7 +161,9 @@ export function memoryMessages(status: MemoryStatus, now: number, sessionID?: st
         shownRetries.add(retryPhase)
       }
     }
-    return [{ ...noticeMessage(kind, notices, now, retryPhases, sessionID), retryPhases }]
+    return [
+      { ...noticeMessage(kind, notices, now, retryPhases, status.manualRetry !== undefined, sessionID), retryPhases },
+    ]
   })
   if (status.manualRetry?.state === "running")
     return [{ title: `Retrying ${status.manualRetry.phase}…`, description: status.manualRetry.message }, ...messages]

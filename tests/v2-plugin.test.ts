@@ -272,6 +272,9 @@ describe("v2 setup", () => {
     expect(leased.warnings.some((w) => w.startsWith("Consolidation lease held by another process"))).toBe(true)
     expect(isMemoryRunning(leased)).toBe(true)
     expect(memoryMessages(leased, Date.now())[0]).toMatchObject({ title: "Waiting for consolidation" })
+    const retry = f.added.find((t) => t.name === "memory_retry")
+    const ctx = { sessionID: "ses_lease", messageID: "msg_lease", agent: "build" }
+    expect((await retry.execute({ phase: "extraction" }, ctx)).content).toContain("already running")
     openDb().prepare("UPDATE memory_jobs SET lease_until=1 WHERE kind='memory_consolidate_global'").run()
     const expired = parseMemoryStatus(await f.rpcHandlers.status())
     expect(isMemoryRunning(expired)).toBe(false)
@@ -507,7 +510,7 @@ describe("v2 setup", () => {
     }
   })
 
-  it("retries a bounded batch with the current model even when a session ran out of attempts", async () => {
+  it.each(["panel", "tool"])("retries a bounded batch with current models from the %s", async (origin) => {
     const f = fakeCtx({ extract_model: "test/old-model", max_rollouts_per_startup: 1 })
     const handlers = f.rpcHandlers as Record<string, (input?: unknown) => Promise<any>>
     const idleTime = Date.now() - 7 * 60 * 60_000
@@ -544,20 +547,28 @@ describe("v2 setup", () => {
       for (const { id, updated } of sessions.filter((session) => session.id !== "ses_new")) {
         const [claim] = store.claimStage1Jobs([{ id, updated_at: updated }])
         openDb().prepare("UPDATE memory_jobs SET retry_remaining=1 WHERE job_key=?").run(id)
-        store.markStage1Failed(
-          id,
-          claim!.ownershipToken,
-          id === "ses_quota" ? "429 Too many requests" : "Old model failed",
-        )
+        const error = id === "ses_quota" ? "429 Too many requests" : "Model unavailable: test/old-model"
+        store.markStage1Failed(id, claim!.ownershipToken, error)
       }
       store.markPolluted("ses_excluded")
+      const ctx = { sessionID: "ses_recovery", messageID: "msg_recovery", agent: "build" }
+      const inspect = f.added.find((t) => t.name === "memory_inspect")
+      const retry = f.added.find((t) => t.name === "memory_retry")
+      const before = await inspect.execute({}, ctx)
+      expect(before.content).toContain('memory_retry({"phase":"extraction"})')
+      expect(before.content).toContain("Check extract_model")
+      expect(before.metadata.recovery.retryable_phases).toEqual(["extraction"])
+
       pluginOptions.extract_model = "test/current-model"
-      expect(await handlers.retryFailed({ phase: "extraction" })).toEqual({ ok: true })
+      const toolCompletion = origin === "tool" ? retry.execute({ phase: "extraction" }, ctx) : undefined
+      if (origin === "panel") expect(await handlers.retryFailed({ phase: "extraction" })).toEqual({ ok: true })
       expect(parseMemoryStatus(await handlers.status()).manualRetry).toMatchObject({
         phase: "extraction",
         state: "running",
       })
       expect(await handlers.retryFailed({ phase: "extraction" })).toMatchObject({ ok: false })
+      const blocked = await retry.execute({ phase: "consolidation" }, ctx)
+      expect(blocked.metadata.retry).toMatchObject({ phase: "consolidation", state: "blocked" })
       expect(await handlers.resetMemory({ confirm: true })).toMatchObject({ ok: false })
       generate.resolve()
       await waitForV2BackgroundTasks()
@@ -566,10 +577,11 @@ describe("v2 setup", () => {
       expect(store.stage1Outputs().map((output) => output.session_id)).toEqual(["ses_exhausted"])
       expect(store.phase2JobSnapshot()?.status).toBe("pending")
       expect(store.stage1JobSnapshot().by_status).toEqual({ done: 1, failed: 4, pending: 1 })
-      expect(parseMemoryStatus(await handlers.status()).manualRetry).toMatchObject({
-        state: "completed",
-        message: expect.stringContaining("Saved 1 recap"),
-      })
+      const result = parseMemoryStatus(await handlers.status()).manualRetry
+      expect(result?.state).toBe("completed")
+      expect(result?.message).toContain("Saved 1 recap")
+      if (toolCompletion) expect((await toolCompletion).metadata.retry).toEqual(result)
+      expect((await inspect.execute({}, ctx)).metadata.recovery.latest_retry).toEqual(result)
     } finally {
       generate.resolve()
       await cleanup?.()
@@ -627,12 +639,12 @@ describe("v2 setup", () => {
     const cleanup = await setup(f.ctx)
     const handlers = f.rpcHandlers as Record<string, (input?: unknown) => Promise<any>>
     const names = () => f.added.map((tool) => tool.name)
-    expect(names()).toEqual(["memory_inspect", "memory_mode"])
+    expect(names()).toEqual(["memory_inspect", "memory_mode", "memory_retry"])
     expect(await handlers.setOption({ key: "use_memories", value: true })).toEqual({ ok: true })
     expect(names().includes("memory_read")).toBe(dedicated)
     expect(names().includes("memory_add_note")).toBe(dedicated)
     expect(await handlers.setOption({ key: "use_memories", value: false })).toEqual({ ok: true })
-    expect(names()).toEqual(["memory_inspect", "memory_mode"])
+    expect(names()).toEqual(["memory_inspect", "memory_mode", "memory_retry"])
     expect(await handlers.setOption({ key: "use_memories", value: false })).toEqual({ ok: true })
     expect(f.toolReloads()).toBe(2)
     await cleanup?.()
@@ -715,9 +727,15 @@ describe("v2 setup", () => {
   it("registers tools, hooks and the memorize agent; applies options", async () => {
     const f = fakeCtx({ generate_memories: false })
     const cleanup = await setup(f.ctx)
-    expect(f.added.map((t) => t.name).sort()).toEqual(
-      ["memory_add_note", "memory_inspect", "memory_list", "memory_mode", "memory_read", "memory_search"].sort(),
-    )
+    expect(f.added.map((t) => t.name).sort()).toEqual([
+      "memory_add_note",
+      "memory_inspect",
+      "memory_list",
+      "memory_mode",
+      "memory_read",
+      "memory_retry",
+      "memory_search",
+    ])
     expect(f.added.every((t) => t.options?.codemode === false)).toBe(true)
     expect(Object.keys(f.hooks).sort()).toEqual([
       "compaction",

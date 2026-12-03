@@ -81,10 +81,10 @@ export async function runMemoryPipeline(currentSessionId?: string, bypassCooldow
   )
 }
 
-export async function retryFailedExtractions(): Promise<Phase1Result[]> {
+export async function retryFailedExtractions(excludeSession?: string): Promise<Phase1Result[]> {
   return Promise.all(
     writeMemoryVersions().map((version) =>
-      withMemoryVersion(version, async () => extract(new MemoryStore(), undefined, true)).catch((err) => {
+      withMemoryVersion(version, async () => extract(new MemoryStore(), excludeSession, true)).catch((err) => {
         recordDiagnostic("error", "phase1", `${version}: ${String(err)}`)
         return { status: "failed" as const }
       }),

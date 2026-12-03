@@ -145,6 +145,14 @@ export class MemoryStore {
     return (this.db.prepare("SELECT COUNT(*) AS count FROM memory_stage1_outputs").get() as { count: number }).count
   }
 
+  hasActiveJobLease(): boolean {
+    return (
+      this.db
+        .query("SELECT 1 FROM memory_jobs WHERE status='running' AND (lease_until IS NULL OR lease_until > ?) LIMIT 1")
+        .get(nowSec()) !== null
+    )
+  }
+
   hasStage1Output(sessionId: string): boolean {
     return this.db.prepare("SELECT 1 FROM memory_stage1_outputs WHERE session_id = ?").get(sessionId) !== null
   }

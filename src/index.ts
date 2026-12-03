@@ -3,9 +3,10 @@ import { memoryRoot, memoryDbPath, dataRoot, setConfiguredHome, resolveHomePath 
 import { closeDb } from "./db.js"
 import { stripCitations, extractCitedSessionIds, hasCitationMarkup } from "./citation.js"
 import { memory_read, memory_search, memory_list, memory_add_note } from "../tools/memory.js"
-import { memory_reset, memory_inspect, memory_mode } from "../tools/control.js"
+import { memory_reset, memory_inspect, memory_mode, memory_retry } from "../tools/control.js"
 import { MemoryStore } from "./store.js"
 import { runMemoryPipeline, runMemoryConsolidation } from "./pipeline.js"
+import { clearMemoryRetryResult, waitForMemoryRetry } from "./retry.js"
 import { writeMemoryVersions } from "./memory-version.js"
 import { sessionMemoryVersion, withSessionMemoryVersion } from "./session-version.js"
 import { existingMemoryStores } from "./store.js"
@@ -42,6 +43,7 @@ function trackBackgroundTask(task: Promise<void>): void {
 
 /** Test seam: wait for all hook-launched work, including follow-up phase 2. */
 export async function waitForBackgroundTasks(): Promise<void> {
+  await waitForMemoryRetry()
   while (backgroundTasks.size > 0) {
     await Promise.all([...backgroundTasks])
   }
@@ -203,6 +205,7 @@ export default {
           .dispose()
           .then(waitForBackgroundTasks)
           .finally(() => {
+            clearMemoryRetryResult()
             hostConfig = undefined
             draining = undefined
           })
@@ -447,7 +450,7 @@ export function injectAgentDefinitions(config: { agent?: Record<string, unknown>
   recordAgentConfig(config, true, defs)
 }
 
-type MemoryTools = Record<"memory_reset" | "memory_inspect" | "memory_mode", ToolDefinition> &
+type MemoryTools = Record<"memory_reset" | "memory_inspect" | "memory_mode" | "memory_retry", ToolDefinition> &
   Partial<Record<"memory_read" | "memory_search" | "memory_list" | "memory_add_note", ToolDefinition>>
 
 function buildHooks(client: PluginInput["client"]) {
@@ -696,7 +699,7 @@ function buildHooks(client: PluginInput["client"]) {
     trackBackgroundTask(triggerPhase1(sid))
   }
 
-  // Control tools (reset/inspect/mode) are always available. The memory
+  // Control tools (reset/inspect/mode/retry) are always available. The memory
   // read/search/list/add-note tools require BOTH use_memories and
   // dedicated_tools, mirroring codex's MemoriesExtension: use_memories=false
   // disables the whole extension including its tools (extension.rs).
@@ -710,11 +713,13 @@ function buildHooks(client: PluginInput["client"]) {
           memory_reset,
           memory_inspect,
           memory_mode,
+          memory_retry,
         }
       : {
           memory_reset,
           memory_inspect,
           memory_mode,
+          memory_retry,
         }
 
   return { ...base, tool }

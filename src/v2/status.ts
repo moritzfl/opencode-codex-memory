@@ -1,11 +1,12 @@
-import { MemoryStore, existingMemoryStores, PHASE2_COOLDOWN_MS, SHUTDOWN_JOB_ERROR } from "../store.js"
+import { MemoryStore, existingMemoryStores, PHASE2_COOLDOWN_MS } from "../store.js"
 import { pluginOptions, getConfigWarnings } from "../options.js"
 import { getAgentHealth } from "../agent-health.js"
 import { isPhase2InFlight } from "../phase2.js"
 import { isPluginShuttingDown } from "../lifecycle.js"
-import { activeProviderCapacityBackoffs, isProviderCapacityBlocked, isProviderCapacityError } from "../ratelimit.js"
+import { activeProviderCapacityBackoffs } from "../ratelimit.js"
 import { codexInteropBlockReason } from "../codex-interop.js"
 import { redact } from "../redact.js"
+import { recoveryNotices } from "../recovery-status.js"
 import type { MemoryNotice, MemoryStatus } from "./status-rpc.js"
 import { injectionTotals, sessionInjection } from "./injection.js"
 import { memoryRoot } from "../paths.js"
@@ -22,8 +23,6 @@ export function readMemoryStatus(sessionID?: string | null, minConsolidatedThrea
   const now = Date.now()
   const writeVersions = writeMemoryVersions()
   const consolidating = isPhase2InFlight()
-  const extractionBlocked = isProviderCapacityBlocked("phase1", options.extract_model, now)
-  const consolidationBlocked = isProviderCapacityBlocked("phase2", options.consolidation_model, now)
   const staleBeforeSec = Math.floor(now / 1000) - options.max_rollout_age_days * 86_400
   const snapshots = existingMemoryStores().map((pipelineStore) => ({
     version: pipelineStore.version,
@@ -31,6 +30,7 @@ export function readMemoryStatus(sessionID?: string | null, minConsolidatedThrea
     phase1: pipelineStore.stage1JobSnapshot(staleBeforeSec),
     phase2: pipelineStore.phase2JobSnapshot(),
   }))
+  const activeWriters = snapshots.filter((pipeline) => writeVersions.includes(pipeline.version))
   const nextRetry = (times: (number | null | undefined)[]): number | null => {
     const future = times.filter((time): time is number => time != null && time * 1000 > now)
     return future.length ? Math.min(...future) * 1000 : null
@@ -88,20 +88,8 @@ export function readMemoryStatus(sessionID?: string | null, minConsolidatedThrea
     const { version, lastError } = pipeline
     if (!lastError) continue
     if (version !== sessionVersion) warnings.push(`${version}: consolidation failed; see memory_inspect.`)
-    if (options.generate_memories && lastError !== SHUTDOWN_JOB_ERROR) {
-      const capacityFailure = isProviderCapacityError(lastError)
-      notice({
-        kind: capacityFailure ? "provider_capacity" : "consolidation_failed",
-        version,
-        detail: lastError,
-        ...(pipeline.phase2RetryAt != null ? { retryAt: pipeline.phase2RetryAt } : {}),
-        ...(!capacityFailure || (!consolidationBlocked && pipeline.phase2RetryAt == null)
-          ? { retryPhase: "consolidation" }
-          : {}),
-      })
-    }
   }
-  for (const { version, phase1 } of snapshots.filter((pipeline) => writeVersions.includes(pipeline.version))) {
+  for (const { version, phase1 } of activeWriters) {
     const prefix = `${version}: `
     const { backoff, due, provider_capacity: capacity } = phase1.by_failure_class
     const waitingError = phase1.recent_errors.find((error) => error.failure_class === "backoff")
@@ -113,48 +101,8 @@ export function readMemoryStatus(sessionID?: string | null, minConsolidatedThrea
     if (due > 0) warnings.push(`${prefix}Some extraction jobs are due to retry.`)
     if (phase1.latest_exhausted) warnings.push(`${prefix}Some extraction jobs exhausted their retries.`)
     if (capacity > 0) warnings.push(`${prefix}Some extraction jobs hit provider capacity limits.`)
-    if (!options.generate_memories) continue
-
-    if (phase1.latest_exhausted) {
-      notice({
-        kind: "extraction_exhausted",
-        version,
-        detail: phase1.latest_exhausted.last_error,
-        sessionID: phase1.latest_exhausted.session_id,
-        retryPhase: "extraction",
-      })
-    }
-    if (backoff > 0 || due > 0) {
-      const error = phase1.recent_errors.find((error) => error.failure_class === "due") ?? waitingError
-      const retryAt = due > 0 ? null : nextRetry([phase1.next_retry_at])
-      const capacityFailure = isProviderCapacityError(error?.last_error)
-      notice({
-        kind: capacityFailure ? "provider_capacity" : "extraction_retry",
-        version,
-        ...(error ? { detail: error.last_error } : {}),
-        ...(retryAt !== null ? { retryAt } : {}),
-        ...(!capacityFailure || (!extractionBlocked && retryAt === null) ? { retryPhase: "extraction" } : {}),
-      })
-    }
-    const legacyCapacity = phase1.recent_errors.find((error) => error.failure_class === "provider_capacity")
-    if (legacyCapacity) {
-      const retryAt = nextRetry([legacyCapacity.retry_at])
-      notice({
-        kind: "provider_capacity",
-        version,
-        detail: legacyCapacity.last_error,
-        ...(retryAt != null ? { retryAt } : {}),
-        ...(!extractionBlocked && retryAt === null ? { retryPhase: "extraction" } : {}),
-      })
-    }
   }
-  if (
-    options.generate_memories &&
-    !notices.some((entry) => entry.kind === "provider_capacity") &&
-    (extractionBlocked || consolidationBlocked)
-  ) {
-    notice({ kind: "provider_capacity" })
-  }
+  notices.push(...recoveryNotices(activeWriters, now))
   let codexImport = false
   if (options.codex_interop.import) {
     for (const version of writeVersions) {

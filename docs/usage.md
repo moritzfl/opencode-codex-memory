@@ -75,7 +75,7 @@ appear here too.
   Desktop can load its GUI. The panel appears in sessions on Desktop’s own
   server. **Inspect memory** from Home opens the global view.
 - **Terminal:** A compact **Memory** indicator appears in the sidebar.
-- **Browser and OpenCode 1.x:** Ask the agent to run `memory_inspect`.
+- **ACP, browser, and OpenCode 1.x:** Use the [recovery tools](#tools-the-agent-can-use).
 
 Desktop and terminal show what failed and what you can do about it. Desktop
 shows per-version progress, context usage, and setup under **Details**; in
@@ -166,12 +166,20 @@ You normally describe what you want rather than calling tools yourself.
 | `memory_search`   | Search memory text, including time-scoped session recall                                                                   |
 | `memory_list`     | List files and directories in memory                                                                                       |
 | `memory_add_note` | Record something you explicitly asked to remember                                                                          |
-| `memory_inspect`  | Inspect status, configuration, and errors without changing memory                                                          |
+| `memory_inspect`  | Inspect status, failures, recovery steps, and the latest retry outcome without changing memory                             |
 | `memory_mode`     | Set a session's learning eligibility (`enabled`, `disabled`, or `polluted`)                                                |
+| `memory_retry`    | Retry failed `extraction` or `consolidation` with current background models and return the outcome                         |
 | `memory_reset`    | Clear learned memory in both versions after you approve it (OpenCode 1.x; on OpenCode 2 use **Reset memory** in the panel) |
 
 The first four depend on `use_memories` and `dedicated_tools`; the maintenance
 tools remain available. See [File-based access](configuration.md#file-based-access)
 if you prefer ordinary file tools.
+
+In ACP and other clients without the panel, ask the agent to run
+`memory_inspect` to find the cause and available actions. After correcting
+the issue, ask it to run `memory_retry` with `phase: "extraction"` or
+`phase: "consolidation"`. The tool returns the outcome, and `memory_inspect`
+also reports it. Run these tools from a different conversation so the
+affected sessions can stay idle.
 
 If learning or recall seems stuck, start with [Troubleshooting](troubleshooting.md).

@@ -11,8 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The Memory panel in Desktop and the terminal explains failures and next
   steps, retries failed extraction or consolidation with current settings,
-  and shows whether the retry worked. Desktop keeps diagnostics and reset
-  behind expandable sections.
+  and shows whether the retry worked. ACP and other OpenCode clients can
+  use `memory_inspect` and `memory_retry` for the same recovery. Desktop
+  keeps diagnostics and reset behind expandable sections.
 
 ## [0.11.0] - 2026-12-02
 

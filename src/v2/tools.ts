@@ -11,7 +11,7 @@
  */
 import { tool, type ToolDefinition } from "@opencode-ai/plugin"
 import { memory_read, memory_search, memory_list, memory_add_note } from "../../tools/memory.js"
-import { memory_inspect, memory_mode } from "../../tools/control.js"
+import { memory_inspect, memory_mode, memory_retry } from "../../tools/control.js"
 import { pluginOptions } from "../options.js"
 import { getV2DiscoveryStatus } from "./shim.js"
 
@@ -93,9 +93,10 @@ const ALL_MEMORY_TOOLS: [string, ToolDefinition][] = [
   ["memory_add_note", memory_add_note],
   ["memory_inspect", memory_inspect],
   ["memory_mode", memory_mode],
+  ["memory_retry", memory_retry],
 ]
 
-const CONTROL_ONLY = new Set(["memory_inspect", "memory_mode"])
+const CONTROL_ONLY = new Set(["memory_inspect", "memory_mode", "memory_retry"])
 
 /**
  * Same gating as the V1 entry: the read/search/list/add-note tools require

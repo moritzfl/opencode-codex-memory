@@ -6,6 +6,17 @@
  * `Rpc.define` is a runtime passthrough (validation only), so a plain object
  * with JSON Schema nodes is an equivalent portable definition.
  */
+import {
+  MEMORY_NOTICE_KINDS,
+  MEMORY_RETRY_PHASES,
+  MEMORY_RETRY_STATES,
+  type MemoryNotice,
+  type MemoryRetry,
+  type MemoryRetryPhase,
+} from "../recovery-info.js"
+
+export { MEMORY_NOTICE_KINDS, type MemoryNotice, type MemoryRetry, type MemoryRetryPhase } from "../recovery-info.js"
+
 export const MEMORY_STATUS_ACTIVITIES = [
   "idle",
   "extracting",
@@ -18,37 +29,6 @@ export const MEMORY_STATUS_ACTIVITIES = [
 ] as const
 
 export type MemoryStatusActivity = (typeof MEMORY_STATUS_ACTIVITIES)[number]
-
-const MEMORY_RETRY_PHASES = ["extraction", "consolidation"] as const
-const MEMORY_RETRY_STATES = ["running", "completed", "blocked", "failed"] as const
-export type MemoryRetryPhase = (typeof MEMORY_RETRY_PHASES)[number]
-export interface MemoryRetry {
-  phase: MemoryRetryPhase
-  state: (typeof MEMORY_RETRY_STATES)[number]
-  message: string
-}
-
-export const MEMORY_NOTICE_KINDS = [
-  "extraction_exhausted",
-  "consolidator_setup",
-  "configuration",
-  "discovery",
-  "codex_import",
-  "consolidation_failed",
-  "extraction_retry",
-  "provider_capacity",
-] as const
-
-export interface MemoryNotice {
-  kind: (typeof MEMORY_NOTICE_KINDS)[number]
-  detail?: string
-  version?: "v1" | "v2"
-  /** Representative affected session, when extraction exhausted its retries. */
-  sessionID?: string
-  /** Unix milliseconds. An eligible retry still needs an activity or idle event. */
-  retryAt?: number
-  retryPhase?: MemoryRetryPhase
-}
 
 export interface MemoryStatus {
   activity: MemoryStatusActivity
@@ -174,6 +154,7 @@ export const MemoryStatusRpc = {
                 kind: { type: "string", enum: [...MEMORY_NOTICE_KINDS] },
                 detail: { type: "string" },
                 version: { type: "string", enum: ["v1", "v2"] },
+                phase: RETRY_PHASE_SCHEMA,
                 sessionID: { type: "string" },
                 retryAt: { type: "number" },
                 retryPhase: RETRY_PHASE_SCHEMA,
@@ -383,6 +364,7 @@ export function isMemoryStatus(value: unknown): value is MemoryStatus {
           typeof notice.kind === "string" &&
           (MEMORY_NOTICE_KINDS as readonly string[]).includes(notice.kind) &&
           (notice.version === undefined || notice.version === "v1" || notice.version === "v2") &&
+          (notice.phase === undefined || isMemoryRetryPhase(notice.phase)) &&
           (notice.detail === undefined || typeof notice.detail === "string") &&
           (notice.sessionID === undefined || typeof notice.sessionID === "string") &&
           (notice.retryPhase === undefined || isMemoryRetryPhase(notice.retryPhase)) &&

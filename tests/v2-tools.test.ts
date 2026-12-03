@@ -60,11 +60,17 @@ function expectPersistableResult(result: { content: string | unknown[]; metadata
 }
 
 describe("buildV2Tools gating", () => {
-  it("registers all 6 tools by default (reset lives in the panel)", () => {
+  it("registers all 7 tools by default (reset lives in the panel)", () => {
     const tools = buildV2Tools()
-    expect(tools.map((t) => t.name).sort()).toEqual(
-      ["memory_add_note", "memory_inspect", "memory_list", "memory_mode", "memory_read", "memory_search"].sort(),
-    )
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      "memory_add_note",
+      "memory_inspect",
+      "memory_list",
+      "memory_mode",
+      "memory_read",
+      "memory_retry",
+      "memory_search",
+    ])
     // Native tool list, not Code Mode. The read-path prompt calls these by name.
     expect(tools.every((t) => t.options?.codemode === false)).toBe(true)
   })
@@ -75,7 +81,7 @@ describe("buildV2Tools gating", () => {
       buildV2Tools()
         .map((t) => t.name)
         .sort(),
-    ).toEqual(["memory_inspect", "memory_mode"])
+    ).toEqual(["memory_inspect", "memory_mode", "memory_retry"])
   })
 
   it("registers only control tools when use_memories is off", () => {
@@ -84,7 +90,7 @@ describe("buildV2Tools gating", () => {
       buildV2Tools()
         .map((t) => t.name)
         .sort(),
-    ).toEqual(["memory_inspect", "memory_mode"])
+    ).toEqual(["memory_inspect", "memory_mode", "memory_retry"])
   })
 })
 
@@ -161,6 +167,15 @@ describe("adapted tool execution", () => {
     const res = await def.execute({}, TCTX)
     expect(res.content).toContain("stage1_outputs")
     expect(res.content).toContain("v2_discovery_source: not_checked")
+    expectPersistableResult(res)
+  })
+
+  it("memory_retry reports a blocked result when learning is off", async () => {
+    applyPluginOptions({ generate_memories: false, use_memories: false })
+    const def = buildV2Tools().find((t) => t.name === "memory_retry")!
+    const res = await def.execute(def.input.parse({ phase: "consolidation" }), TCTX)
+    expect(res.content).toContain("Turn on Learn from sessions")
+    expect(res.metadata).toMatchObject({ retry: { phase: "consolidation", state: "blocked" } })
     expectPersistableResult(res)
   })
 

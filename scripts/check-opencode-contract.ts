@@ -49,6 +49,7 @@ const REQUIRED_TOOLS = [
   "memory_reset",
   "memory_inspect",
   "memory_mode",
+  "memory_retry",
 ] as const
 
 type OpenAPI = {
