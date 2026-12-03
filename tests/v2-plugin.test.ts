@@ -548,6 +548,35 @@ describe("v2 setup", () => {
     }
   })
 
+  it.each(["JSON Parse error: Expected '}'", "extraction response contained incomplete JSON"])(
+    "explains a failed recap in the panel and memory_inspect: %s",
+    async (error) => {
+      const f = fakeCtx()
+      const cleanup = await setup(f.ctx)
+      try {
+        const store = new MemoryStore()
+        const [claim] = store.claimStage1Jobs([{ id: "ses_bad_recap", updated_at: Date.now() }])
+        openDb().prepare("UPDATE memory_jobs SET retry_remaining=1 WHERE job_key=?").run(claim!.sessionId)
+        store.markStage1Failed(claim!.sessionId, claim!.ownershipToken, error)
+
+        const explanation =
+          "The background model returned an incomplete or invalid memory recap. The conversation is intact."
+        const status = parseMemoryStatus(await f.rpcHandlers.status())
+        expect(memoryMessages(status, Date.now())[0]).toMatchObject({
+          description: expect.stringContaining(explanation),
+          retryPhases: ["extraction"],
+          affectedSessionID: claim!.sessionId,
+        })
+        const inspect = f.added.find((tool) => tool.name === "memory_inspect")
+        const result = await inspect.execute({}, { sessionID: claim!.sessionId })
+        expect(result.content).toContain(explanation)
+        expect(result.content).toContain("No extraction retries are ready.")
+      } finally {
+        await cleanup?.()
+      }
+    },
+  )
+
   it.each(["panel", "tool"])("retries a bounded batch with current models from the %s", async (origin) => {
     const dualWrite = origin === "panel"
     const f = fakeCtx({ extract_model: "test/old-model", max_rollouts_per_startup: 1, dual_write: dualWrite })

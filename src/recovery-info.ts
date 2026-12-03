@@ -81,6 +81,19 @@ export interface MemoryNotice {
 
 export function modelRecoveryGuidance(errors: string[], phase: MemoryRetryPhase) {
   const setting = phase === "extraction" ? "extract_model" : "consolidation_model"
+  if (
+    phase === "extraction" &&
+    errors.some((error) =>
+      /^(?:JSON Parse error:|extraction response (?:contained (?:incomplete JSON|malformed JSON|no JSON object|multiple recap objects)|missing required fields))/.test(
+        error,
+      ),
+    )
+  ) {
+    return {
+      description: "The background model returned an incomplete or invalid memory recap. The conversation is intact.",
+      help: "troubleshooting",
+    } as const
+  }
   if (errors.some((error) => /"statusCode"\s*:\s*401\b|\bunauthorized\b|invalid api key/i.test(error))) {
     return {
       description: "The provider rejected authentication. Reconnect the background model’s provider in OpenCode.",

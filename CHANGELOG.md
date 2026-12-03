@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Memory extraction repairs a missing final JSON brace when all required
   fields are complete. Other invalid OpenCode 2 replies get one shorter recap
-  attempt.
+  attempt. Desktop, terminal, and ACP explain failures in plain language.
 
 ## [0.13.0] - 2026-12-03
 
