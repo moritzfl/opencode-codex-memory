@@ -10,6 +10,8 @@ import { pluginOptions, resetPluginOptions } from "../src/options.js"
 import { resetAgentHealth } from "../src/agent-health.js"
 import { MemoryStore, PHASE2_COOLDOWN_MS } from "../src/store.js"
 import { parseMemoryStatus } from "../src/v2/status-rpc.js"
+import { desktopMemoryMessages } from "../src/v2/gui-status.js"
+import { isMemoryRunning } from "../src/v2/panel-status.js"
 import { openDb } from "../src/db.js"
 import { withMemoryVersion } from "../src/memory-version.js"
 
@@ -268,6 +270,12 @@ describe("v2 setup", () => {
     const leased = parseMemoryStatus(await f.rpcHandlers.status())
     expect(leased.activity).toBe("error")
     expect(leased.warnings.some((w) => w.startsWith("Consolidation lease held by another process"))).toBe(true)
+    expect(isMemoryRunning(leased)).toBe(true)
+    expect(desktopMemoryMessages(leased, Date.now())[0]).toMatchObject({ title: "Waiting for consolidation" })
+    openDb().prepare("UPDATE memory_jobs SET lease_until=1 WHERE kind='memory_consolidate_global'").run()
+    const expired = parseMemoryStatus(await f.rpcHandlers.status())
+    expect(isMemoryRunning(expired)).toBe(false)
+    expect(desktopMemoryMessages(expired, Date.now())[0]?.title).toBe("Idle")
     store.markPhase2Succeeded(first.ownershipToken, [])
     const success = parseMemoryStatus(await f.rpcHandlers.status())
     expect(success.activity).toBe("idle")
@@ -284,6 +292,10 @@ describe("v2 setup", () => {
     expect(failed.retryAt).toBeGreaterThan(Date.now())
     expect(failed.lastSuccessAt).toBeNull()
     expect(failed.warnings.length).toBeGreaterThan(0)
+    expect(desktopMemoryMessages(failed, Date.now())[0]).toMatchObject({
+      title: "Consolidation waiting to retry",
+      warning: false,
+    })
     await cleanup?.()
   })
 
@@ -298,6 +310,7 @@ describe("v2 setup", () => {
       delete legacy.v2NotReadyReason
       delete legacy.v2SummaryBytes
       delete legacy.v2InjectedSummaryBytes
+      delete legacy.notices
       expect(parseMemoryStatus(legacy)).toEqual(legacy)
       for (const patch of [
         { v2NotReadyReason: 42 },
@@ -308,6 +321,8 @@ describe("v2 setup", () => {
         { v2InjectedSummaryBytes: 1.5 },
         { v2InjectedSummaryBytes: "100" },
         { v2InjectedSummaryBytes: 10000 },
+        { notices: [{ kind: "unknown" }] },
+        { notices: [{ kind: "extraction_retry", retryAt: "tomorrow" }] },
       ]) {
         expect(() => parseMemoryStatus({ ...snapshot, ...patch })).toThrow("invalid memory status payload")
       }
@@ -356,6 +371,7 @@ describe("v2 setup", () => {
 
     // consolidateNow returns immediately and runs detached; with generation off
     // it is a no-op rather than an error.
+    expect(await handlers.retryFailed({ phase: "extraction" })).toMatchObject({ ok: false })
     expect(await handlers.consolidateNow()).toEqual({ status: "started" })
     await waitForV2BackgroundTasks()
     expect(new MemoryStore().phase2JobSnapshot()).toBeNull()
@@ -391,6 +407,7 @@ describe("v2 setup", () => {
       const before = openDb().query("SELECT * FROM memory_jobs ORDER BY kind, job_key").all()
       const queued = parseMemoryStatus(await f.rpcHandlers.status())
       expect(queued).toMatchObject({ activity: "idle", lastSuccessAt: finished, retryAt: null, warnings: [] })
+      expect(desktopMemoryMessages(queued, Date.now())[0]).toMatchObject({ title: "Consolidation queued" })
       expect(queued.pipelines).toEqual([
         {
           version: "v1",
@@ -419,6 +436,11 @@ describe("v2 setup", () => {
         phase2RetryAt: null,
       })
       expect(retrying.warnings).toEqual(["v1: Extraction retry (1 job): Model unavailable: xai/grok-4.7"])
+      expect(desktopMemoryMessages(retrying, Date.now())[0]).toMatchObject({
+        title: "Extraction failed",
+        description: expect.stringContaining("extract_model"),
+        help: "models",
+      })
       const invalid = structuredClone(retrying) as any
       invalid.pipelines[0].phase2CooldownUntil = "tomorrow"
       expect(() => parseMemoryStatus(invalid)).toThrow("invalid memory status payload")
@@ -428,6 +450,128 @@ describe("v2 setup", () => {
         .run(Math.floor((Date.now() - PHASE2_COOLDOWN_MS) / 1000) - 1)
       expect(parseMemoryStatus(await f.rpcHandlers.status()).pipelines[0]!.phase2CooldownUntil).toBeNull()
     } finally {
+      await cleanup?.()
+    }
+  })
+
+  it("keeps an affected conversation available even when due jobs fill recent errors", async () => {
+    const f = fakeCtx({ dual_write: true })
+    const cleanup = await setup(f.ctx)
+    try {
+      const sessionID = "ses_exhausted"
+      const value = "replace-me-in-test"
+      const error = `prompt failed: ${JSON.stringify({ message: "example", statusCode: 404, api_key: value })}`
+      for (const version of ["v1", "v2"] as const) {
+        withMemoryVersion(version, () => {
+          const store = new MemoryStore()
+          const [claim] = store.claimStage1Jobs([{ id: sessionID, updated_at: Date.now() }])
+          openDb().prepare("UPDATE memory_jobs SET retry_remaining=1 WHERE job_key=?").run(sessionID)
+          store.markStage1Failed(claim!.sessionId, claim!.ownershipToken, error)
+          for (let i = 0; i < 5; i++) {
+            const [waiting] = store.claimStage1Jobs([{ id: `ses_due_${i}`, updated_at: Date.now() }])
+            store.markStage1Failed(waiting!.sessionId, waiting!.ownershipToken, "temporary failure")
+          }
+          openDb().prepare("UPDATE memory_jobs SET retry_at=1 WHERE job_key LIKE 'ses_due_%'").run()
+          expect(store.stage1JobSnapshot().recent_errors.every((entry) => entry.failure_class === "due")).toBe(true)
+        })
+      }
+      const snapshot = parseMemoryStatus(await f.rpcHandlers.status())
+      const messages = desktopMemoryMessages(snapshot, Date.now())
+      expect(messages.map((message) => message.title)).toEqual([
+        "Learning stopped for some sessions",
+        "Extraction can retry",
+      ])
+      expect(messages[0]).toMatchObject({
+        description: expect.stringContaining("HTTP 404"),
+        help: "models",
+        retryPhases: ["extraction"],
+        details: [
+          { kind: "extraction_exhausted", version: "v1", sessionID },
+          { kind: "extraction_exhausted", version: "v2", sessionID },
+        ],
+      })
+      expect(JSON.stringify(snapshot)).not.toContain(value)
+      expect(messages[0]?.details?.[0]?.detail).toContain("[REDACTED]")
+      expect(messages[1]?.retryPhases).toEqual([])
+      delete snapshot.manualRetry
+      expect(desktopMemoryMessages(snapshot, Date.now(), sessionID)[0]).toMatchObject({
+        description: expect.stringContaining("this conversation"),
+        affectedSessionID: undefined,
+      })
+      pluginOptions.generate_memories = false
+      expect(
+        desktopMemoryMessages(parseMemoryStatus(await f.rpcHandlers.status()), Date.now()).map((m) => m.title),
+      ).toEqual(["Learning paused"])
+    } finally {
+      await cleanup?.()
+    }
+  })
+
+  it("retries a bounded batch with the current model even when a session ran out of attempts", async () => {
+    const f = fakeCtx({ extract_model: "test/old-model", max_rollouts_per_startup: 1 })
+    const handlers = f.rpcHandlers as Record<string, (input?: unknown) => Promise<any>>
+    const idleTime = Date.now() - 7 * 60 * 60_000
+    const sessions = [
+      { id: "ses_new", updated: idleTime + 500 },
+      { id: "ses_excluded", updated: idleTime + 400 },
+      { id: "ses_recent", updated: Date.now() },
+      { id: "ses_old", updated: Date.now() - 12 * 86_400_000 },
+      { id: "ses_quota", updated: idleTime + 300 },
+      { id: "ses_exhausted", updated: idleTime + 200 },
+      { id: "ses_other_failed", updated: idleTime + 100 },
+    ]
+    f.ctx.session.list = async () => sessions.map(({ id, updated }) => ({ id, time: { updated } }))
+    const generate = Promise.withResolvers<void>()
+    const models: unknown[] = []
+    f.ctx.generate.text = async (input: { model: unknown }) => {
+      models.push(input.model)
+      await generate.promise
+      return {
+        text: JSON.stringify({ raw_memory: "A durable note.", rollout_summary: "A note.", rollout_slug: "note" }),
+      }
+    }
+    setV2ServiceDependenciesForTest({
+      service: { discover: async () => ({ url: "http://127.0.0.1:4096" }), headers: () => undefined },
+      make: () => ({
+        health: { get: async () => ({ healthy: true, version: "2.4.3", pid: process.pid }) },
+        session: { list: async () => ({ data: [], cursor: { next: null } }) },
+        message: { list: async () => ({ data: [{ id: "msg_user", type: "user", text: "Remember this test note." }] }) },
+      }),
+    })
+    const cleanup = await setup(f.ctx)
+    try {
+      const store = new MemoryStore()
+      for (const { id, updated } of sessions.filter((session) => session.id !== "ses_new")) {
+        const [claim] = store.claimStage1Jobs([{ id, updated_at: updated }])
+        openDb().prepare("UPDATE memory_jobs SET retry_remaining=1 WHERE job_key=?").run(id)
+        store.markStage1Failed(
+          id,
+          claim!.ownershipToken,
+          id === "ses_quota" ? "429 Too many requests" : "Old model failed",
+        )
+      }
+      store.markPolluted("ses_excluded")
+      pluginOptions.extract_model = "test/current-model"
+      expect(await handlers.retryFailed({ phase: "extraction" })).toEqual({ ok: true })
+      expect(parseMemoryStatus(await handlers.status()).manualRetry).toMatchObject({
+        phase: "extraction",
+        state: "running",
+      })
+      expect(await handlers.retryFailed({ phase: "extraction" })).toMatchObject({ ok: false })
+      expect(await handlers.resetMemory({ confirm: true })).toMatchObject({ ok: false })
+      generate.resolve()
+      await waitForV2BackgroundTasks()
+
+      expect(models).toEqual([{ providerID: "test", id: "current-model", variant: "low" }])
+      expect(store.stage1Outputs().map((output) => output.session_id)).toEqual(["ses_exhausted"])
+      expect(store.phase2JobSnapshot()?.status).toBe("pending")
+      expect(store.stage1JobSnapshot().by_status).toEqual({ done: 1, failed: 4, pending: 1 })
+      expect(parseMemoryStatus(await handlers.status()).manualRetry).toMatchObject({
+        state: "completed",
+        message: expect.stringContaining("Saved 1 recap"),
+      })
+    } finally {
+      generate.resolve()
       await cleanup?.()
     }
   })

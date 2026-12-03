@@ -36,6 +36,8 @@ export interface Phase2Options {
   heartbeatIntervalMs?: number
   /** User-requested run: skip the 6h success cooldown (lease/retry gates still apply). */
   bypassCooldown?: boolean
+  /** User-requested retry: only claim failed work, bypassing ordinary failure backoff. */
+  retryFailed?: boolean
 }
 
 export const DEFAULT_PHASE2_OPTIONS: Phase2Options = {
@@ -165,7 +167,7 @@ async function runVersionPhase2(store: MemoryStore, opts: Phase2Options): Promis
     } catch (err) {
       console.warn("[opencode-codex-memory] orphaned phase2 sweep failed:", err)
     }
-    const claim = store.claimGlobalPhase2Job({ bypassCooldown: opts.bypassCooldown })
+    const claim = store.claimGlobalPhase2Job({ bypassCooldown: opts.bypassCooldown, retryFailed: opts.retryFailed })
     if (claim.type !== "claimed") return { status: claim.type }
 
     // Abort scope covers prep + consolidator so dispose during baseline/diff

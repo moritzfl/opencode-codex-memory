@@ -751,6 +751,23 @@ describe("MemoryStore phase2", () => {
     expect(store.claimGlobalPhase2Job().type).toBe("claimed")
   })
 
+  it("manual consolidation retry claims failures only and preserves active leases and quota backoff", () => {
+    const { MemoryStore } = require("../src/store.js")
+    const store = new MemoryStore()
+    const options = { retryFailed: true }
+    expect(store.claimGlobalPhase2Job(options)).toEqual({ type: "skipped_no_failure" })
+    expect(store.phase2JobSnapshot()).toBeNull()
+    const initial = store.claimGlobalPhase2Job()
+    if (initial.type !== "claimed") throw new Error("expected initial claim")
+    expect(store.claimGlobalPhase2Job(options)).toEqual({ type: "skipped_running" })
+    store.markPhase2Failed(initial.ownershipToken, "Model unavailable")
+    expect(store.claimGlobalPhase2Job()).toEqual({ type: "skipped_retry_unavailable" })
+    const retry = store.claimGlobalPhase2Job(options)
+    if (retry.type !== "claimed") throw new Error("expected retry claim")
+    store.markPhase2Failed(retry.ownershipToken, "429 Too many requests")
+    expect(store.claimGlobalPhase2Job(options)).toEqual({ type: "skipped_retry_unavailable" })
+  })
+
   it("finalizes a failed global job even when the rejection was not an Error", () => {
     const { MemoryStore } = require("../src/store.js")
     const { openDb } = require("../src/db.js")

@@ -45,9 +45,9 @@ export function resetDiscoveryCacheForTest(): void {
   discoveryCache = null
 }
 
-export async function listRecentSessions(limit: number = SCAN_LIMIT): Promise<SessionRow[]> {
+export async function listRecentSessions(limit: number = SCAN_LIMIT, fresh = false): Promise<SessionRow[]> {
   const now = Date.now()
-  if (discoveryCache && discoveryCache.limit >= limit && now - discoveryCache.at < DISCOVERY_CACHE_MS) {
+  if (!fresh && discoveryCache && discoveryCache.limit >= limit && now - discoveryCache.at < DISCOVERY_CACHE_MS) {
     return discoveryCache.rows.slice(0, limit)
   }
 
@@ -213,11 +213,15 @@ export interface EligibilityOptions {
   excludeSession?: string
 }
 
-export async function selectEligibleSessions(store: MemoryStore, opts: EligibilityOptions): Promise<SessionRow[]> {
+export async function selectEligibleSessions(
+  store: MemoryStore,
+  opts: EligibilityOptions,
+  fresh = false,
+): Promise<SessionRow[]> {
   const now = Date.now()
   const minUpdated = now - opts.maxAgeDays * 24 * 60 * 60 * 1000
   const maxUpdated = now - opts.minIdleHours * 60 * 60 * 1000
-  const sessions = await listRecentSessions()
+  const sessions = await listRecentSessions(SCAN_LIMIT, fresh)
   return sessions.filter((s) => {
     if (opts.excludeSession && s.id === opts.excludeSession) return false
     if (s.updated_at < minUpdated) return false

@@ -50,15 +50,20 @@ export function watchMemoryStatus(
   return { status, unavailable, refreshing, updatedAt, refresh, signal: lifetime.signal }
 }
 
-export function isMemoryRunning(status: MemoryStatus): boolean {
+export function hasConsolidationLease(pipeline: MemoryStatus["pipelines"][number], now: number): boolean {
+  return pipeline.phase2Status === "running" && (pipeline.phase2LeaseUntil == null || pipeline.phase2LeaseUntil > now)
+}
+
+export function isMemoryRunning(status: MemoryStatus, now = Date.now()): boolean {
   return (
+    status.manualRetry?.state === "running" ||
     status.activity === "consolidating" ||
     status.activity === "extracting" ||
-    status.pipelines.some((pipeline) => pipeline.extracting > 0 || pipeline.phase2Status === "running")
+    status.pipelines.some((pipeline) => pipeline.extracting > 0 || hasConsolidationLease(pipeline, now))
   )
 }
 
-function elapsed(time: number, now: number): string {
+export function elapsed(time: number, now: number): string {
   const minutes = Math.max(0, Math.floor((now - time) / 60_000))
   if (minutes === 0) return "just now"
   if (minutes < 60) return `${minutes}m ago`
@@ -66,7 +71,7 @@ function elapsed(time: number, now: number): string {
   return `${Math.floor(minutes / 1440)}d ago`
 }
 
-function remaining(time: number | null | undefined, now: number): string {
+export function remaining(time: number | null | undefined, now: number): string {
   if (time == null) return "—"
   const minutes = Math.max(0, Math.ceil((time - now) / 60_000))
   if (minutes < 1) return "in <1m"
@@ -107,17 +112,18 @@ function pipelineRows(s: MemoryStatus, now: number): StatusRow[] {
       },
       {
         label: `${version} consolidation`,
-        value:
-          pipeline.phase2Status === "running"
-            ? "Running"
-            : paused
-              ? "Paused"
-              : consolidationRetry
-                ? `Retry ${remaining(pipeline.phase2RetryAt, now)}`
-                : cooldown
-                  ? `${consolidation} · cooldown ends ${remaining(pipeline.phase2CooldownUntil, now)}`
-                  : pipeline.phase2Status === "pending"
-                    ? "Queued · next activity"
+        value: hasConsolidationLease(pipeline, now)
+          ? "Running"
+          : paused
+            ? "Paused"
+            : consolidationRetry
+              ? `Retry ${remaining(pipeline.phase2RetryAt, now)}`
+              : cooldown
+                ? `${consolidation} · cooldown ends ${remaining(pipeline.phase2CooldownUntil, now)}`
+                : pipeline.phase2Status === "pending"
+                  ? "Queued · next activity"
+                  : pipeline.phase2Status === "running"
+                    ? "Interrupted · next activity"
                     : consolidation,
         tone: pipeline.lastError ? "warn" : "muted",
       },
@@ -128,9 +134,8 @@ function pipelineRows(s: MemoryStatus, now: number): StatusRow[] {
   })
 }
 
-export function statusRows(s: MemoryStatus, now: number, { includeReadinessDiagnostic = true } = {}): StatusRow[] {
+export function diagnosticRows(s: MemoryStatus, now: number): StatusRow[] {
   return [
-    { label: "Activity", value: activityLabels[s.activity] },
     { label: "Memory version", value: `${s.sessionVersion} (default ${s.version})` },
     { label: "Learning pipelines", value: s.dualWrite ? "v1 + v2" : s.version },
     {
@@ -138,9 +143,7 @@ export function statusRows(s: MemoryStatus, now: number, { includeReadinessDiagn
       value: `${s.v2Ready ? "Ready" : "Not ready"} · ${s.v2ConsolidatedThreads}/${s.minConsolidatedThreads} sessions`,
       tone: s.v2Ready ? "ok" : "muted",
     },
-    ...(includeReadinessDiagnostic && s.v2NotReadyReason
-      ? [{ label: "V2 not ready", value: s.v2NotReadyReason, tone: "muted" as const }]
-      : []),
+    ...(s.v2NotReadyReason ? [{ label: "V2 not ready", value: s.v2NotReadyReason, tone: "muted" as const }] : []),
     ...(s.v2SummaryBytes !== undefined
       ? [
           {
@@ -156,6 +159,13 @@ export function statusRows(s: MemoryStatus, now: number, { includeReadinessDiagn
         ]
       : []),
     ...pipelineRows(s, now),
+  ]
+}
+
+export function statusRows(s: MemoryStatus, now: number): StatusRow[] {
+  return [
+    { label: "Activity", value: activityLabels[s.activity] },
+    ...diagnosticRows(s, now),
     { label: "Use memories", value: s.useMemories ? "On" : "Off", tone: s.useMemories ? "ok" : "muted" },
     {
       label: "Learn from sessions",

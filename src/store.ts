@@ -46,6 +46,9 @@ export type Phase2ClaimResult =
   | { type: "skipped_cooldown" }
   | { type: "skipped_running" }
   | { type: "skipped_retry_unavailable" }
+  | { type: "skipped_no_failure" }
+
+export const SHUTDOWN_JOB_ERROR = "plugin shutting down"
 
 function clearJobTables(db: Database): void {
   db.transaction(() => {
@@ -261,20 +264,48 @@ export class MemoryStore {
     return fresh
   }
 
-  claimStage1Jobs(sessions: ClaimableSession[], excludeSession?: string, maxClaimed?: number): Stage1Claim[] {
+  claimStage1Jobs(
+    sessions: ClaimableSession[],
+    excludeSession?: string,
+    maxClaimed?: number,
+    retryFailed = false,
+  ): Stage1Claim[] {
     const workerId = newId()
     // Cap per-pass claims at codex's max_rollouts_per_startup (max_claimed,
     // default 2, clamp 1-128). codex also uses max_claimed as the
     // cross-process running-jobs cap; execution concurrency is limited
     // separately (STAGE1_CONCURRENCY, codex buffer_unordered(8)).
     const claimCap = Math.max(1, maxClaimed ?? 2)
+    const manual = retryFailed ? 1 : 0
     const claimed: Stage1Claim[] = []
+    const failedJobs = `SELECT job_key, last_error, retry_at FROM memory_jobs
+      WHERE kind='memory_stage1' AND status IN ('failed', 'pending') AND last_error IS NOT NULL AND last_error != ?`
+    const failure = retryFailed
+      ? this.db.query<{ last_error: string; retry_at: number | null }, [string, string]>(
+          `${failedJobs} AND job_key = ?`,
+        )
+      : null
+    const failedIDs = retryFailed
+      ? new Set(
+          this.db
+            .query<{ job_key: string }, [string]>(failedJobs)
+            .all(SHUTDOWN_JOB_ERROR)
+            .map((row) => row.job_key),
+        )
+      : null
     const claimOne = this.db.transaction((s: ClaimableSession, ownershipToken: string, lease: number): boolean => {
+      const startedAt = nowSec()
+      if (failure) {
+        const row = failure.get(SHUTDOWN_JOB_ERROR, s.id)
+        if (!row || (row.retry_at != null && row.retry_at > startedAt && isProviderCapacityError(row.last_error)))
+          return false
+        if (this.getMemoryMode(s.id) === "disabled" || this.isPolluted(s.id)) return false
+      }
       const activeRow = this.db
         .prepare(
           "SELECT COUNT(*) AS c FROM memory_jobs WHERE kind='memory_stage1' AND status='running' AND (lease_until IS NULL OR lease_until > ?)",
         )
-        .get(nowSec()) as { c: number }
+        .get(startedAt) as { c: number }
       if (activeRow.c >= claimCap) return false
       // Mirrors codex try_claim_stage1_job: a newer input watermark (session
       // activity) overrides retry backoff and resets exhausted retries; done
@@ -296,24 +327,36 @@ export class MemoryStore {
              last_error = NULL,
              retry_remaining = CASE
                WHEN excluded.input_watermark > COALESCE(memory_jobs.input_watermark, -1) THEN excluded.retry_remaining
+               WHEN ? THEN MAX(memory_jobs.retry_remaining, 1)
                ELSE memory_jobs.retry_remaining
              END,
              input_watermark = excluded.input_watermark
            WHERE (memory_jobs.status != 'running' OR memory_jobs.lease_until IS NULL OR memory_jobs.lease_until <= excluded.started_at)
-             AND (memory_jobs.retry_at IS NULL
+              AND (? OR memory_jobs.retry_at IS NULL
                   OR memory_jobs.retry_at <= excluded.started_at
                   OR excluded.input_watermark > COALESCE(memory_jobs.input_watermark, -1))
-             AND (memory_jobs.retry_remaining > 0
+              AND (? OR memory_jobs.retry_remaining > 0
                   OR excluded.input_watermark > COALESCE(memory_jobs.input_watermark, -1))
              AND (memory_jobs.status != 'done'
                   OR memory_jobs.last_success_watermark IS NULL
                   OR memory_jobs.last_success_watermark < excluded.input_watermark)`,
         )
-        .run(s.id, workerId, ownershipToken, nowSec(), lease, DEFAULT_RETRY_REMAINING, s.updated_at)
+        .run(
+          s.id,
+          workerId,
+          ownershipToken,
+          startedAt,
+          lease,
+          DEFAULT_RETRY_REMAINING,
+          s.updated_at,
+          manual,
+          manual,
+          manual,
+        )
       return result.changes > 0
     })
     for (const s of sessions) {
-      if (s.id === excludeSession) continue
+      if (s.id === excludeSession || (failedIDs && !failedIDs.has(s.id))) continue
       if (claimed.length >= claimCap) break
       // Per-claim ownership token (codex uses a fresh UUID per claim) so a
       // zombie worker cannot finalize a job another worker re-claimed.
@@ -328,8 +371,8 @@ export class MemoryStore {
     sessionId: string,
     ownershipToken: string,
     out: Omit<Stage1Output, "usage_count" | "last_usage">,
-  ): void {
-    this.db
+  ): boolean {
+    return this.db
       .transaction(() => {
         const res = this.db
           .prepare(
@@ -344,13 +387,14 @@ export class MemoryStore {
           this.upsertStage1Output(out)
           this.enqueueGlobalConsolidation(out.source_updated_at)
         }
+        return res.changes > 0
       })
       .immediate()
   }
 
   /** Extraction succeeded but produced nothing worth keeping: finish the job and drop any stale output. */
-  markStage1SucceededNoOutput(sessionId: string, ownershipToken: string, sourceUpdatedAt: number): void {
-    this.db
+  markStage1SucceededNoOutput(sessionId: string, ownershipToken: string, sourceUpdatedAt: number): boolean {
+    return this.db
       .transaction(() => {
         const res = this.db
           .prepare(
@@ -359,9 +403,10 @@ export class MemoryStore {
            WHERE kind='memory_stage1' AND job_key=? AND status='running' AND ownership_token=?`,
           )
           .run(nowSec(), sourceUpdatedAt, sessionId, ownershipToken)
-        if (res.changes === 0) return
+        if (res.changes === 0) return false
         const deleted = this.db.prepare("DELETE FROM memory_stage1_outputs WHERE session_id = ?").run(sessionId)
         if (deleted.changes > 0) this.enqueueGlobalConsolidation(sourceUpdatedAt)
+        return true
       })
       .immediate()
   }
@@ -447,7 +492,7 @@ export class MemoryStore {
            lease_until = NULL
          WHERE kind='memory_stage1' AND job_key=? AND status='running' AND ownership_token=?`,
       )
-      .run("plugin shutting down", nowSec(), sessionId, ownershipToken)
+      .run(SHUTDOWN_JOB_ERROR, nowSec(), sessionId, ownershipToken)
   }
 
   /**
@@ -479,7 +524,7 @@ export class MemoryStore {
       .run(DEFAULT_RETRY_REMAINING, inputWatermark)
   }
 
-  claimGlobalPhase2Job(opts: { bypassCooldown?: boolean } = {}): Phase2ClaimResult {
+  claimGlobalPhase2Job(opts: { bypassCooldown?: boolean; retryFailed?: boolean } = {}): Phase2ClaimResult {
     // V1 already claims under the shared catalog write lock. Take that same
     // lock first for V2, including its very first claim after a reset.
     return this.meta === this.db
@@ -487,7 +532,7 @@ export class MemoryStore {
       : this.meta.transaction(() => this.claimPhase2(opts)).immediate()
   }
 
-  private claimPhase2(opts: { bypassCooldown?: boolean }): Phase2ClaimResult {
+  private claimPhase2(opts: { bypassCooldown?: boolean; retryFailed?: boolean }): Phase2ClaimResult {
     const workerId = phase2WorkerId()
     const ownershipToken = newId()
     const tNow = nowSec()
@@ -504,6 +549,7 @@ export class MemoryStore {
           last_error: string | null
         } | null
         if (!row) {
+          if (opts.retryFailed) return { type: "skipped_no_failure" }
           this.db
             .prepare(
               `INSERT INTO memory_jobs
@@ -513,9 +559,16 @@ export class MemoryStore {
             .run(workerId, ownershipToken, tNow, lease, DEFAULT_RETRY_REMAINING)
           return { type: "claimed", workerId, ownershipToken }
         }
-        if (row.status === "running" && row.lease_until != null && row.lease_until > tNow) {
+        if (row.status === "running" && (row.lease_until == null ? opts.retryFailed : row.lease_until > tNow)) {
           return { type: "skipped_running" }
         }
+        if (
+          opts.retryFailed &&
+          ((row.status !== "failed" && row.status !== "pending") ||
+            !row.last_error ||
+            row.last_error === SHUTDOWN_JOB_ERROR)
+        )
+          return { type: "skipped_no_failure" }
         // codex: cooldown after a clean success (last_error IS NULL AND
         // finished_at within the window); failures fall through to retry_at.
         if (
@@ -528,7 +581,11 @@ export class MemoryStore {
         }
         // codex gates on retry_at regardless of status and never exhausts
         // phase-2 retries; retry_remaining is informational only.
-        if (row.retry_at != null && row.retry_at > tNow) {
+        if (
+          row.retry_at != null &&
+          row.retry_at > tNow &&
+          (!opts.retryFailed || isProviderCapacityError(row.last_error))
+        ) {
           return { type: "skipped_retry_unavailable" }
         }
         this.db
@@ -761,7 +818,7 @@ export class MemoryStore {
            lease_until = NULL
          WHERE kind='memory_consolidate_global' AND job_key='global' AND ownership_token=? AND status='running'`,
       )
-      .run("plugin shutting down", nowSec(), ownershipToken)
+      .run(SHUTDOWN_JOB_ERROR, nowSec(), ownershipToken)
   }
 
   /**
@@ -913,13 +970,19 @@ export class MemoryStore {
     by_failure_class: { backoff: number; provider_capacity: number; other_exhausted: number; due: number }
     stale_exhausted: number
     recent_errors: Stage1RecentError[]
+    latest_exhausted: Stage1RecentError | null
+    next_retry_at: number | null
+    active_claims: number
   } {
+    const tNow = nowSec()
     const rows = this.db
-      .prepare("SELECT status, COUNT(*) AS c FROM memory_jobs WHERE kind='memory_stage1' GROUP BY status")
-      .all() as { status: string; c: number }[]
+      .prepare(
+        `SELECT status, COUNT(*) AS c, COUNT(CASE WHEN lease_until IS NULL OR lease_until > ? THEN 1 END) AS active
+         FROM memory_jobs WHERE kind='memory_stage1' GROUP BY status`,
+      )
+      .all(tNow) as { status: string; c: number; active: number }[]
     const by_status: Record<string, number> = {}
     for (const r of rows) by_status[r.status] = r.c
-    const tNow = nowSec()
     const errorRows = this.db
       .prepare(
         `SELECT job_key AS session_id, last_error, retry_at, status, retry_remaining, finished_at FROM memory_jobs
@@ -937,6 +1000,7 @@ export class MemoryStore {
     const by_failure_class = { backoff: 0, provider_capacity: 0, other_exhausted: 0, due: 0 }
     const live: Stage1RecentError[] = []
     let stale_exhausted = 0
+    let nextRetryAt: number | null = null
     for (const row of errorRows) {
       const failure_class = classifyStage1Failure(row, tNow)
       if (failure_class) by_failure_class[failure_class]++
@@ -952,10 +1016,27 @@ export class MemoryStore {
         stale_exhausted++
         continue
       }
+      if (
+        (failure_class === "backoff" || failure_class === "provider_capacity") &&
+        row.retry_at != null &&
+        row.retry_at > tNow &&
+        (nextRetryAt === null || row.retry_at < nextRetryAt)
+      ) {
+        nextRetryAt = row.retry_at
+      }
       live.push(entry)
     }
     live.sort((a, b) => liveErrorRank(a.failure_class) - liveErrorRank(b.failure_class))
-    return { by_status, by_failure_class, stale_exhausted, recent_errors: live.slice(0, 5) }
+    return {
+      by_status,
+      active_claims: rows.find((row) => row.status === "running")?.active ?? 0,
+      by_failure_class,
+      stale_exhausted,
+      recent_errors: live.slice(0, 5),
+      // Due jobs can fill recent_errors; the panel still needs an affected session.
+      latest_exhausted: live.find((error) => error.failure_class === "other_exhausted") ?? null,
+      next_retry_at: nextRetryAt,
+    }
   }
 }
 

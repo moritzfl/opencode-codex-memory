@@ -12,17 +12,18 @@ import {
   type MountedSession,
   type PanelTab,
 } from "@opencode/plugin/gui"
-import { createSignal, For, getOwner, onCleanup, runWithOwner, Show, type JSX } from "solid-js"
-import { MemoryStatusRpc } from "./status-rpc.js"
+import { createMemo, createSignal, For, getOwner, Index, onCleanup, runWithOwner, Show, type JSX } from "solid-js"
+import { MemoryStatusRpc, type MemoryRetryPhase } from "./status-rpc.js"
 import {
-  activityLabels,
   configRows,
+  diagnosticRows,
+  elapsed,
   isMemoryRunning,
-  statusRows,
   usageRows,
   watchMemoryStatus,
   type StatusRow,
 } from "./panel-status.js"
+import { desktopMemoryMessages, memoryHelp, type MemoryMessage } from "./gui-status.js"
 import css from "./gui.css?inline"
 
 function watchStatus(client: Context["client"], sessionID?: string) {
@@ -66,9 +67,91 @@ function Control(props: { title: string; description: string; children: JSX.Elem
   )
 }
 
+function MessageBody(props: {
+  ctx: Context
+  message: MemoryMessage
+  retryButton: (phase: MemoryRetryPhase) => JSX.Element
+  onNavigate?: () => void
+}) {
+  const { ctx } = props
+  const ui = ctx.ui
+  const server = () => ctx.servers.list().find((id) => ctx.servers.get(id)?.builtin)
+  const affectedSession = () => props.message.affectedSessionID
+  const canOpenSession = () => !!(affectedSession() && server())
+  const hasRetry = () => (props.message.retryPhases?.length ?? 0) > 0
+  const details = () => props.message.details?.filter((entry) => entry.detail) ?? []
+  const openAffected = () => (
+    <ui.Button
+      size="small"
+      onClick={() => {
+        const serverID = server()
+        const id = affectedSession()
+        if (!serverID || !id) return
+        ctx.tabs.open({ server: serverID, id }, { focus: true })
+        props.onNavigate?.()
+      }}
+    >
+      Open affected session
+    </ui.Button>
+  )
+
+  return (
+    <>
+      <p>{props.message.description}</p>
+      <Show when={hasRetry() || props.message.help || canOpenSession()}>
+        <div class="oc-memory-message-actions">
+          <For each={props.message.retryPhases}>{(phase) => props.retryButton(phase)}</For>
+          <Show when={props.message.help}>
+            {(help) => (
+              <ui.Button
+                size="small"
+                onClick={() => {
+                  const page = memoryHelp[help()].path
+                  if (page)
+                    ctx.system.openExternal(`https://github.com/moritzfl/opencode-codex-memory/blob/main/docs/${page}`)
+                  else {
+                    ctx.layout.settings("providers")
+                    props.onNavigate?.()
+                  }
+                }}
+              >
+                {memoryHelp[help()].label}
+              </ui.Button>
+            )}
+          </Show>
+          <Show when={!hasRetry() && canOpenSession()}>{openAffected()}</Show>
+        </div>
+      </Show>
+      <Show when={details().length > 0}>
+        <details class="oc-memory-message-details">
+          <summary>Diagnostic details</summary>
+          <ul class="oc-memory-diagnostics">
+            <For each={details()}>
+              {(entry) => (
+                <li>
+                  {entry.version ? `${entry.version.toUpperCase()}: ` : ""}
+                  {entry.detail}
+                </li>
+              )}
+            </For>
+          </ul>
+          <Show when={hasRetry() && canOpenSession()}>
+            <div class="oc-memory-message-actions">{openAffected()}</div>
+          </Show>
+        </details>
+      </Show>
+    </>
+  )
+}
+
 type Action = Exclude<keyof typeof MemoryStatusRpc.methods, "status">
 
-function MemoryPanel(props: { ctx: Context; watch: ReturnType<typeof watchStatus>; sessionID?: string }) {
+function MemoryPanel(props: {
+  ctx: Context
+  watch: ReturnType<typeof watchStatus>
+  sessionID?: string
+  onNavigate?: () => void
+}) {
   const { ctx, watch, sessionID } = props
   const ui = ctx.ui
   const owner = getOwner()
@@ -77,13 +160,28 @@ function MemoryPanel(props: { ctx: Context; watch: ReturnType<typeof watchStatus
   onCleanup(() => lifetime.abort())
 
   const [busy, setBusy] = createSignal<Action | null>(null)
-  const disabled = () => watch.unavailable() || busy() !== null
+  const disabled = () => watch.unavailable() || busy() !== null || watch.status()?.activity === "stopping"
   const running = () => {
     const status = watch.status()
-    return !!status && isMemoryRunning(status)
+    return !!status && isMemoryRunning(status, watch.updatedAt())
   }
+  const messages = createMemo(() => {
+    const status = watch.status()
+    if (watch.unavailable()) {
+      return [
+        {
+          title: "Memory unavailable",
+          description: `${status ? "Showing last known settings. " : ""}Refresh to reconnect. If this persists, check the OpenCode service.`,
+          help: "service",
+          warning: true,
+        },
+      ] satisfies MemoryMessage[]
+    }
+    return status ? desktopMemoryMessages(status, watch.updatedAt(), sessionID) : []
+  })
+  const primary = () => messages()[0]
 
-  async function apply(method: Action, input: Record<string, unknown>, success: string) {
+  async function apply(method: Action, input: Record<string, unknown>, success?: string) {
     if (signal.aborted || disabled() || !watch.status()) return
     setBusy(method)
     try {
@@ -97,7 +195,8 @@ function MemoryPanel(props: { ctx: Context; watch: ReturnType<typeof watchStatus
             danger: true,
           }),
         )
-        if (!confirmed || signal.aborted || watch.unavailable() || running()) return
+        if (!confirmed || signal.aborted || watch.unavailable() || watch.status()?.activity === "stopping" || running())
+          return
         input = { confirm: true }
       }
       const reply = (await watch.rpc[method](input, {
@@ -107,12 +206,12 @@ function MemoryPanel(props: { ctx: Context; watch: ReturnType<typeof watchStatus
       if (method === "consolidateNow" ? reply?.status !== "started" : reply?.ok !== true) {
         throw new Error(reply?.message ?? "The server did not apply the request.")
       }
-      ctx.toast.show({ title: success, variant: "success" })
+      if (success) ctx.toast.show({ title: success, variant: "success" })
       await watch.refresh()
     } catch (error) {
       if (signal.aborted) return
       ctx.toast.show({
-        title: "Memory change failed",
+        title: method === "retryFailed" ? "Couldn’t start memory retry" : "Memory change failed",
         description: error instanceof Error ? error.message : String(error),
         variant: "error",
       })
@@ -122,15 +221,30 @@ function MemoryPanel(props: { ctx: Context; watch: ReturnType<typeof watchStatus
     }
   }
 
+  const retryButton = (phase: MemoryRetryPhase) => (
+    <ui.Button
+      size="small"
+      variant="contrast"
+      disabled={disabled() || running() || !watch.status()?.generateMemories}
+      busy={busy() === "retryFailed"}
+      onClick={() => void apply("retryFailed", { phase })}
+    >
+      {phase === "extraction" ? "Retry extraction" : "Retry consolidation"}
+    </ui.Button>
+  )
+  const retryResult = () => {
+    const retry = watch.status()?.manualRetry
+    return !watch.unavailable() && retry?.state !== "running" ? retry : null
+  }
+
   return (
     <div class="oc-memory-panel" data-global={sessionID === undefined ? "" : undefined}>
-      <header class="oc-memory-toolbar">
-        <div role="status">
-          {watch.unavailable()
-            ? "Memory unavailable"
-            : watch.status()
-              ? activityLabels[watch.status()!.activity]
-              : "Loading memory status…"}
+      <header class="oc-memory-toolbar" data-warning={primary()?.warning ? "" : undefined}>
+        <div class="oc-memory-heading" role="status">
+          <Show when={primary()?.warning}>
+            <ui.Icon name="circle-exclamation" size="small" />
+          </Show>
+          <span>{primary()?.title ?? "Loading memory status…"}</span>
         </div>
         <ui.IconButton
           icon="outline-rotate-clockwise"
@@ -141,16 +255,61 @@ function MemoryPanel(props: { ctx: Context; watch: ReturnType<typeof watchStatus
       </header>
 
       <div class="oc-memory-body">
-        <Show when={watch.unavailable()}>
-          <p class="oc-memory-notice">{watch.status() ? "Showing last known status. " : ""}Refresh to reconnect.</p>
+        <Show when={primary()}>
+          {(message) => (
+            <section class="oc-memory-overview" aria-label="Memory status">
+              <MessageBody ctx={ctx} message={message()} retryButton={retryButton} onNavigate={props.onNavigate} />
+              <Show when={watch.unavailable()}>
+                <ui.Button
+                  size="small"
+                  class="oc-memory-reconnect"
+                  busy={watch.refreshing()}
+                  onClick={() => void watch.refresh()}
+                >
+                  Try connection again
+                </ui.Button>
+              </Show>
+              <Show when={retryResult()}>
+                {(retry) => (
+                  <p class="oc-memory-retry-result" role="status" data-retry-state={retry().state}>
+                    <strong>{retry().phase === "extraction" ? "Extraction retry:" : "Consolidation retry:"}</strong>{" "}
+                    {retry().message}
+                  </p>
+                )}
+              </Show>
+              <Show when={!watch.unavailable() && watch.status()?.lastSuccessAt != null}>
+                <p class="oc-memory-last-update">
+                  Last consolidated {elapsed(watch.status()!.lastSuccessAt!, watch.updatedAt())}
+                </p>
+              </Show>
+              <Show when={messages().length > 1}>
+                <details class="oc-memory-message-details">
+                  <summary>More status messages ({messages().length - 1})</summary>
+                  <Index each={messages().slice(1)}>
+                    {(other) => (
+                      <div>
+                        <h4>{other().title}</h4>
+                        <MessageBody
+                          ctx={ctx}
+                          message={other()}
+                          retryButton={retryButton}
+                          onNavigate={props.onNavigate}
+                        />
+                      </div>
+                    )}
+                  </Index>
+                </details>
+              </Show>
+            </section>
+          )}
         </Show>
         <Show when={watch.status()}>
           {(status) => (
             <>
               <section aria-label="Memory controls">
-                <h3>Controls</h3>
-                <p>Memory is shared across projects. Global switches last until the server restarts.</p>
-                <Control title="Use memories" description="Use the summary and memory lookup tools in conversations.">
+                <h3>All projects</h3>
+                <p>These switches apply until the server restarts.</p>
+                <Control title="Use memories" description="Use learned context and memory lookup in conversations.">
                   <ui.Switch
                     hideLabel
                     label="Use memories"
@@ -180,13 +339,36 @@ function MemoryPanel(props: { ctx: Context; watch: ReturnType<typeof watchStatus
                     }
                   />
                 </Control>
-                <Show when={sessionID}>
+                <div class="oc-memory-manual">
+                  <ui.Button
+                    size="small"
+                    disabled={disabled() || running() || !status().generateMemories}
+                    busy={busy() === "consolidateNow"}
+                    onClick={() => void apply("consolidateNow", {}, "Background run requested.")}
+                  >
+                    Consolidate now
+                  </ui.Button>
+                  <p>
+                    {running()
+                      ? "Available when current memory work finishes."
+                      : status().generateMemories
+                        ? "Skip the consolidation cooldown. Session eligibility and retry limits still apply."
+                        : "Turn on Learn from sessions first."}
+                  </p>
+                </div>
+              </section>
+
+              <Show when={sessionID}>
+                <section aria-label="This conversation">
+                  <h3>This conversation</h3>
                   <Control
                     title="Learn from this session"
                     description={
                       status().sessionMode === "polluted"
                         ? "Excluded after external context. Turning this on allows future learning."
-                        : "Saved across restarts; applies when global learning is on."
+                        : status().generateMemories
+                          ? "This preference is saved across restarts."
+                          : "This preference is saved. Learning is paused for all projects."
                     }
                   >
                     <ui.Switch
@@ -203,75 +385,45 @@ function MemoryPanel(props: { ctx: Context; watch: ReturnType<typeof watchStatus
                       }
                     />
                   </Control>
-                </Show>
-                <Control
-                  title="Consolidate now"
-                  description={
-                    running()
-                      ? "Memory work is running. See Status for progress."
-                      : status().generateMemories
-                        ? "Process eligible sessions without waiting for the consolidation cooldown."
-                        : "Turn on Learn from sessions first."
-                  }
-                >
-                  <ui.Button
-                    size="small"
-                    disabled={disabled() || running() || !status().generateMemories || status().activity === "stopping"}
-                    busy={busy() === "consolidateNow"}
-                    onClick={() => void apply("consolidateNow", {}, "Background run requested.")}
-                  >
-                    Consolidate now
-                  </ui.Button>
-                </Control>
-              </section>
+                </section>
+              </Show>
 
-              <section aria-label="Memory status">
-                <h3>Status</h3>
-                <Rows rows={statusRows(status(), watch.updatedAt(), { includeReadinessDiagnostic: false })} />
-                <Show when={status().v2NotReadyReason}>
-                  {(reason) => (
-                    <details class="oc-memory-readiness">
-                      <summary>V2 readiness details</summary>
-                      <p>{reason()}</p>
-                    </details>
-                  )}
-                </Show>
-                <Show when={status().warnings.length > 0}>
-                  <h4>Attention</h4>
-                  <ul class="oc-memory-warnings">
+              <details class="oc-memory-disclosure">
+                <summary>Details</summary>
+                <h4>Memory versions</h4>
+                <Rows rows={diagnosticRows(status(), watch.updatedAt())} />
+                <Show when={status().notices === undefined && status().warnings.length > 0}>
+                  <h4>Warnings</h4>
+                  <ul class="oc-memory-diagnostics">
                     <For each={status().warnings}>{(warning) => <li>{warning}</li>}</For>
                   </ul>
                 </Show>
-              </section>
-
-              <details>
-                <summary>Context usage</summary>
+                <h4>Context usage</h4>
                 <Rows rows={usageRows(status(), sessionID)} />
                 <p>Token counts are estimates; prompt-cache savings depend on the provider.</p>
-              </details>
-              <details>
-                <summary>Setup</summary>
+                <h4>Setup</h4>
                 <Rows rows={configRows(status())} />
               </details>
 
-              <section aria-label="Reset memory">
-                <Control
-                  title="Reset memory"
-                  description={
-                    running() ? "Wait for the current memory work to finish." : "Erase learned memories and notes."
-                  }
-                >
+              <details class="oc-memory-disclosure">
+                <summary>Reset memory</summary>
+                <div class="oc-memory-manual">
+                  <p>
+                    {running()
+                      ? "Wait for current memory work to finish."
+                      : "Erase learned memories and notes across all projects."}
+                  </p>
                   <ui.Button
                     size="small"
                     variant="danger"
-                    disabled={disabled() || running() || status().activity === "stopping"}
+                    disabled={disabled() || running()}
                     busy={busy() === "resetMemory"}
                     onClick={() => void apply("resetMemory", {}, "Memory reset complete.")}
                   >
-                    Reset memory
+                    Reset memory…
                   </ui.Button>
-                </Control>
-              </section>
+                </div>
+              </details>
             </>
           )}
         </Show>
@@ -280,10 +432,10 @@ function MemoryPanel(props: { ctx: Context; watch: ReturnType<typeof watchStatus
   )
 }
 
-function GlobalPanel(props: { ctx: Context }) {
+function GlobalPanel(props: { ctx: Context; onNavigate: () => void }) {
   return (
     <Show keyed when={props.ctx.client}>
-      {(client) => <MemoryPanel ctx={props.ctx} watch={watchStatus(client)} />}
+      {(client) => <MemoryPanel ctx={props.ctx} watch={watchStatus(client)} onNavigate={props.onNavigate} />}
     </Show>
   )
 }
@@ -317,9 +469,9 @@ export default Plugin.define({
         if (localSession(session)) ctx.layout.open(key, session)
         return
       }
-      ctx.dialogs.open(() => (
+      ctx.dialogs.open((dialog) => (
         <ctx.ui.Dialog title="Memory">
-          <GlobalPanel ctx={ctx} />
+          <GlobalPanel ctx={ctx} onNavigate={dialog.close} />
         </ctx.ui.Dialog>
       ))
     }
@@ -369,16 +521,34 @@ export default Plugin.define({
         const watch = matchingWatch(input.session)
         const status = watch?.status()
         const unavailable = watch?.unavailable()
+        const retrying = status?.manualRetry?.state === "running"
+        const warning = !!(
+          watch &&
+          status &&
+          desktopMemoryMessages(status, watch.updatedAt()).some((message) => message.warning)
+        )
         const detail = unavailable
           ? "Unavailable"
-          : status
-            ? `Recall ${status.useMemories ? "on" : "off"} · learn ${status.generateMemories ? "on" : "off"}`
-            : "Loading…"
+          : retrying
+            ? `Retrying ${status.manualRetry!.phase}…`
+            : warning
+              ? "Needs attention"
+              : status
+                ? `Recall ${status.useMemories ? "on" : "off"} · learn ${status.generateMemories ? "on" : "off"}`
+                : "Loading…"
         return {
           label: `Memory · ${detail}`,
           title: `Inspect memory · ${detail}`,
           icon: "brain",
-          tone: unavailable ? "danger" : status?.useMemories || status?.generateMemories ? "success" : undefined,
+          tone: unavailable
+            ? "danger"
+            : retrying
+              ? undefined
+              : warning
+                ? "warning"
+                : status?.useMemories || status?.generateMemories
+                  ? "success"
+                  : undefined,
           run: open,
         }
       },

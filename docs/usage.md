@@ -77,13 +77,27 @@ appear here too.
 - **Terminal:** A compact **Memory** indicator appears in the sidebar.
 - **Browser and OpenCode 1.x:** Ask the agent to run `memory_inspect`.
 
+Desktop shows the current status and what you can do about it above the
+controls. **Details** holds per-version progress, context usage, and setup.
+After addressing an error, use **Retry extraction** to reprocess a batch of
+eligible failed conversations, including ones that ran out of attempts.
+You don't need to send another chat message. **Retry consolidation** retries
+a failed memory update without running extraction. Both actions use the
+current background models and show the result in the panel.
+
+Manual retries skip the usual failure delay. They still respect learning
+preferences, session eligibility, work already running, and provider rate
+limits. If a provider is still rate-limited, wait for the delay to end.
+[Backup models](configuration.md#backup-models) can help on future runs.
+Recovered recaps are saved for consolidation; **Consolidate now** can
+publish them sooner.
+
 The recap count is the **total stored**, not a count of unconsolidated sessions.
-Extraction and consolidation have separate status rows. **Queued** can appear
-right after a successful consolidation if another extraction finishes after
-the run's input snapshot. The panel shows when the six-hour consolidation
-cooldown ends; the next activity or idle event can then start another run.
-**Retry** indicates a failed attempt, with extraction errors shown under
-**Attention**, and is separate from that normal cooldown.
+**Queued** can appear right after a successful consolidation if another
+extraction finishes after the run's input snapshot. An activity or idle
+event can start another run after the cooldown ends. A **retry** follows a
+failed attempt and has its own delay. In the terminal, extraction and
+consolidation have separate status rows, with errors under **Attention**.
 
 Terminal keyboard controls:
 
@@ -105,16 +119,19 @@ the last known status visible and pauses controls until a refresh succeeds.
 The panel offers the [learning and recall controls](#pause-learning-or-recall)
 below, plus **Consolidate now**. This processes eligible sessions and updates
 memory without waiting for the usual consolidation cooldown. Learning must be
-enabled, and sessions must still meet the [idle and age limits](configuration.md#frequency-and-retention).
+enabled, sessions must still meet the [idle and age limits](configuration.md#frequency-and-retention),
+and retry limits still apply.
 
 **Reset memory** erases all learned memory and notes, like `memory_reset`.
-Desktop opens a confirmation dialog. In the terminal, press Enter once to
-arm it and again to confirm; moving the selection cancels.
+On Desktop, expand **Reset memory** to find the button and confirmation.
+In the terminal, press Enter once to arm it and again to confirm; moving the
+selection cancels.
 On OpenCode 2, reset is a panel-only action. Restoring learning for a
 polluted session requires approval, even if learning was disabled in between.
 On older hosts without plugin permission prompts, use the panel to restore it.
 
-If the panel shows **Unavailable**, see [Troubleshooting](troubleshooting.md).
+If Desktop shows **Memory unavailable**, choose **Try connection again**.
+If it persists, see [Troubleshooting](troubleshooting.md).
 
 ## Pause learning or recall
 

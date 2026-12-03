@@ -1,6 +1,6 @@
 import { MemoryStore } from "./store.js"
-import { runPhase1 } from "./phase1.js"
-import { runPhase2 } from "./phase2.js"
+import { runPhase1, type Phase1Result } from "./phase1.js"
+import { isPhase2InFlight, runPhase2 } from "./phase2.js"
 import { pluginOptions } from "./options.js"
 import { memoryDbPath } from "./paths.js"
 import { withMemoryVersion, writeMemoryVersions } from "./memory-version.js"
@@ -10,7 +10,33 @@ import { EXTENSION_RESOURCE_RETENTION_DAYS } from "./workspace.js"
 
 const extracting = new Set<string>()
 
-async function consolidate(store: MemoryStore, bypassCooldown: boolean): Promise<string> {
+export function isMemoryWorkInFlight(): boolean {
+  return extracting.size > 0 || isPhase2InFlight()
+}
+
+async function extract(store: MemoryStore, currentSessionId?: string, retryFailed = false): Promise<Phase1Result> {
+  const key = memoryDbPath()
+  if (extracting.has(key)) return { status: "already_running" }
+  extracting.add(key)
+  try {
+    return await runPhase1(store, {
+      maxAgeDays: pluginOptions.max_rollout_age_days,
+      minIdleHours: pluginOptions.min_rollout_idle_hours,
+      maxClaimed: pluginOptions.max_rollouts_per_startup,
+      maxUnusedDays: pluginOptions.max_unused_days,
+      excludeSession: currentSessionId,
+      extractModel: pluginOptions.extract_model,
+      retryFailed,
+    })
+  } catch (err) {
+    recordDiagnostic("error", "phase1", `${store.version}: ${String(err)}`)
+    return { status: "failed" }
+  } finally {
+    extracting.delete(key)
+  }
+}
+
+async function consolidate(store: MemoryStore, bypassCooldown: boolean, retryFailed = false): Promise<string> {
   try {
     const result = await runPhase2(store, {
       maxRaw: pluginOptions.max_raw_memories_for_consolidation,
@@ -20,8 +46,9 @@ async function consolidate(store: MemoryStore, bypassCooldown: boolean): Promise
       codexInterop: pluginOptions.codex_interop,
       claudeImport: pluginOptions.claude_import,
       bypassCooldown,
+      retryFailed,
     })
-    if (!["already_running", "skipped_cooldown", "skipped_running"].includes(result.status)) {
+    if (!["already_running", "skipped_cooldown", "skipped_running", "skipped_no_failure"].includes(result.status)) {
       recordDiagnostic(
         ["succeeded", "no_workspace_changes"].includes(result.status) ? "info" : "warn",
         "phase2",
@@ -42,24 +69,9 @@ export async function runMemoryPipeline(currentSessionId?: string, bypassCooldow
   return Promise.all(
     writeMemoryVersions().map((version) =>
       withMemoryVersion(version, async () => {
-        const key = memoryDbPath()
-        if (extracting.has(key)) return "already_running"
         const store = new MemoryStore()
-        extracting.add(key)
-        try {
-          await runPhase1(store, {
-            maxAgeDays: pluginOptions.max_rollout_age_days,
-            minIdleHours: pluginOptions.min_rollout_idle_hours,
-            maxClaimed: pluginOptions.max_rollouts_per_startup,
-            maxUnusedDays: pluginOptions.max_unused_days,
-            excludeSession: currentSessionId,
-            extractModel: pluginOptions.extract_model,
-          })
-        } catch (err) {
-          recordDiagnostic("error", "phase1", `${version}: ${String(err)}`)
-        } finally {
-          extracting.delete(key)
-        }
+        const result = await extract(store, currentSessionId)
+        if (result.status === "already_running") return "already_running"
         return consolidate(store, bypassCooldown)
       }).catch((err) => {
         recordDiagnostic("error", "pipeline", `${version}: ${String(err)}`)
@@ -69,12 +81,23 @@ export async function runMemoryPipeline(currentSessionId?: string, bypassCooldow
   )
 }
 
-export async function runMemoryConsolidation(): Promise<string[]> {
+export async function retryFailedExtractions(): Promise<Phase1Result[]> {
+  return Promise.all(
+    writeMemoryVersions().map((version) =>
+      withMemoryVersion(version, async () => extract(new MemoryStore(), undefined, true)).catch((err) => {
+        recordDiagnostic("error", "phase1", `${version}: ${String(err)}`)
+        return { status: "failed" as const }
+      }),
+    ),
+  )
+}
+
+export async function runMemoryConsolidation(retryFailed = false): Promise<string[]> {
   if (!pluginOptions.generate_memories) return ["generation_disabled"]
   if (isPluginShuttingDown()) return ["shutting_down"]
   return Promise.all(
     writeMemoryVersions().map((version) =>
-      withMemoryVersion(version, async () => consolidate(new MemoryStore(), false)).catch((err) => {
+      withMemoryVersion(version, async () => consolidate(new MemoryStore(), false, retryFailed)).catch((err) => {
         recordDiagnostic("error", "pipeline", `${version}: ${String(err)}`)
         return "failed"
       }),

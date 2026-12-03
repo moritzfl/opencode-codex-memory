@@ -21,7 +21,7 @@
 import { ensureMemoryLayout, buildMemorySystemPrompt, invalidateCache } from "../source.js"
 import { stripCitations, extractCitedSessionIds, hasCitationMarkup } from "../citation.js"
 import { MemoryStore, existingMemoryStores } from "../store.js"
-import { runMemoryPipeline, runMemoryConsolidation } from "../pipeline.js"
+import { isMemoryWorkInFlight, runMemoryPipeline, runMemoryConsolidation } from "../pipeline.js"
 import { sessionMemoryVersion, withSessionMemoryVersion } from "../session-version.js"
 import {
   setPluginInput,
@@ -41,14 +41,17 @@ import { ensureV2Agents } from "./agents.js"
 import { buildV2Tools } from "./tools.js"
 import { performMemoryReset } from "../../tools/control.js"
 import { guardMemorySearchTools } from "./search-sandbox.js"
-import { MemoryStatusRpc } from "./status-rpc.js"
+import { isMemoryRetryPhase, MemoryStatusRpc, type MemoryRetry, type MemoryRetryPhase } from "./status-rpc.js"
 import { readMemoryStatus } from "./status.js"
+import { retryFailedMemory } from "./retry.js"
 import { recordInjection, resetInjectionStats } from "./injection.js"
 import { overlayV2CitationInstructions } from "./citation-overlay.js"
 import { estimateTokens } from "../token.js"
 
 const backgroundTasks = new Set<Promise<void>>()
 const statusListeners = new Set<() => void>()
+const RETRY_RESULT_LIFETIME_MS = 2 * 60_000
+let manualRetry: (MemoryRetry & { finishedAt?: number }) | null = null
 
 /**
  * The V2 host runs one plugin instance per location in the same process and
@@ -108,6 +111,7 @@ export function resetV2ModuleStateForTest(): void {
   if (statusNotifyTimer) clearTimeout(statusNotifyTimer)
   statusNotifyTimer = null
   backgroundTasks.clear()
+  manualRetry = null
   seenTurnSessions.clear()
   liveInstances.length = 0
   activeConfig = undefined
@@ -219,6 +223,41 @@ async function consolidateNow(): Promise<string> {
   }
 }
 
+async function startMemoryRetry(phase: MemoryRetryPhase): Promise<void> {
+  manualRetry = {
+    phase,
+    state: "running",
+    message:
+      phase === "extraction"
+        ? "Retrying a batch of failed sessions with the current background models."
+        : "Retrying the failed memory update with the current background models.",
+  }
+  notifyStatusChanged()
+  try {
+    manualRetry = { ...(await retryFailedMemory(phase)), finishedAt: Date.now() }
+  } catch (err) {
+    recordDiagnostic("error", "manual-retry", String(err))
+    manualRetry = {
+      phase,
+      state: "failed",
+      message: "The retry could not finish. Check memory_inspect for details.",
+      finishedAt: Date.now(),
+    }
+  } finally {
+    notifyStatusChanged()
+  }
+}
+
+function recentRetry(): MemoryRetry | null {
+  if (
+    !manualRetry ||
+    (manualRetry.finishedAt != null && Date.now() - manualRetry.finishedAt >= RETRY_RESULT_LIFETIME_MS)
+  )
+    return null
+  const { phase, state, message } = manualRetry
+  return { phase, state, message }
+}
+
 export async function setup(ctx: V2Context): Promise<(() => void | Promise<void>) | void> {
   if (draining) await draining
   // Reserve synchronously: setups can overlap before either finishes registering.
@@ -254,7 +293,10 @@ async function attach(ctx: V2Context): Promise<() => void> {
     status: async (input: unknown) => {
       const sessionID = (input as { sessionID?: unknown } | undefined)?.sessionID
       const minimum = (input as { minConsolidatedThreads?: number } | undefined)?.minConsolidatedThreads
-      return readMemoryStatus(typeof sessionID === "string" ? sessionID : null, minimum)
+      return {
+        ...readMemoryStatus(typeof sessionID === "string" ? sessionID : null, minimum),
+        manualRetry: recentRetry(),
+      }
     },
     setOption: async (input: unknown) => {
       const { key, value } = (input ?? {}) as { key?: unknown; value?: unknown }
@@ -301,15 +343,30 @@ async function attach(ctx: V2Context): Promise<() => void> {
       return { ok: true }
     },
     consolidateNow: async () => {
+      if (manualRetry?.state === "running")
+        return { status: "already_running", message: "A memory retry is in progress." }
       // Runs detached so the dialog does not block on a multi-minute turn.
       const run = consolidateNow()
       trackBackgroundTask(run.then(() => {}))
       return { status: "started" }
     },
+    retryFailed: async (input: unknown) => {
+      const phase = (input as { phase?: unknown } | undefined)?.phase
+      if (!isMemoryRetryPhase(phase)) return { ok: false, message: "Choose extraction or consolidation to retry." }
+      if (isPluginShuttingDown()) return { ok: false, message: "Memory is stopping. Try again when OpenCode is ready." }
+      if (!pluginOptions.generate_memories) return { ok: false, message: "Turn on Learn from sessions first." }
+      if (manualRetry?.state === "running" || isMemoryWorkInFlight())
+        return { ok: false, message: "Memory work is already running. Try again when it finishes." }
+      trackBackgroundTask(startMemoryRetry(phase))
+      return { ok: true }
+    },
     resetMemory: async (input: unknown) => {
       if ((input as { confirm?: unknown } | undefined)?.confirm !== true)
         return { ok: false, message: "Reset not confirmed." }
+      if (manualRetry?.state === "running")
+        return { ok: false, message: "Wait for the current memory retry to finish." }
       const result = performMemoryReset()
+      if (result.ok) manualRetry = null
       notifyStatusChanged()
       return result
     },
@@ -525,6 +582,7 @@ function releaseLocation(ctx: V2Context): Promise<void> | void {
   draining = Promise.allSettled([abortActiveSubSessions(), waitForV2BackgroundTasks()]).then(() => {
     setSubSessionDirectory()
     setV2Context(null)
+    manualRetry = null
     activeConfig = undefined
     draining = undefined
     invalidateCache()

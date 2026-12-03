@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The Desktop Memory panel explains failures and next steps up front,
+  offers a retry for failed extraction or consolidation with current settings,
+  and keeps diagnostics and reset behind expandable sections.
+
 ## [0.11.0] - 2026-12-02
 
 ### Added

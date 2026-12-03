@@ -6,7 +6,7 @@ import { stripCitations } from "./citation.js"
 import { extractViaSubagent, MAX_TRANSCRIPT_BYTES, SubagentCancelledError } from "./llm.js"
 import { checkRateLimit, isProviderCapacityBlocked, markRateLimitUsed, ProviderCapacityError } from "./ratelimit.js"
 import { isPluginShuttingDown } from "./lifecycle.js"
-import { recordDiagnostic } from "./diagnostics.js"
+import { getDiscoveryStatus, recordDiagnostic } from "./diagnostics.js"
 import { currentMemoryVersion, withMemoryVersion } from "./memory-version.js"
 import { truncateToBytes } from "./token.js"
 
@@ -22,7 +22,21 @@ export interface Phase1Options {
   maxUnusedDays?: number
   excludeSession?: string
   extractModel?: string
+  retryFailed?: boolean
 }
+
+export type Phase1Result =
+  | { status: "completed"; saved: number; noOutput: number; failed: number; skipped: number }
+  | {
+      status:
+        | "nothing_to_retry"
+        | "provider_capacity"
+        | "discovery_failed"
+        | "already_running"
+        | "skipped_rate_limit"
+        | "shutting_down"
+        | "failed"
+    }
 
 export const DEFAULT_PHASE1_OPTIONS: Phase1Options = {
   maxAgeDays: 10,
@@ -35,7 +49,7 @@ export async function runPhase1(
   store: MemoryStore,
   opts: Phase1Options = DEFAULT_PHASE1_OPTIONS,
   rateLimitCheck: typeof checkRateLimit = checkRateLimit,
-): Promise<void> {
+): Promise<Phase1Result> {
   return withMemoryVersion(store.version, () => runVersionPhase1(store, opts, rateLimitCheck))
 }
 
@@ -43,25 +57,28 @@ async function runVersionPhase1(
   store: MemoryStore,
   opts: Phase1Options,
   rateLimitCheck: typeof checkRateLimit,
-): Promise<void> {
-  if (isPluginShuttingDown()) return
-  // Prune first (no tokens), matching codex start.rs ordering before the gate.
-  store.pruneStage1Outputs(opts.maxUnusedDays ?? 30)
-  // Historical quota-exhausted jobs never get a newer watermark; reopen them
-  // before the gate so a later unblocked pass can claim them.
-  const requeued = store.requeueExhaustedProviderCapacityJobs()
-  if (requeued > 0) {
-    recordDiagnostic("info", "phase1", `requeued ${requeued} quota-exhausted job(s)`)
-  }
+): Promise<Phase1Result> {
+  if (isPluginShuttingDown()) return { status: "shutting_down" }
   const extractModel = opts.extractModel
-  const rl = await rateLimitCheck("phase1", extractModel)
-  if (!rl.ok) {
-    console.warn("[opencode-codex-memory] skipping phase1 due to rate limit:", rl.reason)
-    return
+  if (opts.retryFailed) {
+    // A user-requested batch can skip the automatic trigger throttle, but not the provider backoff.
+    if (isProviderCapacityBlocked("phase1", extractModel)) return { status: "provider_capacity" }
+  } else {
+    // Prune and reopen legacy quota failures before the rate gate (no model calls).
+    store.pruneStage1Outputs(opts.maxUnusedDays ?? 30)
+    const requeued = store.requeueExhaustedProviderCapacityJobs()
+    if (requeued > 0) recordDiagnostic("info", "phase1", `requeued ${requeued} quota-exhausted job(s)`)
+    const rl = await rateLimitCheck("phase1", extractModel)
+    if (!rl.ok) {
+      console.warn("[opencode-codex-memory] skipping phase1 due to rate limit:", rl.reason)
+      return { status: "skipped_rate_limit" }
+    }
   }
-  const eligible = await selectEligibleSessions(store, opts)
-  if (eligible.length === 0) return
-  const claimed = store.claimStage1Jobs(eligible, opts.excludeSession, opts.maxClaimed)
+  const eligible = await selectEligibleSessions(store, opts, opts.retryFailed)
+  if (isPluginShuttingDown()) return { status: "shutting_down" }
+  if (eligible.length === 0)
+    return { status: opts.retryFailed && getDiscoveryStatus()?.ok === false ? "discovery_failed" : "nothing_to_retry" }
+  const claimed = store.claimStage1Jobs(eligible, opts.excludeSession, opts.maxClaimed, opts.retryFailed)
   // Empty claim: do not stamp the process timer (codex only metrics
   // skipped_no_candidates and leaves the next startup free to try again).
   if (claimed.length === 0) {
@@ -72,11 +89,14 @@ async function runVersionPhase1(
       "phase1",
       `no claims (eligible=${eligible.length}; already extracted, in backoff, or at claim cap)`,
     )
-    return
+    return { status: "nothing_to_retry" }
   }
   markRateLimitUsed("phase1")
   recordDiagnostic("info", "phase1", `claimed ${claimed.length} session(s)`)
   const sessionById = new Map(eligible.map((s) => [s.id, s]))
+  let saved = 0
+  let noOutput = 0
+  let failed = 0
 
   await runPool(claimed, STAGE1_CONCURRENCY, async (claim) => {
     const sid = claim.sessionId
@@ -90,6 +110,7 @@ async function runVersionPhase1(
     // for every model in the chain.
     if (isProviderCapacityBlocked("phase1", extractModel)) {
       store.markStage1Failed(sid, claim.ownershipToken, new ProviderCapacityError("provider capacity exhausted"))
+      failed++
       return
     }
     try {
@@ -107,7 +128,7 @@ async function runVersionPhase1(
         if (store.hasStage1Output(sid)) {
           throw new Error(`empty transcript for previously extracted session ${sid}`)
         }
-        store.markStage1SucceededNoOutput(sid, claim.ownershipToken, sourceUpdatedAt)
+        if (store.markStage1SucceededNoOutput(sid, claim.ownershipToken, sourceUpdatedAt)) noOutput++
         return
       }
       const result = await extractViaSubagent(sid, transcript, {
@@ -120,14 +141,14 @@ async function runVersionPhase1(
       // reclaimed it, this becomes a no-op (paid work dropped, never double-written).
       if (!result) {
         // Extractor judged the session not worth remembering.
-        store.markStage1SucceededNoOutput(sid, claim.ownershipToken, sourceUpdatedAt)
+        if (store.markStage1SucceededNoOutput(sid, claim.ownershipToken, sourceUpdatedAt)) noOutput++
         return
       }
       const summary =
         currentMemoryVersion() === "v2"
           ? truncateToBytes(redact(result.rollout_summary), V2_SUMMARY_MAX_BYTES)
           : redact(result.rollout_summary)
-      store.markStage1Succeeded(sid, claim.ownershipToken, {
+      const stored = store.markStage1Succeeded(sid, claim.ownershipToken, {
         session_id: sid,
         source_updated_at: sourceUpdatedAt,
         raw_memory: currentMemoryVersion() === "v2" ? "" : redact(result.raw_memory),
@@ -137,6 +158,7 @@ async function runVersionPhase1(
         cwd: session?.directory ?? null,
         generated_at: Date.now(),
       })
+      if (stored) saved++
     } catch (err) {
       // Aborted mid-extract on dispose (shutdown signal / flag): release for
       // immediate reclaim, do not burn a retry or impose the 1h failure backoff.
@@ -145,9 +167,11 @@ async function runVersionPhase1(
         store.releaseStage1OnShutdown(sid, claim.ownershipToken)
       } else {
         store.markStage1Failed(sid, claim.ownershipToken, err)
+        failed++
       }
     }
   })
+  return { status: "completed", saved, noOutput, failed, skipped: claimed.length - saved - noOutput - failed }
 }
 
 export async function buildTranscript(sessionId: string): Promise<string> {

@@ -19,6 +19,37 @@ export const MEMORY_STATUS_ACTIVITIES = [
 
 export type MemoryStatusActivity = (typeof MEMORY_STATUS_ACTIVITIES)[number]
 
+const MEMORY_RETRY_PHASES = ["extraction", "consolidation"] as const
+const MEMORY_RETRY_STATES = ["running", "completed", "blocked", "failed"] as const
+export type MemoryRetryPhase = (typeof MEMORY_RETRY_PHASES)[number]
+export interface MemoryRetry {
+  phase: MemoryRetryPhase
+  state: (typeof MEMORY_RETRY_STATES)[number]
+  message: string
+}
+
+export const MEMORY_NOTICE_KINDS = [
+  "extraction_exhausted",
+  "consolidator_setup",
+  "configuration",
+  "discovery",
+  "codex_import",
+  "consolidation_failed",
+  "extraction_retry",
+  "provider_capacity",
+] as const
+
+export interface MemoryNotice {
+  kind: (typeof MEMORY_NOTICE_KINDS)[number]
+  detail?: string
+  version?: "v1" | "v2"
+  /** Representative affected session, when extraction exhausted its retries. */
+  sessionID?: string
+  /** Unix milliseconds. An eligible retry still needs an activity or idle event. */
+  retryAt?: number
+  retryPhase?: MemoryRetryPhase
+}
+
 export interface MemoryStatus {
   activity: MemoryStatusActivity
   version: "v1" | "v2"
@@ -42,6 +73,7 @@ export interface MemoryStatus {
     phase2CooldownUntil?: number | null
     phase1RetryAt?: number | null
     phase2RetryAt?: number | null
+    phase2LeaseUntil?: number | null
   }[]
   useMemories: boolean
   generateMemories: boolean
@@ -51,6 +83,10 @@ export interface MemoryStatus {
   lastSuccessAt: number | null
   retryAt: number | null
   warnings: string[]
+  /** Typed guidance inputs. Older servers only send warning strings. */
+  notices?: MemoryNotice[]
+  /** Null when no recent request; absent on servers without manual retry support. */
+  manualRetry?: MemoryRetry | null
   /** Per-session read/write mode when a sessionID was supplied. */
   sessionMode: "enabled" | "disabled" | "polluted" | null
   /** Root directory of the memory workspace. */
@@ -75,6 +111,8 @@ const INJECTED_SCHEMA = {
   required: ["sessionTokens", "sessionRequests", "totalTokens", "totalRequests"],
   additionalProperties: false,
 } as const
+
+const RETRY_PHASE_SCHEMA = { type: "string", enum: [...MEMORY_RETRY_PHASES] } as const
 
 export const MemoryStatusRpc = {
   id: "opencode-codex-memory",
@@ -115,6 +153,7 @@ export const MemoryStatusRpc = {
                 phase2CooldownUntil: { type: ["number", "null"] },
                 phase1RetryAt: { type: ["number", "null"] },
                 phase2RetryAt: { type: ["number", "null"] },
+                phase2LeaseUntil: { type: ["number", "null"] },
               },
               required: ["version", "stage1Count", "extracting", "phase2Status", "lastError"],
               additionalProperties: false,
@@ -127,6 +166,32 @@ export const MemoryStatusRpc = {
           lastSuccessAt: { type: ["number", "null"] },
           retryAt: { type: ["number", "null"] },
           warnings: { type: "array", items: { type: "string" } },
+          notices: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                kind: { type: "string", enum: [...MEMORY_NOTICE_KINDS] },
+                detail: { type: "string" },
+                version: { type: "string", enum: ["v1", "v2"] },
+                sessionID: { type: "string" },
+                retryAt: { type: "number" },
+                retryPhase: RETRY_PHASE_SCHEMA,
+              },
+              required: ["kind"],
+              additionalProperties: false,
+            },
+          },
+          manualRetry: {
+            type: ["object", "null"],
+            properties: {
+              phase: RETRY_PHASE_SCHEMA,
+              state: { type: "string", enum: [...MEMORY_RETRY_STATES] },
+              message: { type: "string" },
+            },
+            required: ["phase", "state", "message"],
+            additionalProperties: false,
+          },
           sessionMode: { type: ["string", "null"], enum: ["enabled", "disabled", "polluted", null] },
           memoryRoot: { type: "string" },
           injected: INJECTED_SCHEMA,
@@ -196,8 +261,23 @@ export const MemoryStatusRpc = {
       input: { type: "object", properties: {}, additionalProperties: false },
       output: {
         type: "object",
-        properties: { status: { type: "string" } },
+        properties: { status: { type: "string" }, message: { type: "string" } },
         required: ["status"],
+        additionalProperties: false,
+      },
+    },
+    /** Try failed work with current options. Progress and outcome appear in status. */
+    retryFailed: {
+      input: {
+        type: "object",
+        properties: { phase: RETRY_PHASE_SCHEMA },
+        required: ["phase"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: { ok: { type: "boolean" }, message: { type: "string" } },
+        required: ["ok"],
         additionalProperties: false,
       },
     },
@@ -224,6 +304,10 @@ export const MemoryStatusRpc = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+export function isMemoryRetryPhase(value: unknown): value is MemoryRetryPhase {
+  return value === "extraction" || value === "consolidation"
 }
 
 /** Runtime guard for the untyped RPC client result (no zod in the TUI bundle). */
@@ -272,7 +356,7 @@ export function isMemoryStatus(value: unknown): value is MemoryStatus {
         (pipeline.extracting as number) >= 0 &&
         (pipeline.phase2Status === null || typeof pipeline.phase2Status === "string") &&
         (pipeline.lastError === null || typeof pipeline.lastError === "string") &&
-        ["phase2CooldownUntil", "phase1RetryAt", "phase2RetryAt"].every(
+        ["phase2CooldownUntil", "phase1RetryAt", "phase2RetryAt", "phase2LeaseUntil"].every(
           (key) =>
             pipeline[key] === undefined ||
             pipeline[key] === null ||
@@ -290,6 +374,31 @@ export function isMemoryStatus(value: unknown): value is MemoryStatus {
   if (!Array.isArray(value.warnings) || !value.warnings.every((w): w is string => typeof w === "string")) {
     return false
   }
+  if (
+    value.notices !== undefined &&
+    (!Array.isArray(value.notices) ||
+      !value.notices.every(
+        (notice) =>
+          isRecord(notice) &&
+          typeof notice.kind === "string" &&
+          (MEMORY_NOTICE_KINDS as readonly string[]).includes(notice.kind) &&
+          (notice.version === undefined || notice.version === "v1" || notice.version === "v2") &&
+          (notice.detail === undefined || typeof notice.detail === "string") &&
+          (notice.sessionID === undefined || typeof notice.sessionID === "string") &&
+          (notice.retryPhase === undefined || isMemoryRetryPhase(notice.retryPhase)) &&
+          (notice.retryAt === undefined || (typeof notice.retryAt === "number" && Number.isFinite(notice.retryAt))),
+      ))
+  )
+    return false
+  const retry = value.manualRetry
+  if (
+    retry != null &&
+    (!isRecord(retry) ||
+      !isMemoryRetryPhase(retry.phase) ||
+      typeof retry.message !== "string" ||
+      !(MEMORY_RETRY_STATES as readonly unknown[]).includes(retry.state))
+  )
+    return false
   if (
     value.sessionMode !== null &&
     value.sessionMode !== "enabled" &&

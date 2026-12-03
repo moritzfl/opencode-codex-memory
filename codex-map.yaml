@@ -291,6 +291,8 @@ mappings:
       guards, throttles and abort scopes are keyed by versioned root/DB path.
       Host startup/idle triggers and provider quota adaptations remain as
       documented on index.ts and ratelimit.ts.
+      OpenCode 2's Desktop panel can explicitly retry failed work for one
+      phase without running the other phase or changing normal triggers.
   - ours: src/migration.ts
     theirs: codex-rs/app-server/src/request_processors/memory_status.rs
     note: >
@@ -325,6 +327,10 @@ mappings:
       keep status=pending and do not decrement retry_remaining; exhausted
       quota-failed rows are requeued without a newer session watermark. Codex
       instead skips claiming via guard.rs before any job is started.
+      Desktop manual retry claims only existing failed work under the usual
+      lease. It skips ordinary failure backoff and allows one attempt for an
+      exhausted extraction at the same input watermark. Active provider
+      backoff and the normal learning exclusions still apply.
       Opt-in version=v2: jobs/outputs on memory_v2.db via openDb();
       session_meta on memory.db via openSessionMetaDb() (shared catalog).
       Shared mode/pollution checks run before counting ranked rows toward the
