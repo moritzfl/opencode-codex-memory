@@ -544,6 +544,13 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
                       </text>
                     )}
                   </For>
+                  {message().retryBlockedReason ? (
+                    <text fg={color.muted} wrapMode="word">
+                      {message().retryBlockedReason}
+                    </text>
+                  ) : (
+                    <box />
+                  )}
                   {message().help === "providers" ? (
                     <text fg={color.text} onMouseUp={click(openProviders)}>
                       [p] {memoryHelp.providers.label}

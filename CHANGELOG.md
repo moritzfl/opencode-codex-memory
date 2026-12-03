@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The Desktop and terminal Memory panels explain why retry is unavailable
+  beside the action while background memory work is running.
+
 ## [0.12.0] - 2026-12-03
 
 ### Changed

@@ -54,13 +54,16 @@ export function hasConsolidationLease(pipeline: MemoryStatus["pipelines"][number
   return pipeline.phase2Status === "running" && (pipeline.phase2LeaseUntil == null || pipeline.phase2LeaseUntil > now)
 }
 
+export function activeMemoryWork(status: MemoryStatus, now: number) {
+  if (status.manualRetry?.state === "running") return "retry"
+  if (status.activity === "consolidating") return "consolidation"
+  if (status.activity === "extracting") return "extraction"
+  if (status.pipelines.some((pipeline) => hasConsolidationLease(pipeline, now))) return "consolidation"
+  if (status.pipelines.some((pipeline) => pipeline.extracting > 0)) return "extraction"
+}
+
 export function isMemoryRunning(status: MemoryStatus, now = Date.now()): boolean {
-  return (
-    status.manualRetry?.state === "running" ||
-    status.activity === "consolidating" ||
-    status.activity === "extracting" ||
-    status.pipelines.some((pipeline) => pipeline.extracting > 0 || hasConsolidationLease(pipeline, now))
-  )
+  return activeMemoryWork(status, now) !== undefined
 }
 
 export function elapsed(time: number, now: number): string {

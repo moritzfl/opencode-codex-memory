@@ -121,6 +121,11 @@ function MessageBody(props: {
           <Show when={!hasRetry() && canOpenSession()}>{openAffected()}</Show>
         </div>
       </Show>
+      <Show when={hasRetry()}>
+        <p class="oc-memory-retry-hint" role="status">
+          {props.message.retryBlockedReason}
+        </p>
+      </Show>
       <Show when={details().length > 0}>
         <details class="oc-memory-message-details">
           <summary>Diagnostic details</summary>

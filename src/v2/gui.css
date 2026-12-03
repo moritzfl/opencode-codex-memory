@@ -50,6 +50,7 @@
 
 .oc-memory-message-details,
 .oc-memory-last-update,
+.oc-memory-retry-hint:not(:empty),
 .oc-memory-reconnect {
   margin-block-start: 8px;
 }

@@ -498,6 +498,26 @@ describe("v2 setup", () => {
       expect(JSON.stringify(snapshot)).not.toContain(value)
       expect(messages[0]?.details?.[0]?.detail).toContain("[REDACTED]")
       expect(messages[1]?.retryPhases).toEqual([])
+      const now = Date.now()
+      const leased = {
+        ...snapshot,
+        pipelines: snapshot.pipelines.map((pipeline) => ({
+          ...pipeline,
+          phase2Status: "running" as const,
+          phase2LeaseUntil: now + 1000,
+        })),
+      }
+      expect(memoryMessages(leased, now)[0]).toMatchObject({
+        title: "Learning stopped for some sessions",
+        description: "A model request returned HTTP 404. Check extract_model and its provider in OpenCode.",
+        help: "models",
+        retryPhases: ["extraction"],
+        retryBlockedReason: "A background memory update is running. You can retry when it finishes.",
+      })
+      expect(memoryMessages(leased, now + 1000)[0]).toMatchObject({
+        description: expect.stringContaining("No new message is needed."),
+        retryBlockedReason: undefined,
+      })
       delete snapshot.manualRetry
       expect(memoryMessages(snapshot, Date.now(), sessionID)[0]).toMatchObject({
         description: expect.stringContaining("this conversation"),

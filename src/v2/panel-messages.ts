@@ -1,4 +1,4 @@
-import { hasConsolidationLease, remaining } from "./panel-status.js"
+import { activeMemoryWork, hasConsolidationLease, remaining } from "./panel-status.js"
 import { modelRecoveryGuidance } from "../recovery-info.js"
 import { MEMORY_NOTICE_KINDS, type MemoryNotice, type MemoryRetryPhase, type MemoryStatus } from "./status-rpc.js"
 
@@ -30,6 +30,13 @@ export interface MemoryMessage {
   affectedSessionID?: string
   details?: MemoryNotice[]
   retryPhases?: MemoryRetryPhase[]
+  retryBlockedReason?: string
+}
+
+const retryWaitMessages = {
+  retry: "A memory retry is already running. Wait for it to finish.",
+  consolidation: "A background memory update is running. You can retry when it finishes.",
+  extraction: "Memory is learning from sessions. You can retry when that finishes.",
 }
 
 function retryDescription(times: number[], now: number): string {
@@ -42,10 +49,12 @@ function noticeMessage(
   kind: MemoryNotice["kind"],
   details: MemoryNotice[],
   now: number,
-  retryPhases: MemoryRetryPhase[],
+  offersRetry: boolean,
+  retryBlockedReason: string | undefined,
   supportsRetry: boolean,
   sessionID?: string,
 ): MemoryMessage {
+  const canRetry = offersRetry && !retryBlockedReason
   switch (kind) {
     case "extraction_exhausted": {
       const current = sessionID ? details.find((notice) => notice.sessionID === sessionID) : undefined
@@ -55,14 +64,18 @@ function noticeMessage(
         "extraction",
       )
       const conversation = current ? "this conversation" : "an affected conversation"
-      const nextStep = retryPhases.length
+      const nextStep = canRetry
         ? "Retry a batch with the current background models. No new message is needed."
-        : supportsRetry
-          ? "Wait for the provider limit to clear before retrying."
-          : `After fixing the issue, send a new message in ${conversation} and let it go idle.`
+        : offersRetry
+          ? undefined
+          : supportsRetry
+            ? "Wait for the provider limit to clear before retrying."
+            : `After fixing the issue, send a new message in ${conversation} and let it go idle.`
       return {
         title: "Learning stopped for some sessions",
-        description: `${recovery?.description ?? "Some conversations ran out of retries."} ${nextStep}`,
+        description: [recovery?.description ?? "Some conversations ran out of retries.", nextStep]
+          .filter(Boolean)
+          .join(" "),
         help: recovery?.help ?? "troubleshooting",
         warning: true,
         affectedSessionID: current ? undefined : affected?.sessionID,
@@ -81,12 +94,17 @@ function noticeMessage(
       const waiting = times.every((time) => time > now)
       const retry = retryDescription(times, now)
       return {
-        title: recovery ? `${phase} failed` : waiting ? `${phase} waiting to retry` : `${phase} can retry`,
+        title:
+          recovery || retryBlockedReason
+            ? `${phase} failed`
+            : waiting
+              ? `${phase} waiting to retry`
+              : `${phase} can retry`,
         description: [
           recovery?.description ??
             (extraction ? "Learning from some sessions failed." : "The last memory update failed."),
-          retry,
-          retryPhases.length ? "You can retry now with the current models." : "",
+          offersRetry && retryBlockedReason ? "" : retry,
+          canRetry ? "You can retry now with the current models." : "",
         ]
           .filter(Boolean)
           .join(" "),
@@ -103,7 +121,7 @@ function noticeMessage(
               details.map((notice) => notice.retryAt ?? 0),
               now,
             )
-          : retryPhases.length
+          : canRetry
             ? "If the provider allows requests again, retry with the current background models."
             : "Learning can resume when the provider allows requests again.",
         help: "backup",
@@ -149,6 +167,12 @@ export function memoryMessages(status: MemoryStatus, now: number, sessionID?: st
   if (status.activity === "stopping")
     return [{ title: "Memory is stopping", description: "Wait for OpenCode to reconnect." }]
 
+  const work = activeMemoryWork(status, now)
+  const retryBlockedReason = !status.generateMemories
+    ? "Turn on Learn from sessions to retry."
+    : work
+      ? retryWaitMessages[work]
+      : undefined
   const shownRetries = new Set<MemoryRetryPhase>()
   const messages: MemoryMessage[] = MEMORY_NOTICE_KINDS.flatMap((kind) => {
     const notices = status.notices?.filter((notice) => notice.kind === kind) ?? []
@@ -161,8 +185,21 @@ export function memoryMessages(status: MemoryStatus, now: number, sessionID?: st
         shownRetries.add(retryPhase)
       }
     }
+    const offersRetry = retryPhases.length > 0
     return [
-      { ...noticeMessage(kind, notices, now, retryPhases, status.manualRetry !== undefined, sessionID), retryPhases },
+      {
+        ...noticeMessage(
+          kind,
+          notices,
+          now,
+          offersRetry,
+          retryBlockedReason,
+          status.manualRetry !== undefined,
+          sessionID,
+        ),
+        retryPhases,
+        retryBlockedReason: offersRetry ? retryBlockedReason : undefined,
+      },
     ]
   })
   if (status.manualRetry?.state === "running")

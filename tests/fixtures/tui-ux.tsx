@@ -506,7 +506,7 @@ await check("recovery actions use the failed phase and report actual retry resul
 })
 
 await check("retries respect leases, provider limits, paused learning and connection failures", async () => {
-  const f = await fixture({ width: 40, height: 16 })
+  const f = await fixture({ width: 40, height: 24 })
   try {
     const extraction = { kind: "extraction_exhausted", retryPhase: "extraction" } as const
     f.setStatus({
@@ -532,8 +532,15 @@ await check("retries respect leases, provider limits, paused learning and connec
       ],
     })
     await f.changed()
-    assert.doesNotMatch(await f.press("e"), /e retry extraction/)
+    const blocked = await f.press("e")
+    assert.match(blocked, /A background memory update is\s+running\. You can retry when it\s+finishes\./)
+    assert.doesNotMatch(blocked, /\[e\] Retry extraction|e retry extraction|Retry a batch/)
     assert.equal(f.calls.length, 0)
+    f.setStatus({ pipelines: FULL_STATUS.pipelines })
+    await f.changed()
+    const available = await f.frame()
+    assert.match(available, /\[e\] Retry extraction/)
+    assert.doesNotMatch(available, /A background memory update is/)
     f.setStatus({ pipelines: FULL_STATUS.pipelines, generateMemories: false })
     await f.changed()
     assert.match(await f.press("e"), /Learning paused/)
