@@ -14,6 +14,7 @@ import { memoryMessages } from "../src/v2/panel-messages.js"
 import { isMemoryRunning } from "../src/v2/panel-status.js"
 import { openDb } from "../src/db.js"
 import { withMemoryVersion } from "../src/memory-version.js"
+import { resetDiscoveryCacheForTest } from "../src/capture.js"
 
 const TEST_ROOT = path.join(os.tmpdir(), `ocm-v2plugin-${process.pid}`)
 
@@ -127,6 +128,7 @@ afterEach(() => {
   resetV2ShimStateForTest()
   setV2Context(null)
   setPluginInput({ client: undefined } as any)
+  resetDiscoveryCacheForTest()
 })
 
 describe("v2 setup", () => {
