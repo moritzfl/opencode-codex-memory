@@ -81,7 +81,7 @@
     "prettier": "3.10.1",
     "solid-js": "1.9.20",
     "typescript": "7.0.2",
-    "vite": "7.3.7",
+    "vite": "8.4.1",
     "vite-plugin-solid": "2.11.17"
   },
   "peerDependencies": {
