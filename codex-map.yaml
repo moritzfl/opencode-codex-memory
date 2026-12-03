@@ -331,6 +331,7 @@ mappings:
       lease. It skips ordinary failure backoff and allows one attempt for an
       exhausted extraction at the same input watermark. Active provider
       backoff and the normal learning exclusions still apply.
+      Recovery counts and timestamps are only used for OpenCode diagnostics.
       Opt-in version=v2: jobs/outputs on memory_v2.db via openDb();
       session_meta on memory.db via openSessionMetaDb() (shared catalog).
       Shared mode/pollution checks run before counting ranked rows toward the

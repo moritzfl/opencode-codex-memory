@@ -65,7 +65,9 @@ export interface MemoryStatus {
   warnings: string[]
   /** Typed guidance inputs. Older servers only send warning strings. */
   notices?: MemoryNotice[]
-  /** Null when no recent request; absent on servers without manual retry support. */
+  /** Distinct conversations with exhausted attempts across active memory versions. */
+  extractionBacklog?: { count: number; historical: boolean }
+  /** Latest visible result; absent on servers without manual retry support. */
   manualRetry?: MemoryRetry | null
   /** Per-session read/write mode when a sessionID was supplied. */
   sessionMode: "enabled" | "disabled" | "polluted" | null
@@ -146,6 +148,15 @@ export const MemoryStatusRpc = {
           lastSuccessAt: { type: ["number", "null"] },
           retryAt: { type: ["number", "null"] },
           warnings: { type: "array", items: { type: "string" } },
+          extractionBacklog: {
+            type: "object",
+            properties: {
+              count: { type: "integer", minimum: 1 },
+              historical: { type: "boolean" },
+            },
+            required: ["count", "historical"],
+            additionalProperties: false,
+          },
           notices: {
             type: "array",
             items: {
@@ -157,6 +168,7 @@ export const MemoryStatusRpc = {
                 phase: RETRY_PHASE_SCHEMA,
                 sessionID: { type: "string" },
                 retryAt: { type: "number" },
+                failedAt: { type: "number" },
                 retryPhase: RETRY_PHASE_SCHEMA,
               },
               required: ["kind"],
@@ -169,6 +181,7 @@ export const MemoryStatusRpc = {
               phase: RETRY_PHASE_SCHEMA,
               state: { type: "string", enum: [...MEMORY_RETRY_STATES] },
               message: { type: "string" },
+              conversationsProcessed: { type: "integer", minimum: 1 },
             },
             required: ["phase", "state", "message"],
             additionalProperties: false,
@@ -368,8 +381,19 @@ export function isMemoryStatus(value: unknown): value is MemoryStatus {
           (notice.detail === undefined || typeof notice.detail === "string") &&
           (notice.sessionID === undefined || typeof notice.sessionID === "string") &&
           (notice.retryPhase === undefined || isMemoryRetryPhase(notice.retryPhase)) &&
+          (notice.failedAt === undefined ||
+            (typeof notice.failedAt === "number" && Number.isFinite(notice.failedAt))) &&
           (notice.retryAt === undefined || (typeof notice.retryAt === "number" && Number.isFinite(notice.retryAt))),
       ))
+  )
+    return false
+  const backlog = value.extractionBacklog
+  if (
+    backlog !== undefined &&
+    (!isRecord(backlog) ||
+      !Number.isInteger(backlog.count) ||
+      (backlog.count as number) < 1 ||
+      typeof backlog.historical !== "boolean")
   )
     return false
   const retry = value.manualRetry
@@ -378,7 +402,9 @@ export function isMemoryStatus(value: unknown): value is MemoryStatus {
     (!isRecord(retry) ||
       !isMemoryRetryPhase(retry.phase) ||
       typeof retry.message !== "string" ||
-      !(MEMORY_RETRY_STATES as readonly unknown[]).includes(retry.state))
+      !(MEMORY_RETRY_STATES as readonly unknown[]).includes(retry.state) ||
+      (retry.conversationsProcessed !== undefined &&
+        (!Number.isInteger(retry.conversationsProcessed) || (retry.conversationsProcessed as number) < 1)))
   )
     return false
   if (

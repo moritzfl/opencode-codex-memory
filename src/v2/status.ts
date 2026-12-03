@@ -27,10 +27,20 @@ export function readMemoryStatus(sessionID?: string | null, minConsolidatedThrea
   const snapshots = existingMemoryStores().map((pipelineStore) => ({
     version: pipelineStore.version,
     stage1Count: pipelineStore.stage1OutputCount(),
-    phase1: pipelineStore.stage1JobSnapshot(staleBeforeSec),
+    phase1: pipelineStore.stage1JobSnapshot(staleBeforeSec, (sessionID) => {
+      const mode = pipelineStore.getMemoryMode(sessionID)
+      return mode !== "disabled" && mode !== "polluted"
+    }),
     phase2: pipelineStore.phase2JobSnapshot(),
   }))
   const activeWriters = snapshots.filter((pipeline) => writeVersions.includes(pipeline.version))
+  const exhaustedWriters = activeWriters.filter(({ phase1 }) => phase1.latest_exhausted !== null)
+  const exhaustedCount = new Set(exhaustedWriters.flatMap(({ phase1 }) => phase1.exhausted_session_ids)).size
+  const historicalBacklog = exhaustedWriters.every(({ phase1 }) => {
+    const failedAt = phase1.latest_exhausted?.finished_at
+    // Job timestamps only have whole-second precision.
+    return failedAt != null && phase1.latest_success_at != null && phase1.latest_success_at > failedAt
+  })
   const nextRetry = (times: (number | null | undefined)[]): number | null => {
     const future = times.filter((time): time is number => time != null && time * 1000 > now)
     return future.length ? Math.min(...future) * 1000 : null
@@ -99,7 +109,8 @@ export function readMemoryStatus(sessionID?: string | null, minConsolidatedThrea
       )
     }
     if (due > 0) warnings.push(`${prefix}Some extraction jobs are due to retry.`)
-    if (phase1.latest_exhausted) warnings.push(`${prefix}Some extraction jobs exhausted their retries.`)
+    if (phase1.latest_exhausted && !historicalBacklog)
+      warnings.push(`${prefix}Some extraction jobs exhausted their retries.`)
     if (capacity > 0) warnings.push(`${prefix}Some extraction jobs hit provider capacity limits.`)
   }
   notices.push(...recoveryNotices(activeWriters, now))
@@ -147,6 +158,9 @@ export function readMemoryStatus(sessionID?: string | null, minConsolidatedThrea
     retryAt,
     warnings,
     notices,
+    ...(options.generate_memories && exhaustedCount > 0
+      ? { extractionBacklog: { count: exhaustedCount, historical: historicalBacklog } }
+      : {}),
     sessionMode: sessionID ? store.getMemoryMode(sessionID) : null,
     memoryRoot: memoryRoot(sessionVersion),
     injected: {

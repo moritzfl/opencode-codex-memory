@@ -6,6 +6,8 @@ export interface MemoryRetry {
   phase: MemoryRetryPhase
   state: (typeof MEMORY_RETRY_STATES)[number]
   message: string
+  /** Distinct conversations successfully processed in an extraction retry. */
+  conversationsProcessed?: number
 }
 
 export const MEMORY_NOTICE_KINDS = [
@@ -28,6 +30,8 @@ export interface MemoryNotice {
   sessionID?: string
   /** Unix milliseconds. An eligible automatic retry still needs host activity. */
   retryAt?: number
+  /** Time this failure was recorded, in Unix milliseconds. */
+  failedAt?: number
   retryPhase?: MemoryRetryPhase
 }
 

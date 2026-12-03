@@ -972,23 +972,30 @@ export class MemoryStore {
    * (typically now − max_rollout_age_days) are counted in `stale_exhausted`
    * and omitted from `recent_errors` so leftover rows from old plugin
    * versions do not bury live due/backoff failures.
+   * `includeExhausted` scopes the actionable backlog without hiding diagnostics.
    */
-  stage1JobSnapshot(staleBeforeSec?: number): {
+  stage1JobSnapshot(
+    staleBeforeSec?: number,
+    includeExhausted?: (sessionID: string) => boolean,
+  ): {
     by_status: Record<string, number>
     by_failure_class: { backoff: number; provider_capacity: number; other_exhausted: number; due: number }
     stale_exhausted: number
     recent_errors: Stage1RecentError[]
     latest_exhausted: Stage1RecentError | null
+    exhausted_session_ids: string[]
+    latest_success_at: number | null
     next_retry_at: number | null
     active_claims: number
   } {
     const tNow = nowSec()
     const rows = this.db
       .prepare(
-        `SELECT status, COUNT(*) AS c, COUNT(CASE WHEN lease_until IS NULL OR lease_until > ? THEN 1 END) AS active
+        `SELECT status, COUNT(*) AS c, MAX(finished_at) AS latest_finished_at,
+                COUNT(CASE WHEN lease_until IS NULL OR lease_until > ? THEN 1 END) AS active
          FROM memory_jobs WHERE kind='memory_stage1' GROUP BY status`,
       )
-      .all(tNow) as { status: string; c: number; active: number }[]
+      .all(tNow) as { status: string; c: number; active: number; latest_finished_at: number | null }[]
     const by_status: Record<string, number> = {}
     for (const r of rows) by_status[r.status] = r.c
     const errorRows = this.db
@@ -1016,6 +1023,7 @@ export class MemoryStore {
         session_id: row.session_id,
         last_error: row.last_error,
         retry_at: row.retry_at,
+        finished_at: row.finished_at,
         status: row.status,
         retry_remaining: row.retry_remaining,
         failure_class,
@@ -1035,6 +1043,9 @@ export class MemoryStore {
       live.push(entry)
     }
     live.sort((a, b) => liveErrorRank(a.failure_class) - liveErrorRank(b.failure_class))
+    const exhausted = live.filter(
+      (error) => error.failure_class === "other_exhausted" && (includeExhausted?.(error.session_id) ?? true),
+    )
     return {
       by_status,
       active_claims: rows.find((row) => row.status === "running")?.active ?? 0,
@@ -1042,7 +1053,9 @@ export class MemoryStore {
       stale_exhausted,
       recent_errors: live.slice(0, 5),
       // Due jobs can fill recent_errors; the panel still needs an affected session.
-      latest_exhausted: live.find((error) => error.failure_class === "other_exhausted") ?? null,
+      latest_exhausted: exhausted[0] ?? null,
+      exhausted_session_ids: exhausted.map((error) => error.session_id),
+      latest_success_at: rows.find((row) => row.status === "done")?.latest_finished_at ?? null,
       next_retry_at: nextRetryAt,
     }
   }
@@ -1054,6 +1067,7 @@ export interface Stage1RecentError {
   session_id: string
   last_error: string
   retry_at: number | null
+  finished_at: number | null
   status: string
   retry_remaining: number
   failure_class: Stage1FailureClass | null

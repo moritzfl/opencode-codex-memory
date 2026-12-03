@@ -23,7 +23,16 @@ import {
   watchMemoryStatus,
   type StatusRow,
 } from "./panel-status.js"
-import { memoryMessages, memoryHelp, memoryHelpURL, retryLabels, type MemoryMessage } from "./panel-messages.js"
+import {
+  memoryMessages,
+  memoryHelp,
+  memoryHelpURL,
+  noticeDetail,
+  retryActionLabel,
+  retryLabels,
+  retryResultText,
+  type MemoryMessage,
+} from "./panel-messages.js"
 import css from "./gui.css?inline"
 
 function watchStatus(client: Context["client"], sessionID?: string) {
@@ -130,14 +139,7 @@ function MessageBody(props: {
         <details class="oc-memory-message-details">
           <summary>Diagnostic details</summary>
           <ul class="oc-memory-diagnostics">
-            <For each={details()}>
-              {(entry) => (
-                <li>
-                  {entry.version ? `${entry.version.toUpperCase()}: ` : ""}
-                  {entry.detail}
-                </li>
-              )}
-            </For>
+            <For each={details()}>{(entry) => <li>{noticeDetail(entry)}</li>}</For>
           </ul>
           <Show when={hasRetry() && canOpenSession()}>
             <div class="oc-memory-message-actions">{openAffected()}</div>
@@ -233,7 +235,7 @@ function MemoryPanel(props: {
       busy={busy() === "retryFailed"}
       onClick={() => void apply("retryFailed", { phase })}
     >
-      {retryLabels[phase].action}
+      {retryActionLabel(phase, watch.status())}
     </ui.Button>
   )
   const retryResult = () => {
@@ -276,7 +278,7 @@ function MemoryPanel(props: {
               <Show when={retryResult()}>
                 {(retry) => (
                   <p class="oc-memory-retry-result" role="status" data-retry-state={retry().state}>
-                    <strong>{retryLabels[retry().phase].result}:</strong> {retry().message}
+                    <strong>{retryLabels[retry().phase].result}:</strong> {retryResultText(retry())}
                   </p>
                 )}
               </Show>

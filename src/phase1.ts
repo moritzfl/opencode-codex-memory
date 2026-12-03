@@ -26,7 +26,7 @@ export interface Phase1Options {
 }
 
 export type Phase1Result =
-  | { status: "completed"; saved: number; noOutput: number; failed: number; skipped: number }
+  | { status: "completed"; saved: number; noOutput: number; failed: number; skipped: number; retried: string[] }
   | {
       status:
         | "nothing_to_retry"
@@ -97,6 +97,12 @@ async function runVersionPhase1(
   let saved = 0
   let noOutput = 0
   let failed = 0
+  const retried: string[] = []
+  const recordNoOutput = (sid: string, ownershipToken: string, sourceUpdatedAt: number) => {
+    if (!store.markStage1SucceededNoOutput(sid, ownershipToken, sourceUpdatedAt)) return
+    noOutput++
+    if (opts.retryFailed) retried.push(sid)
+  }
 
   await runPool(claimed, STAGE1_CONCURRENCY, async (claim) => {
     const sid = claim.sessionId
@@ -128,7 +134,7 @@ async function runVersionPhase1(
         if (store.hasStage1Output(sid)) {
           throw new Error(`empty transcript for previously extracted session ${sid}`)
         }
-        if (store.markStage1SucceededNoOutput(sid, claim.ownershipToken, sourceUpdatedAt)) noOutput++
+        recordNoOutput(sid, claim.ownershipToken, sourceUpdatedAt)
         return
       }
       const result = await extractViaSubagent(sid, transcript, {
@@ -141,7 +147,7 @@ async function runVersionPhase1(
       // reclaimed it, this becomes a no-op (paid work dropped, never double-written).
       if (!result) {
         // Extractor judged the session not worth remembering.
-        if (store.markStage1SucceededNoOutput(sid, claim.ownershipToken, sourceUpdatedAt)) noOutput++
+        recordNoOutput(sid, claim.ownershipToken, sourceUpdatedAt)
         return
       }
       const summary =
@@ -158,7 +164,10 @@ async function runVersionPhase1(
         cwd: session?.directory ?? null,
         generated_at: Date.now(),
       })
-      if (stored) saved++
+      if (stored) {
+        saved++
+        if (opts.retryFailed) retried.push(sid)
+      }
     } catch (err) {
       // Aborted mid-extract on dispose (shutdown signal / flag): release for
       // immediate reclaim, do not burn a retry or impose the 1h failure backoff.
@@ -171,7 +180,7 @@ async function runVersionPhase1(
       }
     }
   })
-  return { status: "completed", saved, noOutput, failed, skipped: claimed.length - saved - noOutput - failed }
+  return { status: "completed", saved, noOutput, failed, skipped: claimed.length - saved - noOutput - failed, retried }
 }
 
 export async function buildTranscript(sessionId: string): Promise<string> {

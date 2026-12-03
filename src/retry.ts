@@ -5,7 +5,7 @@ import { recordDiagnostic } from "./diagnostics.js"
 import type { MemoryRetry, MemoryRetryPhase } from "./recovery-info.js"
 import { existingMemoryStores } from "./store.js"
 
-type Outcome = Pick<MemoryRetry, "state" | "message">
+type Outcome = Omit<MemoryRetry, "phase">
 
 const capacity: Outcome = {
   state: "blocked",
@@ -47,6 +47,7 @@ async function retryExtraction(excludeSession?: string): Promise<Outcome> {
   if (saved || noOutput) {
     return {
       state: "completed",
+      conversationsProcessed: new Set(completed.flatMap((pass) => pass.retried)).size,
       message: saved
         ? `${savedMessage}Memory will update on the next eligible consolidation.`
         : "Extraction finished. There was no new memory to save.",
@@ -92,7 +93,9 @@ let latestRetry: MemoryRetry | null = null
 let finishedAt: number | undefined
 
 export function memoryRetryStatus(maxAgeMs = Infinity): MemoryRetry | null {
-  if (!latestRetry || (finishedAt !== undefined && Date.now() - finishedAt >= maxAgeMs)) return null
+  if (!latestRetry) return null
+  const completedExtraction = latestRetry.phase === "extraction" && latestRetry.state === "completed"
+  if (!completedExtraction && finishedAt !== undefined && Date.now() - finishedAt >= maxAgeMs) return null
   return { ...latestRetry }
 }
 

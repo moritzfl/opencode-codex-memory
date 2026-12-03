@@ -10,11 +10,12 @@ import { pluginOptions, resetPluginOptions } from "../src/options.js"
 import { resetAgentHealth } from "../src/agent-health.js"
 import { MemoryStore, PHASE2_COOLDOWN_MS } from "../src/store.js"
 import { parseMemoryStatus } from "../src/v2/status-rpc.js"
-import { memoryMessages } from "../src/v2/panel-messages.js"
+import { memoryMessages, noticeDetail, retryActionLabel } from "../src/v2/panel-messages.js"
 import { isMemoryRunning } from "../src/v2/panel-status.js"
 import { openDb } from "../src/db.js"
 import { withMemoryVersion } from "../src/memory-version.js"
 import { resetDiscoveryCacheForTest } from "../src/capture.js"
+import { memoryRetryStatus } from "../src/retry.js"
 
 const TEST_ROOT = path.join(os.tmpdir(), `ocm-v2plugin-${process.pid}`)
 
@@ -533,7 +534,8 @@ describe("v2 setup", () => {
   })
 
   it.each(["panel", "tool"])("retries a bounded batch with current models from the %s", async (origin) => {
-    const f = fakeCtx({ extract_model: "test/old-model", max_rollouts_per_startup: 1 })
+    const dualWrite = origin === "panel"
+    const f = fakeCtx({ extract_model: "test/old-model", max_rollouts_per_startup: 1, dual_write: dualWrite })
     const handlers = f.rpcHandlers as Record<string, (input?: unknown) => Promise<any>>
     const idleTime = Date.now() - 7 * 60 * 60_000
     const sessions = [
@@ -566,12 +568,24 @@ describe("v2 setup", () => {
     const cleanup = await setup(f.ctx)
     try {
       const store = new MemoryStore()
-      for (const { id, updated } of sessions.filter((session) => session.id !== "ses_new")) {
-        const [claim] = store.claimStage1Jobs([{ id, updated_at: updated }])
-        openDb().prepare("UPDATE memory_jobs SET retry_remaining=1 WHERE job_key=?").run(id)
-        const error = id === "ses_quota" ? "429 Too many requests" : "Model unavailable: test/old-model"
-        store.markStage1Failed(id, claim!.ownershipToken, error)
-      }
+      const versions = dualWrite ? (["v1", "v2"] as const) : (["v1"] as const)
+      const failedAt = Math.floor(Date.now() / 1000) - 60
+      for (const version of versions)
+        withMemoryVersion(version, () => {
+          const writer = new MemoryStore()
+          for (const { id, updated } of sessions.filter((session) => session.id !== "ses_new")) {
+            const [claim] = writer.claimStage1Jobs([{ id, updated_at: updated }])
+            openDb().prepare("UPDATE memory_jobs SET retry_remaining=1 WHERE job_key=?").run(id)
+            const error = id === "ses_quota" ? "429 Too many requests" : "Model unavailable: test/old-model"
+            writer.markStage1Failed(id, claim!.ownershipToken, error)
+          }
+          openDb()
+            .prepare("UPDATE memory_jobs SET finished_at=? WHERE status='failed' AND job_key!='ses_old'")
+            .run(failedAt)
+          openDb()
+            .prepare("UPDATE memory_jobs SET finished_at=? WHERE job_key='ses_old'")
+            .run(failedAt - 12 * 86_400)
+        })
       store.markPolluted("ses_excluded")
       const ctx = { sessionID: "ses_recovery", messageID: "msg_recovery", agent: "build" }
       const inspect = f.added.find((t) => t.name === "memory_inspect")
@@ -595,15 +609,39 @@ describe("v2 setup", () => {
       generate.resolve()
       await waitForV2BackgroundTasks()
 
-      expect(models).toEqual([{ providerID: "test", id: "current-model", variant: "low" }])
+      expect(models).toEqual(versions.map(() => ({ providerID: "test", id: "current-model", variant: "low" })))
       expect(store.stage1Outputs().map((output) => output.session_id)).toEqual(["ses_exhausted"])
       expect(store.phase2JobSnapshot()?.status).toBe("pending")
       expect(store.stage1JobSnapshot().by_status).toEqual({ done: 1, failed: 4, pending: 1 })
-      const result = parseMemoryStatus(await handlers.status()).manualRetry
-      expect(result?.state).toBe("completed")
-      expect(result?.message).toContain("Saved 1 recap")
+      const snapshot = parseMemoryStatus(await handlers.status())
+      const result = snapshot.manualRetry
+      expect(result).toMatchObject({
+        state: "completed",
+        conversationsProcessed: 1,
+        message: expect.stringContaining(dualWrite ? "Saved 2 recaps" : "Saved 1 recap"),
+      })
+      expect(memoryRetryStatus(0)).toEqual(result ?? null)
+      expect(snapshot.extractionBacklog).toEqual({ historical: true, count: 2 })
+      const history = memoryMessages(snapshot, Date.now()).find(
+        (message) => message.title === "Earlier extraction failures",
+      )
+      expect(history?.warning).toBeUndefined()
+      expect(history?.description).not.toContain("Check extract_model")
+      expect(history?.details?.map(noticeDetail).join("\n")).toContain(new Date(failedAt * 1000).toLocaleString())
+      expect(retryActionLabel("extraction", snapshot)).toBe("Retry next batch")
       if (toolCompletion) expect((await toolCompletion).metadata.retry).toEqual(result)
       expect((await inspect.execute({}, ctx)).metadata.recovery.latest_retry).toEqual(result)
+
+      const [fresh] = store.claimStage1Jobs([{ id: "ses_fresh_failure", updated_at: idleTime }])
+      openDb().prepare("UPDATE memory_jobs SET retry_remaining=1 WHERE job_key=?").run(fresh!.sessionId)
+      store.markStage1Failed(fresh!.sessionId, fresh!.ownershipToken, "Model unavailable: test/current-model")
+      const freshStatus = parseMemoryStatus(await handlers.status())
+      expect(freshStatus.extractionBacklog).toEqual({ historical: false, count: 3 })
+      expect(memoryMessages(freshStatus, Date.now())[0]).toMatchObject({
+        title: "Learning stopped for some sessions",
+        warning: true,
+        help: "models",
+      })
     } finally {
       generate.resolve()
       await cleanup?.()

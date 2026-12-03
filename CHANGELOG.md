@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The Memory panel keeps successful extraction retry results visible and
+  separates older failures from current ones. It counts affected conversations
+  once across both memory versions and lets you retry the next batch.
+
 ## [0.12.1] - 2026-12-03
 
 ### Fixed

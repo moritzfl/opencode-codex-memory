@@ -482,8 +482,26 @@ await check("recovery actions use the failed phase and report actual retry resul
     assert.ok(row >= 0)
     await f.mockMouse.click(lines[row]!.indexOf("[e] Retry extraction"), row)
     assert.deepEqual(f.calls.at(-1), ["retryFailed", { phase: "extraction" }])
+    const completed = {
+      phase: "extraction",
+      state: "completed",
+      message: "Saved 2 recaps for consolidation.",
+      conversationsProcessed: 1,
+    } as const
+    f.setStatus({
+      notices: [{ ...extraction, failedAt: Date.now() - 86_400_000 }],
+      extractionBacklog: { count: 9, historical: true },
+      manualRetry: completed,
+    })
+    await f.changed()
+    const history = await f.frame()
+    assert.match(history, /Extraction retry: 1 conversation processed/)
+    assert.match(history, /9 conversations still have earlier failures/)
+    assert.match(history, /\[e\] Retry next batch/)
+    assert.doesNotMatch(history, /Check extract_model/)
     f.setStatus({
       notices: [consolidation],
+      extractionBacklog: undefined,
       manualRetry: { phase: "extraction", state: "completed", message: "Saved 1 recap for consolidation." },
     })
     await f.changed()

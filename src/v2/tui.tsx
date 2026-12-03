@@ -11,7 +11,15 @@ import {
   watchMemoryStatus,
   type StatusRow,
 } from "./panel-status.js"
-import { memoryMessages, memoryHelp, memoryHelpURL, retryLabels } from "./panel-messages.js"
+import {
+  memoryMessages,
+  memoryHelp,
+  memoryHelpURL,
+  noticeDetail,
+  retryActionLabel,
+  retryLabels,
+  retryResultText,
+} from "./panel-messages.js"
 
 type TuiContext = Parameters<Parameters<typeof Plugin.define>[0]["setup"]>[0]
 type RpcClient = ReturnType<TuiContext["client"]["rpc"]>
@@ -149,11 +157,7 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
     const snapshot = status()
     return snapshot?.notices === undefined || unavailable()
       ? (snapshot?.warnings ?? [])
-      : messages().flatMap((message) =>
-          (message.details ?? []).flatMap(({ detail, version }) =>
-            detail ? [`${version ? `${version.toUpperCase()}: ` : ""}${detail}`] : [],
-          ),
-        )
+      : messages().flatMap((message) => (message.details ?? []).filter((entry) => entry.detail).map(noticeDetail))
   })
 
   const call = async (id: string, method: Action, input: Record<string, unknown>, done?: string) => {
@@ -345,7 +349,7 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
 
   const retryShortcuts = () =>
     RETRY_PHASES.filter(canRetry)
-      .map((phase) => `${RETRY_KEYS[phase]} retry ${phase}`)
+      .map((phase) => `${RETRY_KEYS[phase]} ${retryActionLabel(phase, status()).toLowerCase()}`)
       .join(" · ")
 
   // The SDK defaults to "base"; the host pushes "modal" while a dialog is open.
@@ -381,7 +385,7 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
         },
       },
       ...RETRY_PHASES.map((phase) => ({
-        title: retryLabels[phase].action,
+        title: retryActionLabel(phase, status()),
         bind: RETRY_KEYS[phase],
         enabled: () => tab() === "Overview" && canRetry(phase),
         run: () => startRetry(phase),
@@ -517,7 +521,7 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
             {notice()?.tone === "error" ? <Note fg={color.error}>{notice()!.message}</Note> : <box />}
             {retryResult() ? (
               <Note fg={retryResult()!.state === "completed" ? color.ok : color.warn}>
-                {`${retryLabels[retryResult()!.phase].result}: ${retryResult()!.message}`}
+                {`${retryLabels[retryResult()!.phase].result}: ${retryResultText(retryResult()!)}`}
               </Note>
             ) : (
               <box />
@@ -539,7 +543,7 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
                         wrapMode="word"
                       >
                         {canRetry(phase) ? `[${RETRY_KEYS[phase]}] ` : ""}
-                        {retryLabels[phase].action}
+                        {retryActionLabel(phase, status())}
                         {canRetry(phase) ? "" : " (unavailable)"}
                       </text>
                     )}

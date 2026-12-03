@@ -1,6 +1,12 @@
 import { activeMemoryWork, hasConsolidationLease, remaining } from "./panel-status.js"
 import { modelRecoveryGuidance } from "../recovery-info.js"
-import { MEMORY_NOTICE_KINDS, type MemoryNotice, type MemoryRetryPhase, type MemoryStatus } from "./status-rpc.js"
+import {
+  MEMORY_NOTICE_KINDS,
+  type MemoryNotice,
+  type MemoryRetry,
+  type MemoryRetryPhase,
+  type MemoryStatus,
+} from "./status-rpc.js"
 
 export const memoryHelp = {
   models: { label: "Background model setup", path: "configuration.md#choose-background-models" },
@@ -21,6 +27,24 @@ export const retryLabels = {
   extraction: { action: "Retry extraction", result: "Extraction retry" },
   consolidation: { action: "Retry consolidation", result: "Consolidation retry" },
 } satisfies Record<MemoryRetryPhase, { action: string; result: string }>
+
+export function retryActionLabel(phase: MemoryRetryPhase, status?: MemoryStatus | null): string {
+  return phase === "extraction" && status?.extractionBacklog?.historical
+    ? "Retry next batch"
+    : retryLabels[phase].action
+}
+
+export function retryResultText(retry: MemoryRetry): string {
+  const count = retry.conversationsProcessed
+  const progress = count === undefined ? "" : `${count} ${count === 1 ? "conversation" : "conversations"} processed. `
+  return `${progress}${retry.message}`
+}
+
+export function noticeDetail(notice: MemoryNotice): string {
+  const version = notice.version ? `${notice.version.toUpperCase()}: ` : ""
+  const date = notice.failedAt === undefined ? "" : `${new Date(notice.failedAt).toLocaleString()} · `
+  return `${version}${date}${notice.detail ?? ""}`
+}
 
 export interface MemoryMessage {
   title: string
@@ -51,7 +75,7 @@ function noticeMessage(
   now: number,
   offersRetry: boolean,
   retryBlockedReason: string | undefined,
-  supportsRetry: boolean,
+  status: MemoryStatus,
   sessionID?: string,
 ): MemoryMessage {
   const canRetry = offersRetry && !retryBlockedReason
@@ -59,6 +83,20 @@ function noticeMessage(
     case "extraction_exhausted": {
       const current = sessionID ? details.find((notice) => notice.sessionID === sessionID) : undefined
       const affected = current ?? details[0]
+      const backlog = status.extractionBacklog
+      if (backlog?.historical) {
+        const count = backlog.count
+        const remaining =
+          count === 1
+            ? "1 conversation still has an earlier failure."
+            : `${count} conversations still have earlier failures.`
+        return {
+          title: "Earlier extraction failures",
+          description: `${remaining} Memory has processed other conversations since then.${canRetry ? " You can retry in batches." : ""}`,
+          affectedSessionID: current ? undefined : affected?.sessionID,
+          details,
+        }
+      }
       const recovery = modelRecoveryGuidance(
         details.filter((notice) => notice.sessionID === affected?.sessionID).map((notice) => notice.detail ?? ""),
         "extraction",
@@ -68,7 +106,7 @@ function noticeMessage(
         ? "Retry a batch with the current background models. No new message is needed."
         : offersRetry
           ? undefined
-          : supportsRetry
+          : status.manualRetry !== undefined
             ? "Wait for the provider limit to clear before retrying."
             : `After fixing the issue, send a new message in ${conversation} and let it go idle.`
       return {
@@ -188,15 +226,7 @@ export function memoryMessages(status: MemoryStatus, now: number, sessionID?: st
     const offersRetry = retryPhases.length > 0
     return [
       {
-        ...noticeMessage(
-          kind,
-          notices,
-          now,
-          offersRetry,
-          retryBlockedReason,
-          status.manualRetry !== undefined,
-          sessionID,
-        ),
+        ...noticeMessage(kind, notices, now, offersRetry, retryBlockedReason, status, sessionID),
         retryPhases,
         retryBlockedReason: offersRetry ? retryBlockedReason : undefined,
       },

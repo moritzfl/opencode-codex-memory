@@ -51,6 +51,7 @@ export function recoveryNotices(writers: JobSnapshot[], now: number): MemoryNoti
         version,
         detail: exhausted.last_error,
         sessionID: exhausted.session_id,
+        ...(exhausted.finished_at != null ? { failedAt: exhausted.finished_at * 1000 } : {}),
         ...(!extractionBlocked ? { retryPhase: "extraction" } : {}),
       })
 
