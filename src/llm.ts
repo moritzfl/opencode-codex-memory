@@ -578,6 +578,7 @@ async function extractOnce(
   timeoutMs: number,
   signal: AbortSignal,
 ): Promise<ExtractionResult | null> {
+  const deadline = Date.now() + timeoutMs
   const agent = "memorize-extract"
   // Fresh helper per attempt: a fallback must not inherit the failed turn.
   const subId = await createSession(`codex-memory-extract-${sessionId}`)
@@ -604,8 +605,10 @@ async function extractOnce(
     if (budget < 256) throw new Error(`Model ${model} has insufficient input space for the extraction instructions`)
     const content = typeof transcript === "string" ? truncateToBytes(transcript, budget) : transcript(budget)
     const prompt = buildExtractionInput(sessionId, cwd ?? "unknown", content, version)
-    const data = await runPrompt(subId, prompt, agent, {
-      timeoutMs,
+    // Codex extracts with low reasoning effort; pick the closest host variant.
+    const variant = await resolveReasoningVariant(EXTRACT_VARIANT, model)
+    const promptOptions: PromptOptions = {
+      timeoutMs: Math.max(1, deadline - Date.now()),
       system,
       model,
       signal,
@@ -613,10 +616,9 @@ async function extractOnce(
       // call (toolChoice: required) — which is why memorize-extract must allow
       // that one otherwise-denied tool.
       format: { type: "json_schema", schema },
-      // Codex extraction ReasoningEffort::Low. Host maps variant → reasoningEffort.
-      // If the model has no `low`, pick the nearest listed effort (host-only).
-      variant: await resolveReasoningVariant(EXTRACT_VARIANT, model),
-    })
+      variant,
+    }
+    const data = await runPrompt(subId, prompt, agent, promptOptions)
     // The captured JSON lands on AssistantMessage.structured (schema
     // v1/session.ts; absent from the generated SDK type — see host-client.ts).
     // Fall back to text parsing when structured output is unavailable (a host
@@ -625,7 +627,21 @@ async function extractOnce(
     if (structured) {
       return validateExtraction(structured as Partial<ExtractionResult>, version)
     }
-    return parseExtraction(extractAssistantText(data), version)
+    try {
+      return parseExtraction(extractAssistantText(data), version)
+    } catch (error) {
+      // OpenCode 2's tool-less generator has no JSON schema enforcement or
+      // finish reason. Regenerate once without reusing the malformed reply.
+      const remaining = deadline - Date.now()
+      if (!(error instanceof ExtractionJSONError) || data?.textOnlyExtraction !== true || remaining <= 0) throw error
+      recordDiagnostic("info", "phase1", "Invalid extraction JSON; asking the model for a shorter recap.")
+      const retry = await runPrompt(subId, prompt, agent, {
+        ...promptOptions,
+        timeoutMs: remaining,
+        system: `${system}\n\nFor this attempt, keep every field brief. Preserve the most useful facts only. Return a complete, valid JSON object. Escape quotes, backslashes, and line breaks inside strings; omit code samples.`,
+      })
+      return parseExtraction(extractAssistantText(retry), version)
+    }
   } finally {
     // Fire-and-forget on purpose (unlike consolidation): stage 1 has no codex
     // agent-shutdown step, and memorize-extract has no write tools, so a
@@ -965,19 +981,65 @@ export function validateExtraction(
   }
 }
 
+class ExtractionJSONError extends Error {}
+
+function parseJSONObject(text: string): Partial<ExtractionResult> | undefined {
+  try {
+    return JSON.parse(text) as Partial<ExtractionResult>
+  } catch {
+    return undefined
+  }
+}
+
 /**
- * Parses stage-1 JSON from assistant text. Fallback for when structured output
- * is unavailable; the primary path reads AssistantMessage.structured directly.
+ * Parses one recap from assistant text when structured output is unavailable.
+ * Only repair a missing final brace after all of the schema's fields arrived.
  */
 export function parseExtraction(raw: string, version: MemoryVersion = currentMemoryVersion()): ExtractionResult | null {
-  const cleaned = raw
-    .replace(/^```(?:json)?/gim, "")
-    .replace(/```$/gim, "")
-    .trim()
-  const start = cleaned.indexOf("{")
-  const end = cleaned.lastIndexOf("}")
-  if (start === -1 || end === -1 || end <= start) {
-    throw new Error("extraction response contained no JSON object")
+  const hasRecapFields = (object: Partial<ExtractionResult>) =>
+    typeof object.rollout_summary === "string" && (version === "v2" || typeof object.raw_memory === "string")
+  let depth = 0
+  let inString = false
+  let escaped = false
+  let start = -1
+  let payload: Partial<ExtractionResult> | undefined
+  let parsedObject = false
+  for (let index = 0; index < raw.length; index++) {
+    const char = raw[index]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (char === "\\") escaped = true
+      else if (char === '"') inString = false
+    } else if (char === "{") {
+      if (depth++ === 0) start = index
+    } else if (depth > 0 && char === '"') {
+      inString = true
+    } else if (depth > 0 && char === "}" && --depth === 0) {
+      const object = parseJSONObject(raw.slice(start, index + 1))
+      if (!object) continue
+      parsedObject = true
+      if (!hasRecapFields(object)) continue
+      if (payload) throw new ExtractionJSONError("extraction response contained multiple recap objects")
+      payload = object
+    }
   }
-  return validateExtraction(JSON.parse(cleaned.slice(start, end + 1)) as Partial<ExtractionResult>, version)
+  if (depth > 0) {
+    if (depth === 1 && !inString && !payload) {
+      const unclosed = raw
+        .slice(start)
+        .trimEnd()
+        .replace(/\r?\n[ \t]*```$/, "")
+        .trimEnd()
+      const repaired = parseJSONObject(`${unclosed}}`)
+      const slug = repaired?.rollout_slug
+      if (repaired && hasRecapFields(repaired) && (typeof slug === "string" || (version === "v1" && slug === null)))
+        return validateExtraction(repaired, version)
+    }
+    throw new ExtractionJSONError("extraction response contained incomplete JSON")
+  }
+  if (payload) return validateExtraction(payload, version)
+  if (parsedObject) throw new ExtractionJSONError("extraction response missing required fields")
+  throw new ExtractionJSONError(
+    start === -1 ? "extraction response contained no JSON object" : "extraction response contained malformed JSON",
+  )
 }

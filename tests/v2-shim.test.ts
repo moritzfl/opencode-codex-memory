@@ -769,6 +769,48 @@ describe("V1 client shim", () => {
     },
   )
 
+  it.each([
+    { damage: "missing brace", expectedModels: ["m1"] },
+    { damage: "cut-off string", expectedModels: ["m1", "m1"] },
+    { damage: "two cut-off replies", expectedModels: ["m1", "m1", "m2"] },
+  ])("recovers from $damage on OpenCode 2", async ({ damage, expectedModels }) => {
+    const { ctx } = fakeCtx()
+    const recap = { raw_memory: "A brief note.", rollout_summary: "A useful recap.", rollout_slug: "recap" }
+    const complete = JSON.stringify(recap)
+    const truncated = '{"rollout_summary":"PRIVATE_FAILED_REPLY }'
+    const replies =
+      damage === "missing brace"
+        ? [complete.slice(0, -1)]
+        : damage === "cut-off string"
+          ? [truncated, complete]
+          : [truncated, truncated, complete]
+    const calls: { prompt: string; model: { id: string } }[] = []
+    ctx.generate.text = async (input: (typeof calls)[number]) => {
+      calls.push(input)
+      return { text: replies[calls.length - 1] ?? "" }
+    }
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "ocm-v2-extract-json-"))
+    const previousRoot = process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT
+    process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT = root
+    setV2Context(ctx)
+    setPluginInput({ client: buildV1ClientShim() } as any)
+    try {
+      const result = await withMemoryVersion("v1", () =>
+        extractViaSubagent("ses_recap", "A historical conversation with braces.", { model: "acme/m1, acme/m2" }),
+      )
+      expect(result).toEqual(recap)
+      expect(calls.map((call) => call.model.id)).toEqual([...expectedModels])
+      if (calls[1]) expect(calls[1].prompt).toContain("For this attempt, keep every field brief.")
+      if (calls[2]) expect(calls[2].prompt).not.toContain("For this attempt, keep every field brief.")
+      expect(calls.every(({ prompt }) => !prompt.includes("PRIVATE_FAILED_REPLY"))).toBe(true)
+    } finally {
+      setPluginInput({ client: undefined } as any)
+      if (previousRoot === undefined) delete process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT
+      else process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT = previousRoot
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it("adapts public config documents for the V1 model resolver", async () => {
     setV2Context(fakeCtx().ctx as any)
     const client = buildV1ClientShim() as any

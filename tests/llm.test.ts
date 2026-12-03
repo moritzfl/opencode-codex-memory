@@ -54,6 +54,47 @@ describe("parseExtraction", () => {
     expect(r.rollout_slug).toBeNull()
   })
 
+  it("preserves braces and escaped quotes in a recap surrounded by examples", () => {
+    const recap = {
+      raw_memory: 'Example: { "quoted": "\\\\value}" }\n```json\n{}\n```',
+      rollout_summary: "Use the structured recap.",
+      rollout_slug: "example",
+    }
+    const raw = `Use {this format}:\n\`\`\`json\n${JSON.stringify(recap)}\n\`\`\`\nDiagnostics: {"status":200}`
+    expect(parseExtraction(raw)).toEqual(recap)
+  })
+
+  it("rejects a cut-off recap even when its string values contain closing braces", () => {
+    const raw = '{"raw_memory":"Keep the literal } here","rollout_summary":"This was cut off'
+    expect(() => parseExtraction(raw)).toThrow("extraction response contained incomplete JSON")
+  })
+
+  it.each(["v1", "v2"] as const)("repairs a missing final brace after all %s fields", (version) => {
+    const recap = {
+      raw_memory: 'Keep the literal "}" and backslash \\.',
+      rollout_summary: "A recap.",
+      rollout_slug: "recap",
+    }
+    const unclosed = JSON.stringify(recap).slice(0, -1)
+    expect(parseExtraction(`\`\`\`json\n${unclosed}\n\`\`\``, version)).toEqual(
+      version === "v1" ? recap : { ...recap, raw_memory: "" },
+    )
+  })
+
+  it("does not repair a cut-off object before its last required field", () => {
+    expect(() => parseExtraction('{"raw_memory":"note","rollout_summary":"recap"')).toThrow("incomplete JSON")
+  })
+
+  it("rejects malformed JSON without including the response in the error", () => {
+    const raw = '{"raw_memory":"private output" "rollout_summary":"summary","rollout_slug":"recap"}'
+    expect(() => parseExtraction(raw)).toThrow(/^extraction response contained malformed JSON$/)
+  })
+
+  it("rejects competing recap objects instead of choosing one", () => {
+    const raw = '{"rollout_summary":"first"}\n{"rollout_summary":"second"}'
+    expect(() => parseExtraction(raw, "v2")).toThrow("extraction response contained multiple recap objects")
+  })
+
   it("returns null for the all-empty no-op response", () => {
     const raw = JSON.stringify({ raw_memory: "", rollout_summary: "", rollout_slug: "" })
     expect(parseExtraction(raw)).toBeNull()

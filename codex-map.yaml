@@ -729,8 +729,11 @@ mappings:
       side-effect-free tool (opencode.json; tests/agents.test.ts enforces the
       exception). Model config lookup is timeout-bounded and only successful
       responses are cached, so transient host failures cannot pin missing model
-      config until reload. parseExtraction (brace-scrape, unknown-field tolerant)
-      stays as a fallback for hosts/models that don't populate structured. Per-request
+       config until reload. parseExtraction accepts one complete recap object
+       from text when structured output is unavailable, restoring a missing
+       final brace only when all required fields are complete. OpenCode 2 retries
+       invalid extraction JSON once with a shorter response request, within the
+       same attempt deadline, before trying the next model. Per-request
       timeouts stay inside the 1h job leases (codex relies on the lease alone):
       consolidation mirrors it; extraction stops 10 min early because its
       stage-1 lease has no heartbeat and pre-prompt work also runs on it;

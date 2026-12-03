@@ -495,7 +495,7 @@ async function v2promptWithWait(
         ),
       )
       const outText = typeof gen?.text === "string" ? gen.text : JSON.stringify(gen)
-      return { data: { parts: [{ type: "text", text: outText }] } }
+      return { data: { textOnlyExtraction: true, parts: [{ type: "text", text: outText }] } }
     }
     // ctx.generate.text ignores request-option signals. Race AbortSignal.
     const gen = und(
@@ -512,7 +512,7 @@ async function v2promptWithWait(
       ),
     )
     const outText = typeof gen?.text === "string" ? gen.text : JSON.stringify(gen)
-    return { data: { parts: [{ type: "text", text: outText }] } }
+    return { data: { textOnlyExtraction: true, parts: [{ type: "text", text: outText }] } }
   }
   // Agentic turn (consolidation): the agent/model must be set at CREATE time
   // in V2, so switch the fresh helper session first, then prompt + wait to
