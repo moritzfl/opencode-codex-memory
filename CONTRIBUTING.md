@@ -49,8 +49,12 @@ runtime. Those are fine **only** when they are deliberate and recorded as a
 
 ## Development
 
+CI uses Bun `1.4.4` (pinned in `package.json`) and Node.js `26.13.1` with
+npm `11.20.0`. Bun `1.3.14` is the minimum build version. npm packs the plugin
+and installs it into a clean consumer for the smoke test.
+
 ```bash
-bun install
+bun install --frozen-lockfile
 bun test
 bun run typecheck
 bun run format:check
@@ -60,9 +64,13 @@ bun run contract:v2 # requires opencode2 on PATH
 ```
 
 GitHub Actions runs formatting, typecheck, tests, build, smoke and isolated
-host contracts on every PR to `main`. Both host generations run at their floor
-and a pinned recent release. The weekly job also checks the latest release
-within each major. Credentialed `live:*` checks stay manual.
+host contracts on every PR to `main`. Windows CI also runs `npm pack --dry-run`
+to exercise the build and smoke test under native Windows. Both host generations
+run at their floor and against the version pinned by their SDK dependency.
+The OpenCode 2 contract boots the installed tarball and checks Desktop entry
+discovery on hosts that support it. The weekly job checks the latest release
+within each major in place of the SDK-matched version. Credentialed `live:*`
+checks stay manual.
 
 Apply formatting with `bun run format` (Prettier). Prompt templates under
 `src/templates/` are intentionally excluded; see `.prettierignore`.

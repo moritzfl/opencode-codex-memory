@@ -8,15 +8,20 @@ on:
   schedule:
     - cron: "15 5 * * 1"
 
+env:
+  NODE_VERSION: "26.13.1"
+
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v6
         with:
-          bun-version: latest
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: oven-sh/setup-bun@v2
 
       - name: Install
         run: bun install --frozen-lockfile
@@ -33,6 +38,18 @@ jobs:
       - name: Build + smoke
         run: bun run build && bun run smoke
 
+  windows-package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Build and smoke the package
+        run: npm pack --dry-run
+
   host-contract:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -42,29 +59,39 @@ jobs:
         include:
           - package: opencode-ai
             floor: 1.18.0
-            pinned: 1.19.6
+            sdk: "@opencode-ai/plugin"
+            bin: opencode
             major: 1
             check: contract
           - package: "@opencode/cli"
             floor: 2.0.3
-            pinned: 2.4.1
+            sdk: "@opencode/plugin"
+            bin: opencode2
             major: 2
             check: contract:v2
     steps:
       - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v6
         with:
-          bun-version: latest
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile && bun run build
-      - name: Test supported floor and current host
+      - name: Test supported floor and SDK-matched host
         env:
           HOST_PACKAGE: ${{ matrix.package }}
+          HOST_SDK: ${{ matrix.sdk }}
+          HOST_BIN: ${{ matrix.bin }}
           HOST_FLOOR: ${{ matrix.floor }}
-          HOST_CURRENT: ${{ github.event_name == 'schedule' && matrix.major || matrix.pinned }}
+          HOST_LATEST: ${{ github.event_name == 'schedule' && matrix.major || '' }}
           CHECK: ${{ matrix.check }}
         run: |
-          for version in "$HOST_FLOOR" "$HOST_CURRENT"; do
+          current="$HOST_LATEST"
+          if [ -z "$current" ]; then
+            current=$(node -p 'const pkg = require("./package.json"); pkg.dependencies[process.env.HOST_SDK] ?? pkg.devDependencies[process.env.HOST_SDK]')
+          fi
+          for version in "$HOST_FLOOR" "$current"; do
             host="$RUNNER_TEMP/opencode-$version"
             npm install --prefix "$host" --no-save "$HOST_PACKAGE@$version"
+            test -x "$host/node_modules/.bin/$HOST_BIN"
             PATH="$host/node_modules/.bin:$PATH" bun run "$CHECK"
           done
