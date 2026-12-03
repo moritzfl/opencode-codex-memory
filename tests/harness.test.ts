@@ -3,7 +3,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import {
-  captureMemoryInjections,
+  captureLiveEvidence,
   completedV2Reply,
   createSandbox,
   promptSession,
@@ -107,7 +107,7 @@ describe("live harness", () => {
     }
   })
 
-  it("captures only injected summaries after both native host hooks and preserves cleanup", async () => {
+  it("captures injected summaries and successful consolidation tool names while preserving cleanup", async () => {
     const sandbox = createSandbox()
     const entry = path.join(sandbox.root, "fake-plugin.js")
     const summary = "v1\n\nHEAD\nö\nTAIL"
@@ -125,8 +125,9 @@ describe("live harness", () => {
     }`,
     )
     try {
-      const read = captureMemoryInjections(sandbox, entry)
-      expect(read()).toEqual([])
+      const evidence = captureLiveEvidence(sandbox, entry)
+      expect(evidence.injections()).toEqual([])
+      expect(evidence.consolidationTools()).toEqual([])
       const plugin = (await import(path.join(sandbox.project, ".opencode/memory-plugin/index.js"))).default
       const hooks = await plugin.server({})
       const out = { system: ["private base prompt"] }
@@ -134,6 +135,8 @@ describe("live harness", () => {
       expect(out.system.at(-1)).toBe(prompt)
       await plugin.setup({}) // V1 can invoke setup without a V2 context.
       const handlers: ((event: any) => void)[] = []
+      type ToolEvent = { agent: string; status: string; tool: string; input?: string }
+      const toolHandlers = new Map<string, (event: ToolEvent) => void>()
       const ctx = {
         location: { directory: sandbox.project },
         cleaned: false,
@@ -142,18 +145,29 @@ describe("live harness", () => {
             handlers.push(handler)
           },
         },
+        tool: {
+          hook: async (name: string, handler: (event: ToolEvent) => void) => {
+            toolHandlers.set(name, handler)
+          },
+        },
       }
       const cleanup = await plugin.setup(ctx)
       const event = { sessionID: "ses_v2", system: [{ type: "text", text: "private base prompt" }] }
       for (const handler of handlers) handler(event)
       expect(event.system.at(-1)?.text).toBe(prompt)
+      const recordTool = toolHandlers.get("execute.after")!
+      recordTool({ agent: "build", status: "completed", tool: "shell" })
+      recordTool({ agent: "memorize", status: "error", tool: "shell" })
+      recordTool({ agent: "memorize", status: "completed", tool: "write", input: "private file contents" })
+      expect(evidence.consolidationTools()).toEqual(["write"])
       await cleanup()
       expect(ctx.cleaned).toBe(true)
-      expect(read()).toEqual([
+      expect(evidence.injections()).toEqual([
         { sessionID: "ses_v1", summary },
         { sessionID: "ses_v2", summary },
       ])
       expect(fs.readFileSync(path.join(sandbox.root, "memory-injections.jsonl"), "utf8")).not.toContain("private")
+      expect(fs.readFileSync(path.join(sandbox.root, "consolidation-tools.log"), "utf8")).toBe("write\n")
     } finally {
       sandbox.keep = false
       sandbox.cleanup()

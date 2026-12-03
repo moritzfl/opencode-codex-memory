@@ -329,9 +329,10 @@ export function requireAuth(): LiveEnv {
   return live
 }
 
-/** Observe native model-bound hooks; persist only the sandbox's injected summary. */
-export function captureMemoryInjections(sandbox: Sandbox, entry = path.join(repoRoot(), "dist/src/index.js")) {
+/** Capture injected summaries and successful consolidator tool names in the test sandbox. */
+export function captureLiveEvidence(sandbox: Sandbox, entry = path.join(repoRoot(), "dist/src/index.js")) {
   const snapshots = path.join(sandbox.root, "memory-injections.jsonl")
+  const tools = path.join(sandbox.root, "consolidation-tools.log")
   fs.writeFileSync(
     path.join(sandbox.project, ".opencode/memory-plugin/index.js"),
     `
@@ -367,21 +368,30 @@ export default {
     const cleanup = await plugin.setup(ctx)
     if (typeof ctx?.session?.hook === "function" && typeof ctx?.location?.directory === "string") {
       await ctx.session.hook("context", (event) => capture(event.sessionID, event.system))
+      // The plugin removes its helper session before marking consolidation done.
+      await ctx.tool.hook("execute.after", ({ agent, status, tool }) => {
+        if (agent === "memorize" && status === "completed")
+          fs.appendFileSync(${JSON.stringify(tools)}, tool + "\\n")
+      })
     }
     return cleanup
   },
 }
 `,
   )
-  return (): { sessionID: string; summary: string }[] =>
-    fs.existsSync(snapshots)
-      ? fs
-          .readFileSync(snapshots, "utf8")
-          .trim()
-          .split("\n")
-          .filter(Boolean)
-          .map((line) => JSON.parse(line))
-      : []
+  return {
+    injections: (): { sessionID: string; summary: string }[] =>
+      fs.existsSync(snapshots)
+        ? fs
+            .readFileSync(snapshots, "utf8")
+            .trim()
+            .split("\n")
+            .filter(Boolean)
+            .map((line) => JSON.parse(line))
+        : [],
+    consolidationTools: (): string[] =>
+      fs.existsSync(tools) ? fs.readFileSync(tools, "utf8").trimEnd().split("\n") : [],
+  }
 }
 
 export function requireModels(models: HostModels = resolveHostModels()): {

@@ -30,7 +30,7 @@ import {
   MARKER_LINE,
   api,
   clearPhase2Job,
-  captureMemoryInjections,
+  captureLiveEvidence,
   createSandbox,
   createSession,
   log,
@@ -267,7 +267,7 @@ async function main() {
     memories: path.join(sandbox.opencodeData, sandbox.memoryVersion === "v1" ? "memories_v2" : "memories"),
   }
   const targets = args.dualWrite ? [sandbox, shadow] : [sandbox]
-  const injections = captureMemoryInjections(sandbox)
+  const evidence = captureLiveEvidence(sandbox)
   let failures = 0
   const check = (ok: boolean, step: string, msg: string) => {
     if (ok) log(step, `OK — ${msg}`)
@@ -277,7 +277,8 @@ async function main() {
     }
   }
   const checkV2Injection = (sessionID: string, step: string) => {
-    const summaries = injections()
+    const summaries = evidence
+      .injections()
       .filter((row) => row.sessionID === sessionID)
       .map((row) => row.summary)
     check(summaries.length > 0, step, "native hook captured V2 summary injection")
@@ -549,32 +550,6 @@ async function main() {
         )
       }
     }
-    if (serve.v2) {
-      const listed = await api(serve, sandbox, "GET", "/api/session", undefined, { search: "codex-memory-consolidate" })
-      if (listed.status !== 200) throw new Error(`helper session list failed: ${listed.text}`)
-      const helpers = (listed.json as { data: { id: string }[] }).data
-      let executed = 0
-      for (const helper of helpers) {
-        const transcript = await api(serve, sandbox, "GET", `/api/session/${helper.id}/message`, undefined, {
-          limit: "100",
-        })
-        if (transcript.status !== 200) throw new Error(`helper transcript failed: ${transcript.text}`)
-        for (const message of (transcript.json as { data: any[] }).data) {
-          for (const part of message.content ?? []) {
-            if (part.type !== "tool" || part.state?.status !== "completed") continue
-            const calls = part.state?.metadata?.toolCalls ?? [{ tool: part.name }]
-            for (const call of calls) {
-              executed++
-              if (!["read", "edit", "write", "patch", "glob", "grep"].includes(call.tool)) {
-                throw new Error(`consolidator escaped file-tool allowlist: ${call.tool}`)
-              }
-            }
-          }
-        }
-      }
-      check(executed > 0, "sandbox", `consolidator used only file tools (${executed} calls)`)
-    }
-
     // ----- Step 7: closed loop -----
     if (args.dualWrite) {
       await waitFor(
@@ -602,6 +577,15 @@ async function main() {
         "dual",
         "shadow learning came from extraction",
       )
+    }
+    if (serve.v2) {
+      const tools = evidence.consolidationTools()
+      for (const tool of tools) {
+        if (!["read", "edit", "write", "patch", "glob", "grep"].includes(tool)) {
+          throw new Error(`consolidator escaped file-tool allowlist: ${tool}`)
+        }
+      }
+      check(tools.length > 0, "sandbox", `consolidator used only file tools (${tools.length} calls)`)
     }
     {
       const sid = await createSession(serve, sandbox, "e2e-closed-loop")
