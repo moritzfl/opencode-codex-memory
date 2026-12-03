@@ -7,10 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-03
+
 ### Fixed
 
 - The Desktop and terminal Memory panels explain why retry is unavailable
   beside the action while background memory work is running.
+
+### Changed
+
+- Source builds and npm packaging no longer require Unix-only commands.
+  Building from source now requires Bun 1.3.14 or newer.
 
 ## [0.12.0] - 2026-12-03
 
@@ -1116,7 +1123,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Initial public development release. All stages (0–5) implemented and tested. Ready for manual end-to-end testing against the official opencode release.
 
-[Unreleased]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.12.1...HEAD
+[0.12.1]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.10.3...v0.11.0
 [0.10.3]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.10.2...v0.10.3
