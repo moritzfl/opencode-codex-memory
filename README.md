@@ -1,13 +1,8 @@
 # OpenCode Codex Memory
 
-<p align="center">
-  <a href="https://www.npmjs.com/package/opencode-codex-memory">
-    <img src="https://img.shields.io/npm/v/opencode-codex-memory?logo=npm&amp;label=latest" alt="Latest npm version" />
-  </a>
-  <a href="https://www.npmjs.com/package/opencode-codex-memory">
-    <img src="https://img.shields.io/npm/dt/opencode-codex-memory?logo=npm&amp;label=downloads" alt="npm downloads" />
-  </a>
-</p>
+[![Latest npm version](https://img.shields.io/npm/v/opencode-codex-memory?logo=npm&label=latest)](https://www.npmjs.com/package/opencode-codex-memory)
+[![npm downloads](https://img.shields.io/npm/dt/opencode-codex-memory?logo=npm&label=downloads)](https://www.npmjs.com/package/opencode-codex-memory)
+[![GitHub stars](https://img.shields.io/github/stars/moritzfl/opencode-codex-memory?style=flat&logo=github&label=stars)](https://github.com/moritzfl/opencode-codex-memory/stargazers)
 
 Persistent memory for [OpenCode](https://opencode.ai). Your agent learns from
 past sessions — your conventions, your projects, the decisions you made — and
