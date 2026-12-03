@@ -50,6 +50,7 @@ import {
   type Sandbox,
   type ServeHandle,
 } from "./lib/harness.js"
+import { extractCitedSessionIds } from "../src/citation.js"
 import { MEMORY_V2_SUMMARY_MAX_BYTES } from "../src/token.js"
 
 // Real artifacts + repeated user constraints meet Codex's minimum-signal gate.
@@ -656,11 +657,15 @@ async function main() {
       serve = await startServe(sandbox)
       const oldId = workIds[0]!
       const freshId = await createSession(serve, sandbox, "e2e-v2-cutover")
+      const usageBefore = new Map(stage1Rows(shadow).map((row) => [row.session_id, row.usage_count]))
       const reply = await promptSession(
         serve,
         sandbox,
         freshId,
-        "What did we work on in previous sessions in this project? Use memory tools to check a relevant recap, recall a specific implementation decision, and cite the recap you read.",
+        "What did we work on in previous sessions in this project? Use memory tools to check a relevant recap, recall a specific implementation decision, and cite the recap you read." +
+          (serve.v2
+            ? " Include the recap's session_id on the sessions: line of the fenced memory-citation block."
+            : ""),
         { timeoutMs: 180_000 },
       )
       check(
@@ -685,11 +690,22 @@ async function main() {
         "cutover",
         "new session reads V2 namespace",
       )
-      check(
-        stage1Rows(shadow).some((row) => row.usage_count > 0),
-        "cutover",
-        "V2 recap citation credited to V2",
+      // OpenCode 1 strips citations before returning the reply. OpenCode 2 keeps
+      // the block, but session.wait does not wait for plugin event subscribers.
+      const citedIds = new Set(serve.v2 ? extractCitedSessionIds(reply) : usageBefore.keys())
+      if (![...citedIds].some((id) => usageBefore.has(id))) {
+        throw new Error("cutover reply did not cite a stored V2 recap")
+      }
+      await waitFor(
+        "V2 recap citation credit",
+        () =>
+          stage1Rows(shadow).some((row) => {
+            const before = usageBefore.get(row.session_id)
+            return before !== undefined && citedIds.has(row.session_id) && row.usage_count > before
+          }),
+        { timeoutMs: 10_000, intervalMs: 100 },
       )
+      log("cutover", "OK — V2 recap citation credited to V2")
       if (serve.v2) {
         const status = await api(
           serve,
