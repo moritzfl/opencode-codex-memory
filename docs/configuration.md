@@ -21,7 +21,7 @@ Options go inside the plugin object's `options` field:
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
     {
-      "package": "opencode-codex-memory@0.12.1",
+      "package": "opencode-codex-memory@0.13.0",
       "options": {
         "min_rollout_idle_hours": 2,
       },
@@ -37,7 +37,7 @@ Options are the second element of a `[package, options]` pair:
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": [["opencode-codex-memory@0.12.1", { "min_rollout_idle_hours": 2 }]]
+  "plugin": [["opencode-codex-memory@0.13.0", { "min_rollout_idle_hours": 2 }]]
 }
 ```
 

@@ -7,16 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-03
+
+### Added
+
+- Retry all eligible extraction failures in bounded batches from the Desktop
+  or terminal Memory panel, or with `memory_retry` in OpenCode 2 ACP.
+
 ### Fixed
 
 - Pausing learning lets current work finish without starting another batch or
-  consolidation. **Consolidate now** reports the result, including when a
-  retry delay prevents an update.
+  consolidation.
+- **Consolidate now** reports the result, including when a retry delay
+  prevents an update.
 - The Memory panel keeps successful extraction retry results visible and
-  separates older failures from current ones. It counts affected conversations
-  once across both memory versions, shows which failures are ready to retry,
-  and gives other conversations a turn after a failed batch. Desktop, terminal,
-  and ACP can also retry all eligible conversations in bounded batches.
+  separates older failures from current ones. It counts conversations once
+  across both memory versions and shows which failed conversations are ready
+  or still waiting to go idle. A repeatedly failing conversation no longer
+  blocks other conversations from getting a turn.
 
 ## [0.12.1] - 2026-12-03
 
@@ -1134,7 +1142,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Initial public development release. All stages (0–5) implemented and tested. Ready for manual end-to-end testing against the official opencode release.
 
-[Unreleased]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.12.1...HEAD
+[Unreleased]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.12.1...v0.13.0
 [0.12.1]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.10.3...v0.11.0
