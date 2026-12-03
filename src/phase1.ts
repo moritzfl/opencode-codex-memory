@@ -1,5 +1,5 @@
 import { MemoryStore, STAGE1_CONCURRENCY } from "./store.js"
-import { loadTranscript, selectEligibleSessions } from "./capture.js"
+import { filterEligibleSessions, loadTranscript, selectEligibleSessions, type SessionRow } from "./capture.js"
 import { serializeTieredInput } from "./rollout-input.js"
 import { redact, isMemoryExcludedFragment } from "./redact.js"
 import { stripCitations } from "./citation.js"
@@ -23,10 +23,21 @@ export interface Phase1Options {
   excludeSession?: string
   extractModel?: string
   retryFailed?: boolean
+  /** OpenCode 2 preflights manual batches and can pause before claiming new work. */
+  selected?: SessionRow[]
+  canStart?: () => boolean
 }
 
 export type Phase1Result =
-  | { status: "completed"; saved: number; noOutput: number; failed: number; skipped: number; retried: string[] }
+  | {
+      status: "completed"
+      saved: number
+      noOutput: number
+      failed: number
+      skipped: number
+      retried: string[]
+      retryFailures: string[]
+    }
   | {
       status:
         | "nothing_to_retry"
@@ -35,6 +46,7 @@ export type Phase1Result =
         | "already_running"
         | "skipped_rate_limit"
         | "shutting_down"
+        | "generation_disabled"
         | "failed"
     }
 
@@ -59,6 +71,7 @@ async function runVersionPhase1(
   rateLimitCheck: typeof checkRateLimit,
 ): Promise<Phase1Result> {
   if (isPluginShuttingDown()) return { status: "shutting_down" }
+  if (opts.canStart?.() === false) return { status: "generation_disabled" }
   const extractModel = opts.extractModel
   if (opts.retryFailed) {
     // A user-requested batch can skip the automatic trigger throttle, but not the provider backoff.
@@ -74,10 +87,18 @@ async function runVersionPhase1(
       return { status: "skipped_rate_limit" }
     }
   }
-  const eligible = await selectEligibleSessions(store, opts, opts.retryFailed)
+  const eligible = opts.selected
+    ? filterEligibleSessions(opts.selected, store, opts)
+    : await selectEligibleSessions(store, opts, opts.retryFailed)
   if (isPluginShuttingDown()) return { status: "shutting_down" }
+  if (opts.canStart?.() === false) return { status: "generation_disabled" }
   if (eligible.length === 0)
-    return { status: opts.retryFailed && getDiscoveryStatus()?.ok === false ? "discovery_failed" : "nothing_to_retry" }
+    return {
+      status:
+        !opts.selected && opts.retryFailed && getDiscoveryStatus()?.ok === false
+          ? "discovery_failed"
+          : "nothing_to_retry",
+    }
   const claimed = store.claimStage1Jobs(eligible, opts.excludeSession, opts.maxClaimed, opts.retryFailed)
   // Empty claim: do not stamp the process timer (codex only metrics
   // skipped_no_candidates and leaves the next startup free to try again).
@@ -98,10 +119,16 @@ async function runVersionPhase1(
   let noOutput = 0
   let failed = 0
   const retried: string[] = []
+  const retryFailures: string[] = []
   const recordNoOutput = (sid: string, ownershipToken: string, sourceUpdatedAt: number) => {
     if (!store.markStage1SucceededNoOutput(sid, ownershipToken, sourceUpdatedAt)) return
     noOutput++
     if (opts.retryFailed) retried.push(sid)
+  }
+  const recordFailure = (sid: string, ownershipToken: string, error: unknown) => {
+    store.markStage1Failed(sid, ownershipToken, error)
+    if (opts.retryFailed) retryFailures.push(sid)
+    failed++
   }
 
   await runPool(claimed, STAGE1_CONCURRENCY, async (claim) => {
@@ -115,8 +142,7 @@ async function runVersionPhase1(
     // Sibling jobs in this pass: do not call a model after quota was observed
     // for every model in the chain.
     if (isProviderCapacityBlocked("phase1", extractModel)) {
-      store.markStage1Failed(sid, claim.ownershipToken, new ProviderCapacityError("provider capacity exhausted"))
-      failed++
+      recordFailure(sid, claim.ownershipToken, new ProviderCapacityError("provider capacity exhausted"))
       return
     }
     try {
@@ -132,7 +158,9 @@ async function runVersionPhase1(
         // extraction plus an empty API success is anomalous: retry instead of
         // permanently forgetting memory because of a transient host glitch.
         if (store.hasStage1Output(sid)) {
-          throw new Error(`empty transcript for previously extracted session ${sid}`)
+          const error = new Error(`empty transcript for previously extracted session ${sid}`)
+          recordFailure(sid, claim.ownershipToken, error)
+          return
         }
         recordNoOutput(sid, claim.ownershipToken, sourceUpdatedAt)
         return
@@ -175,12 +203,19 @@ async function runVersionPhase1(
       if (err instanceof SubagentCancelledError || isPluginShuttingDown()) {
         store.releaseStage1OnShutdown(sid, claim.ownershipToken)
       } else {
-        store.markStage1Failed(sid, claim.ownershipToken, err)
-        failed++
+        recordFailure(sid, claim.ownershipToken, err)
       }
     }
   })
-  return { status: "completed", saved, noOutput, failed, skipped: claimed.length - saved - noOutput - failed, retried }
+  return {
+    status: "completed",
+    saved,
+    noOutput,
+    failed,
+    skipped: claimed.length - saved - noOutput - failed,
+    retried,
+    retryFailures,
+  }
 }
 
 export async function buildTranscript(sessionId: string): Promise<string> {

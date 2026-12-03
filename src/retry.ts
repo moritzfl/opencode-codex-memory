@@ -2,10 +2,15 @@ import { isMemoryWorkInFlight, retryFailedExtractions, runMemoryConsolidation } 
 import { isPluginShuttingDown } from "./lifecycle.js"
 import { pluginOptions } from "./options.js"
 import { recordDiagnostic } from "./diagnostics.js"
-import type { MemoryRetry, MemoryRetryPhase } from "./recovery-info.js"
+import type { MemoryRetry, MemoryRetryPhase, MemoryRetryRequest } from "./recovery-info.js"
 import { existingMemoryStores } from "./store.js"
+import type { Phase1Result } from "./phase1.js"
+import { writeMemoryVersions } from "./memory-version.js"
 
 type Outcome = Omit<MemoryRetry, "phase">
+export type ExtractionRetry = (
+  progress: (message: string) => void,
+) => Promise<{ passes: Phase1Result[]; targetCount?: number }>
 
 const capacity: Outcome = {
   state: "blocked",
@@ -17,8 +22,7 @@ const running: Outcome = {
   message: "Memory work is already running. Try again when it finishes.",
 }
 
-async function retryExtraction(excludeSession?: string): Promise<Outcome> {
-  const passes = await retryFailedExtractions(excludeSession)
+function retryExtraction(passes: Phase1Result[], planned: boolean, targetCount?: number): Outcome {
   const completed = passes.filter((pass) => pass.status === "completed")
   const saved = completed.reduce((total, pass) => total + pass.saved, 0)
   const noOutput = completed.reduce((total, pass) => total + pass.noOutput, 0)
@@ -26,41 +30,60 @@ async function retryExtraction(excludeSession?: string): Promise<Outcome> {
   const interrupted =
     completed.some((pass) => pass.skipped > 0) || passes.some((pass) => pass.status === "shutting_down")
   const passFailed = passes.some((pass) => pass.status === "failed")
+  const unsuccessful = new Set(completed.flatMap((pass) => pass.retryFailures))
+  const processed = new Set(completed.flatMap((pass) => pass.retried).filter((id) => !unsuccessful.has(id))).size
+  const skipped = (targetCount ?? 0) - processed - unsuccessful.size
+  const counts = {
+    ...(processed > 0 ? { conversationsProcessed: processed } : {}),
+    ...(planned && unsuccessful.size > 0 ? { conversationsFailed: unsuccessful.size } : {}),
+    ...(skipped > 0 ? { conversationsSkipped: skipped } : {}),
+  }
   const savedMessage = saved ? `Saved ${saved} ${saved === 1 ? "recap" : "recaps"} for consolidation. ` : ""
+  if (passes.some((pass) => pass.status === "generation_disabled"))
+    return { ...counts, state: "blocked", message: savedMessage + "Stopped because learning was paused." }
+  if (passes.some((pass) => pass.status === "provider_capacity"))
+    return { ...counts, state: "blocked", message: savedMessage + capacity.message }
   if (failed || passFailed) {
     return {
       state: "failed",
-      message: `${savedMessage}Some attempts still failed. Check the latest diagnostics in the panel or memory_inspect.`,
+      ...counts,
+      message: `${savedMessage}${counts.conversationsFailed ? "" : "Some attempts still failed. "}See the latest diagnostics in the panel or memory_inspect.`,
     }
   }
   if (passes.some((pass) => pass.status === "discovery_failed"))
     return {
       state: "blocked",
+      ...counts,
       message: savedMessage + "Couldn’t list conversations. Check the OpenCode service, then retry.",
     }
-  if (passes.some((pass) => pass.status === "provider_capacity"))
-    return { state: "blocked", message: savedMessage + capacity.message }
   if (passes.some((pass) => pass.status === "already_running"))
-    return { state: "blocked", message: savedMessage + running.message }
+    return { ...counts, state: "blocked", message: savedMessage + running.message }
   if (interrupted)
-    return { state: "blocked", message: savedMessage + "The retry was interrupted. Try again when OpenCode is ready." }
+    return {
+      ...counts,
+      state: "blocked",
+      message: savedMessage + "The retry was interrupted. Try again when OpenCode is ready.",
+    }
   if (saved || noOutput) {
     return {
       state: "completed",
-      conversationsProcessed: new Set(completed.flatMap((pass) => pass.retried)).size,
+      ...counts,
       message: saved
         ? `${savedMessage}Memory will update on the next eligible consolidation.`
         : "Extraction finished. There was no new memory to save.",
     }
   }
   return {
+    ...counts,
     state: "blocked",
-    message: "No failed sessions were eligible. Check learning preferences, idle and age limits, and provider backoff.",
+    message: planned
+      ? "No failed conversations are ready to retry."
+      : "No failed sessions were eligible. Check learning preferences, idle and age limits, and provider backoff.",
   }
 }
 
-async function retryConsolidation(): Promise<Outcome> {
-  const results = await runMemoryConsolidation(true)
+async function retryConsolidation(canStart?: () => boolean): Promise<Outcome> {
+  const results = await runMemoryConsolidation(true, canStart)
   const succeeded = results.some((status) => status === "succeeded" || status === "no_workspace_changes")
   const remains = results.filter(
     (status) => !["succeeded", "no_workspace_changes", "skipped_no_failure"].includes(status),
@@ -84,6 +107,40 @@ async function retryConsolidation(): Promise<Outcome> {
   return {
     state: "failed",
     message: prefix + "Consolidation still failed. Check the latest error before retrying again.",
+  }
+}
+
+async function updateMemory(run: () => Promise<string[]>): Promise<Outcome> {
+  const outcomes = await run()
+  const updated = outcomes.includes("succeeded")
+  const skipped = outcomes.filter((result) => result !== "succeeded" && result !== "no_workspace_changes")
+  if (!skipped.length)
+    return { state: "completed", message: updated ? "Memory updated." : "No changes to consolidate." }
+  const prefix = updated ? "One memory version was updated. " : ""
+  if (skipped.every((result) => result === "generation_disabled"))
+    return { state: "blocked", message: prefix + "Stopped because learning was paused." }
+  if (skipped.every((result) => result === "skipped_retry_unavailable")) {
+    const writers = writeMemoryVersions()
+    const times = existingMemoryStores().flatMap((store) => {
+      if (outcomes[writers.indexOf(store.version)] !== "skipped_retry_unavailable") return []
+      const retryAt = store.phase2JobSnapshot()?.retry_at
+      return retryAt == null ? [] : [retryAt * 1000]
+    })
+    const until = times.length ? ` until ${new Date(Math.min(...times)).toLocaleString()}` : ""
+    return {
+      state: "blocked",
+      message: prefix + `An earlier update is waiting to retry${until}. Use Retry consolidation to try now if offered.`,
+    }
+  }
+  if (skipped.every((result) => result === "skipped_rate_limit"))
+    return { state: "blocked", message: prefix + "Consolidation is waiting for the provider rate limit to clear." }
+  if (skipped.every((result) => result === "skipped_running" || result === "already_running"))
+    return { state: "blocked", message: prefix + running.message }
+  if (skipped.every((result) => result === "shutting_down"))
+    return { state: "blocked", message: prefix + "The update was interrupted because OpenCode is stopping." }
+  return {
+    state: "failed",
+    message: prefix + "Memory did not finish updating. See the consolidation status for details.",
   }
 }
 
@@ -135,26 +192,59 @@ export async function waitForMemoryRetry(): Promise<void> {
 export function requestMemoryRetry(
   phase: MemoryRetryPhase,
   excludeSession?: string,
-): { ok: false; message: string } | { ok: true; completion: Promise<MemoryRetry> } {
+  options?: { extraction?: ExtractionRetry; canStart?: () => boolean; all?: boolean },
+): MemoryRetryRequest {
+  const message =
+    phase === "consolidation"
+      ? "Retrying the failed memory update with the current background models."
+      : options?.all
+        ? "Checking all failed conversations for retry eligibility."
+        : "Retrying a batch of failed sessions with the current background models."
+  return requestMemoryWork(phase, message, async (progress) => {
+    if (phase === "consolidation") return retryConsolidation(options?.canStart)
+    if (!options?.extraction) return retryExtraction(await retryFailedExtractions(excludeSession), false)
+    const { passes, targetCount } = await options.extraction(progress)
+    return retryExtraction(passes, true, targetCount)
+  })
+}
+
+export function requestMemoryUpdate(run: () => Promise<string[]>): MemoryRetryRequest {
+  return requestMemoryWork(
+    "consolidation",
+    "Processing eligible conversations and consolidating memory.",
+    () => updateMemory(run),
+    "update",
+  )
+}
+
+function requestMemoryWork(
+  phase: MemoryRetryPhase,
+  initialMessage: string,
+  run: (progress: (message: string) => void) => Promise<Outcome>,
+  action?: "update",
+): MemoryRetryRequest {
   const message = memoryRetryBlockedReason()
   if (message) return { ok: false, message }
 
-  latestRetry = {
+  const operation = {
+    ...(action ? { action } : {}),
     phase,
-    state: "running",
-    message:
-      phase === "extraction"
-        ? "Retrying a batch of failed sessions with the current background models."
-        : "Retrying the failed memory update with the current background models.",
   }
+  latestRetry = { ...operation, state: "running", message: initialMessage }
   finishedAt = undefined
-  const completion = (phase === "extraction" ? retryExtraction(excludeSession) : retryConsolidation())
+  const completion = run((message) => {
+    latestRetry = { ...operation, state: "running", message }
+    notify()
+  })
     .catch((error): Outcome => {
       recordDiagnostic("error", "manual-retry", String(error))
-      return { state: "failed", message: "The retry could not finish. Check memory_inspect for details." }
+      return {
+        state: "failed",
+        message: `The ${action ?? "retry"} could not finish. Check memory_inspect for details.`,
+      }
     })
     .then((outcome) => {
-      const result = { phase, ...outcome }
+      const result = { ...operation, ...outcome }
       latestRetry = result
       finishedAt = Date.now()
       activeRetry = undefined

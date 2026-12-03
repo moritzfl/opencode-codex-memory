@@ -8,6 +8,50 @@ export interface MemoryRetry {
   message: string
   /** Distinct conversations successfully processed in an extraction retry. */
   conversationsProcessed?: number
+  conversationsFailed?: number
+  conversationsSkipped?: number
+  /** The manual update runs extraction plus consolidation; retry runs only one phase. */
+  action?: "update"
+}
+
+export type MemoryRetryRequest = { ok: false; message: string } | { ok: true; completion: Promise<MemoryRetry> }
+
+export function retryResultText(retry: MemoryRetry): string {
+  const processed = retry.conversationsProcessed
+  const failed = retry.conversationsFailed
+  const skipped = retry.conversationsSkipped
+  return [
+    processed ? `${processed} ${processed === 1 ? "conversation" : "conversations"} processed.` : "",
+    failed ? `${failed} ${failed === 1 ? "conversation" : "conversations"} still failed.` : "",
+    skipped ? `${skipped} ${skipped === 1 ? "conversation was" : "conversations were"} not retried.` : "",
+    retry.message,
+  ]
+    .filter(Boolean)
+    .join(" ")
+}
+
+export type ExtractionQueue = {
+  ready: number | null
+  waitingForIdle: number
+  unavailable: number
+  checking?: boolean
+  multipleBatches?: boolean
+}
+
+export function extractionQueueText(queue: ExtractionQueue): string {
+  if (queue.ready === null)
+    return queue.checking
+      ? "Checking which conversations can be retried…"
+      : "Couldn’t check which conversations are ready. Memory will check again on refresh."
+  return (
+    [
+      `${queue.ready} ready to retry`,
+      queue.waitingForIdle ? `${queue.waitingForIdle} waiting to go idle` : "",
+      queue.unavailable ? `${queue.unavailable} unavailable or in backoff` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ") + "."
+  )
 }
 
 export const MEMORY_NOTICE_KINDS = [

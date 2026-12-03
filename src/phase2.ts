@@ -36,6 +36,7 @@ export interface Phase2Options {
   heartbeatIntervalMs?: number
   /** User-requested run: skip the 6h success cooldown (lease/retry gates still apply). */
   bypassCooldown?: boolean
+  canStart?: () => boolean
   /** User-requested retry: only claim failed work, bypassing ordinary failure backoff. */
   retryFailed?: boolean
 }
@@ -167,6 +168,7 @@ async function runVersionPhase2(store: MemoryStore, opts: Phase2Options): Promis
     } catch (err) {
       console.warn("[opencode-codex-memory] orphaned phase2 sweep failed:", err)
     }
+    if (opts.canStart?.() === false) return { status: "generation_disabled" }
     const claim = store.claimGlobalPhase2Job({ bypassCooldown: opts.bypassCooldown, retryFailed: opts.retryFailed })
     if (claim.type !== "claimed") return { status: claim.type }
 

@@ -25,7 +25,13 @@ import { activeProviderCapacityBackoffs } from "../src/ratelimit.js"
 import { readMigrationStatus, memoryPipelineSnapshots } from "../src/migration.js"
 import { peekSessionMemoryVersion } from "../src/session-version.js"
 import { withMemoryVersion, writeMemoryVersions } from "../src/memory-version.js"
-import { MEMORY_RETRY_PHASES, modelRecoveryGuidance } from "../src/recovery-info.js"
+import {
+  MEMORY_RETRY_PHASES,
+  modelRecoveryGuidance,
+  retryResultText,
+  type MemoryRetryPhase,
+  type MemoryRetryRequest,
+} from "../src/recovery-info.js"
 import { recoveryNotices } from "../src/recovery-status.js"
 import {
   clearMemoryRetryResult,
@@ -299,7 +305,11 @@ function inspectRecovery(writers: Parameters<typeof recoveryNotices>[0], now: nu
 
   const lines = [
     "Recovery:",
-    ...(latest ? [`  Latest ${latest.phase} retry (${latest.state}): ${latest.message}`] : []),
+    ...(latest
+      ? [
+          `  Latest ${latest.action === "update" ? "memory update" : `${latest.phase} retry`} (${latest.state}): ${retryResultText(latest)}`,
+        ]
+      : []),
     ...notices.map(({ phase, kind, version, detail, sessionID, retryAt }) => {
       const label = `${phase ?? "memory"}${version ? ` (${version})` : ""}${sessionID ? ` for ${sessionID}` : ""}`
       const error =
@@ -578,22 +588,37 @@ export const memory_mode: ToolDefinition = tool({
   },
 })
 
-export const memory_retry: ToolDefinition = tool({
-  description:
-    "On the user's explicit request, retry failed memory extraction or consolidation once with current background models. " +
-    "This runs only the selected phase and returns its outcome. It skips ordinary failure delays but respects provider " +
-    "rate limits, active work, learning settings, and session eligibility. Use memory_inspect to diagnose failures or " +
-    "check the latest outcome. Do not keep retrying after a failure or blocked result.",
-  args: {
-    phase: tool.schema.enum(MEMORY_RETRY_PHASES).describe("Retry failed session extraction or a failed memory update."),
-  },
-  async execute({ phase }, ctx) {
-    ctx.abort?.throwIfAborted()
-    const request = requestMemoryRetry(phase, ctx.sessionID)
-    const retry = request.ok ? await request.completion : { phase, state: "blocked" as const, message: request.message }
-    return {
-      output: `Memory ${retry.phase} retry (${retry.state}): ${retry.message}`,
-      metadata: { retry },
-    }
-  },
-})
+export function makeMemoryRetryTool(
+  start?: (phase: MemoryRetryPhase, sessionID?: string, all?: boolean) => MemoryRetryRequest,
+): ToolDefinition {
+  return tool({
+    description:
+      "On the user's explicit request, retry failed memory extraction or consolidation with current background models. " +
+      (start ? "Set all=true only when the user asks to retry all eligible extraction failures. " : "") +
+      "This runs only the selected phase and returns its outcome. It skips ordinary failure delays but respects provider " +
+      "rate limits, active work, learning settings, and session eligibility. Use memory_inspect to diagnose failures or " +
+      "check the latest outcome. Do not keep retrying after a failure or blocked result.",
+    args: {
+      phase: tool.schema
+        .enum(MEMORY_RETRY_PHASES)
+        .describe("Retry failed session extraction or a failed memory update."),
+      ...(start
+        ? { all: tool.schema.boolean().optional().describe("For extraction, retry each eligible failed job once.") }
+        : {}),
+    },
+    async execute({ phase, all }, ctx) {
+      ctx.abort?.throwIfAborted()
+      if (all && phase !== "extraction") return { output: "Retry all is only available for extraction." }
+      const request = start ? start(phase, ctx.sessionID, all === true) : requestMemoryRetry(phase, ctx.sessionID)
+      const retry = request.ok
+        ? await request.completion
+        : { phase, state: "blocked" as const, message: request.message }
+      return {
+        output: `Memory ${retry.phase} retry (${retry.state}): ${start ? retryResultText(retry) : retry.message}`,
+        metadata: { retry },
+      }
+    },
+  })
+}
+
+export const memory_retry: ToolDefinition = makeMemoryRetryTool()

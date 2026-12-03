@@ -40,6 +40,10 @@ interface ApiSession {
 const DISCOVERY_CACHE_MS = 30_000
 let discoveryCache: { at: number; limit: number; rows: SessionRow[] } | null = null
 
+export function cachedRecentSessions(): SessionRow[] | null {
+  return discoveryCache && Date.now() - discoveryCache.at < DISCOVERY_CACHE_MS ? discoveryCache.rows : null
+}
+
 /** Test seam. */
 export function resetDiscoveryCacheForTest(): void {
   discoveryCache = null
@@ -219,16 +223,23 @@ export async function selectEligibleSessions(
   fresh = false,
 ): Promise<SessionRow[]> {
   const now = Date.now()
+  return filterEligibleSessions(await listRecentSessions(SCAN_LIMIT, fresh), store, opts, now)
+}
+
+export function filterEligibleSessions(
+  sessions: readonly SessionRow[],
+  store: MemoryStore,
+  opts: EligibilityOptions,
+  now = Date.now(),
+): SessionRow[] {
   const minUpdated = now - opts.maxAgeDays * 24 * 60 * 60 * 1000
   const maxUpdated = now - opts.minIdleHours * 60 * 60 * 1000
-  const sessions = await listRecentSessions(SCAN_LIMIT, fresh)
   return sessions.filter((s) => {
     if (opts.excludeSession && s.id === opts.excludeSession) return false
     if (s.updated_at < minUpdated) return false
     if (s.updated_at > maxUpdated) return false
     const mode = store.getMemoryMode(s.id)
     if (mode === "disabled") return false
-    if (store.isPolluted(s.id)) return false
-    return true
+    return !store.isPolluted(s.id)
   })
 }

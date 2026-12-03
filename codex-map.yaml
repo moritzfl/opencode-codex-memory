@@ -293,6 +293,8 @@ mappings:
       documented on index.ts and ratelimit.ts.
       The OpenCode panels and memory_retry tool can explicitly retry failed
       work for one phase without running the other or changing normal triggers.
+      OpenCode 2 passes a pause guard before claims and between phases; bulk
+      recovery uses bounded batches under the normal lease.
   - ours: src/migration.ts
     theirs: codex-rs/app-server/src/request_processors/memory_status.rs
     note: >
@@ -332,6 +334,8 @@ mappings:
       exhausted extraction at the same input watermark. Active provider
       backoff and the normal learning exclusions still apply.
       Recovery counts and timestamps are only used for OpenCode diagnostics.
+      OpenCode 2 retries use a read-only readiness preview of failed jobs;
+      claim-time mode, lease, and provider-backoff checks remain authoritative.
       Opt-in version=v2: jobs/outputs on memory_v2.db via openDb();
       session_meta on memory.db via openSessionMetaDb() (shared catalog).
       Shared mode/pollution checks run before counting ranked rows toward the

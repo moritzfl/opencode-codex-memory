@@ -49,6 +49,12 @@ export type Phase2ClaimResult =
   | { type: "skipped_no_failure" }
 
 export const SHUTDOWN_JOB_ERROR = "plugin shutting down"
+const STAGE1_RETRY_JOBS = `SELECT job_key, last_error, retry_at FROM memory_jobs
+  WHERE kind='memory_stage1' AND status IN ('failed', 'pending') AND last_error IS NOT NULL AND last_error != ?`
+
+export function stage1ProviderBackoff(row: { last_error: string; retry_at: number | null }, now: number): boolean {
+  return row.retry_at != null && row.retry_at > now && isProviderCapacityError(row.last_error)
+}
 
 function clearJobTables(db: Database): void {
   db.transaction(() => {
@@ -272,6 +278,12 @@ export class MemoryStore {
     return fresh
   }
 
+  stage1RetryJobs(): { job_key: string; last_error: string; retry_at: number | null }[] {
+    return this.db
+      .query<{ job_key: string; last_error: string; retry_at: number | null }, [string]>(STAGE1_RETRY_JOBS)
+      .all(SHUTDOWN_JOB_ERROR)
+  }
+
   claimStage1Jobs(
     sessions: ClaimableSession[],
     excludeSession?: string,
@@ -286,27 +298,17 @@ export class MemoryStore {
     const claimCap = Math.max(1, maxClaimed ?? 2)
     const manual = retryFailed ? 1 : 0
     const claimed: Stage1Claim[] = []
-    const failedJobs = `SELECT job_key, last_error, retry_at FROM memory_jobs
-      WHERE kind='memory_stage1' AND status IN ('failed', 'pending') AND last_error IS NOT NULL AND last_error != ?`
     const failure = retryFailed
       ? this.db.query<{ last_error: string; retry_at: number | null }, [string, string]>(
-          `${failedJobs} AND job_key = ?`,
+          `${STAGE1_RETRY_JOBS} AND job_key = ?`,
         )
       : null
-    const failedIDs = retryFailed
-      ? new Set(
-          this.db
-            .query<{ job_key: string }, [string]>(failedJobs)
-            .all(SHUTDOWN_JOB_ERROR)
-            .map((row) => row.job_key),
-        )
-      : null
+    const failedIDs = retryFailed ? new Set(this.stage1RetryJobs().map((row) => row.job_key)) : null
     const claimOne = this.db.transaction((s: ClaimableSession, ownershipToken: string, lease: number): boolean => {
       const startedAt = nowSec()
       if (failure) {
         const row = failure.get(SHUTDOWN_JOB_ERROR, s.id)
-        if (!row || (row.retry_at != null && row.retry_at > startedAt && isProviderCapacityError(row.last_error)))
-          return false
+        if (!row || stage1ProviderBackoff(row, startedAt)) return false
         if (this.getMemoryMode(s.id) === "disabled" || this.isPolluted(s.id)) return false
       }
       const activeRow = this.db
