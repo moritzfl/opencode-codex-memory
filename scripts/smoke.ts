@@ -145,7 +145,7 @@ async function main(): Promise<number> {
     module: guiModule,
     require(id: string) {
       if (id === "@opencode/plugin/gui") return { Plugin: { define: (definition: unknown) => definition } }
-      if (id === "solid-js/web") return { template: () => () => {} }
+      if (id === "solid-js/web") return { template: () => () => {}, delegateEvents: () => {} }
       if (id === "solid-js") return {}
       throw new Error(`unexpected desktop bundle dependency ${id}`)
     },

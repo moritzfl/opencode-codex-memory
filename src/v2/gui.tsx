@@ -14,11 +14,14 @@ import {
 } from "@opencode/plugin/gui"
 import { createMemo, createSignal, For, getOwner, Index, onCleanup, runWithOwner, Show, type JSX } from "solid-js"
 import { MemoryStatusRpc, type MemoryRetry, type MemoryRetryPhase } from "./status-rpc.js"
+import { createPanelLibrary, inspectorTabs, panelTabs, type PanelTabName } from "./panel-library.js"
+import { LibraryView } from "./gui-library.js"
 import {
   configRows,
   diagnosticRows,
   elapsed,
   isMemoryRunning,
+  learnsFromConversation,
   usageRows,
   watchMemoryStatus,
   type StatusRow,
@@ -152,7 +155,7 @@ function MessageBody(props: {
   )
 }
 
-type Action = Exclude<keyof typeof MemoryStatusRpc.methods, "status">
+type Action = "setOption" | "setSessionMode" | "consolidateNow" | "retryFailed" | "resetMemory"
 
 function WorkResult(props: { retry: MemoryRetry }) {
   return (
@@ -196,6 +199,20 @@ function MemoryPanel(props: {
     return status ? memoryMessages(status, watch.updatedAt(), sessionID) : []
   })
   const primary = () => messages()[0]
+  const headline = () => messages().find((message) => message.warning) ?? primary()
+  const [chosenTab, setTab] = createSignal<PanelTabName>()
+  const tabs = () => (watch.status()?.libraryRevision !== undefined ? panelTabs : inspectorTabs)
+  const tab = () => chosenTab() ?? tabs()[0]
+  const library = createPanelLibrary(
+    (method, input, signal) => watch.rpc[method](input, { signal }),
+    () => tab() === "Library" && !watch.unavailable(),
+    watch.status,
+    sessionID,
+  )
+  function refresh() {
+    void watch.refresh()
+    void library.refresh()
+  }
 
   async function apply(method: Action, input: Record<string, unknown>, success?: string) {
     if (signal.aborted || disabled() || !watch.status()) return
@@ -278,25 +295,61 @@ function MemoryPanel(props: {
 
   return (
     <div class="oc-memory-panel" data-global={sessionID === undefined ? "" : undefined}>
-      <header class="oc-memory-toolbar" data-warning={primary()?.warning ? "" : undefined}>
-        <div class="oc-memory-heading" role="status">
-          <Show when={primary()?.warning}>
-            <ui.Icon name="circle-exclamation" size="small" />
-          </Show>
-          <span>{primary()?.title ?? "Loading memory status…"}</span>
-        </div>
-        <ui.IconButton
-          icon="outline-rotate-clockwise"
-          label="Refresh memory status"
-          busy={watch.refreshing()}
-          onClick={() => void watch.refresh()}
-        />
-      </header>
-
+      <Show when={watch.status()}>
+        {(status) => (
+          <>
+            <Show when={sessionID}>
+              <div class="oc-memory-session">
+                <ui.Switch
+                  label="Learn from this conversation"
+                  description={
+                    !status().generateMemories
+                      ? "Learning paused for all projects."
+                      : status().sessionMode === "polluted"
+                        ? "Excluded after external context."
+                        : undefined
+                  }
+                  checked={learnsFromConversation(status())}
+                  disabled={disabled()}
+                  onChange={(value) =>
+                    void apply(
+                      "setSessionMode",
+                      { sessionID, mode: value ? "enabled" : "disabled" },
+                      value
+                        ? "Conversation eligible when global learning is on."
+                        : "Conversation excluded from future learning.",
+                    )
+                  }
+                />
+              </div>
+            </Show>
+            <nav class="oc-memory-tabs" aria-label="Memory views">
+              <For each={tabs()}>
+                {(name) => (
+                  <button type="button" aria-current={tab() === name ? "page" : undefined} onClick={() => setTab(name)}>
+                    {name}
+                  </button>
+                )}
+              </For>
+            </nav>
+          </>
+        )}
+      </Show>
       <div class="oc-memory-body">
-        <Show when={primary()}>
+        <Show when={tab() === "Library" && watch.status()?.libraryRevision !== undefined}>
+          <LibraryView
+            ctx={ctx}
+            library={library}
+            version={watch.status()!.sessionVersion}
+            sessionID={sessionID}
+            offline={watch.unavailable()}
+            onNavigate={props.onNavigate}
+          />
+        </Show>
+        <Show when={(tab() === "Activity" || watch.unavailable()) && primary()}>
           {(message) => (
             <section class="oc-memory-overview" aria-label="Memory status">
+              <h3>{message().title}</h3>
               <MessageBody ctx={ctx} message={message()} retryButton={retryButton} onNavigate={props.onNavigate} />
               <Show when={watch.unavailable()}>
                 <ui.Button
@@ -340,43 +393,47 @@ function MemoryPanel(props: {
         <Show when={watch.status()}>
           {(status) => (
             <>
-              <section aria-label="Memory controls">
-                <h3>All projects</h3>
-                <p>These switches apply until the server restarts.</p>
-                <Control title="Use memories" description="Use learned context and memory lookup in conversations.">
-                  <ui.Switch
-                    hideLabel
-                    label="Use memories"
-                    checked={status().useMemories}
-                    disabled={disabled()}
-                    onChange={(value) =>
-                      void apply(
-                        "setOption",
-                        { key: "use_memories", value },
-                        value ? "Memory recall turned on." : "Memory recall turned off.",
-                      )
-                    }
-                  />
-                </Control>
-                <Control title="Learn from sessions" description="Learn from eligible idle conversations.">
-                  <ui.Switch
-                    hideLabel
-                    label="Learn from sessions"
-                    checked={status().generateMemories}
-                    disabled={disabled()}
-                    onChange={(value) =>
-                      void apply(
-                        "setOption",
-                        { key: "generate_memories", value },
-                        value
-                          ? "Learning resumed."
-                          : running()
-                            ? "Pausing after current memory work."
-                            : "Learning paused.",
-                      )
-                    }
-                  />
-                </Control>
+              <Show when={tab() === "Settings"}>
+                <section aria-label="Memory controls">
+                  <h3>All projects</h3>
+                  <p>These switches apply until the server restarts.</p>
+                  <Control title="Use memories" description="Use learned context and memory lookup in conversations.">
+                    <ui.Switch
+                      hideLabel
+                      label="Use memories"
+                      checked={status().useMemories}
+                      disabled={disabled()}
+                      onChange={(value) =>
+                        void apply(
+                          "setOption",
+                          { key: "use_memories", value },
+                          value ? "Memory recall turned on." : "Memory recall turned off.",
+                        )
+                      }
+                    />
+                  </Control>
+                  <Control title="Learn from sessions" description="Learn from eligible idle conversations.">
+                    <ui.Switch
+                      hideLabel
+                      label="Learn from sessions"
+                      checked={status().generateMemories}
+                      disabled={disabled()}
+                      onChange={(value) =>
+                        void apply(
+                          "setOption",
+                          { key: "generate_memories", value },
+                          value
+                            ? "Learning resumed."
+                            : running()
+                              ? "Pausing after current memory work."
+                              : "Learning paused.",
+                        )
+                      }
+                    />
+                  </Control>
+                </section>
+              </Show>
+              <Show when={tab() === "Activity"}>
                 <div class="oc-memory-manual">
                   <ui.Button
                     size="small"
@@ -397,78 +454,68 @@ function MemoryPanel(props: {
                     {(retry) => <WorkResult retry={retry()} />}
                   </Show>
                 </div>
-              </section>
-
-              <Show when={sessionID}>
-                <section aria-label="This conversation">
-                  <h3>This conversation</h3>
-                  <Control
-                    title="Learn from this session"
-                    description={
-                      status().sessionMode === "polluted"
-                        ? "Excluded after external context. Turning this on allows future learning."
-                        : status().generateMemories
-                          ? "This preference is saved across restarts."
-                          : "This preference is saved. Learning is paused for all projects."
-                    }
-                  >
-                    <ui.Switch
-                      hideLabel
-                      label="Learn from this session"
-                      checked={status().sessionMode !== "disabled" && status().sessionMode !== "polluted"}
-                      disabled={disabled()}
-                      onChange={(value) =>
-                        void apply(
-                          "setSessionMode",
-                          { sessionID, mode: value ? "enabled" : "disabled" },
-                          value ? "This session is eligible for learning." : "This session is excluded from learning.",
-                        )
-                      }
-                    />
-                  </Control>
-                </section>
+                <details class="oc-memory-disclosure">
+                  <summary>Details</summary>
+                  <h4>Memory versions</h4>
+                  <Rows rows={diagnosticRows(status(), watch.updatedAt())} />
+                  <Show when={status().notices === undefined && status().warnings.length > 0}>
+                    <h4>Warnings</h4>
+                    <ul class="oc-memory-diagnostics">
+                      <For each={status().warnings}>{(warning) => <li>{warning}</li>}</For>
+                    </ul>
+                  </Show>
+                  <h4>Context usage</h4>
+                  <Rows rows={usageRows(status(), sessionID)} />
+                  <p>Token counts are estimates; prompt-cache savings depend on the provider.</p>
+                  <h4>Setup</h4>
+                  <Rows rows={configRows(status())} />
+                </details>
               </Show>
-
-              <details class="oc-memory-disclosure">
-                <summary>Details</summary>
-                <h4>Memory versions</h4>
-                <Rows rows={diagnosticRows(status(), watch.updatedAt())} />
-                <Show when={status().notices === undefined && status().warnings.length > 0}>
-                  <h4>Warnings</h4>
-                  <ul class="oc-memory-diagnostics">
-                    <For each={status().warnings}>{(warning) => <li>{warning}</li>}</For>
-                  </ul>
-                </Show>
-                <h4>Context usage</h4>
-                <Rows rows={usageRows(status(), sessionID)} />
-                <p>Token counts are estimates; prompt-cache savings depend on the provider.</p>
-                <h4>Setup</h4>
-                <Rows rows={configRows(status())} />
-              </details>
-
-              <details class="oc-memory-disclosure">
-                <summary>Reset memory</summary>
-                <div class="oc-memory-manual">
-                  <p>
-                    {running()
-                      ? "Wait for current memory work to finish."
-                      : "Erase learned memories and notes across all projects."}
-                  </p>
-                  <ui.Button
-                    size="small"
-                    variant="danger"
-                    disabled={disabled() || running()}
-                    busy={busy() === "resetMemory"}
-                    onClick={() => void apply("resetMemory", {}, "Memory reset complete.")}
-                  >
-                    Reset memory…
-                  </ui.Button>
-                </div>
-              </details>
+              <Show when={tab() === "Settings"}>
+                <details class="oc-memory-disclosure">
+                  <summary>Reset memory</summary>
+                  <div class="oc-memory-manual">
+                    <p>
+                      {running()
+                        ? "Wait for current memory work to finish."
+                        : "Erase learned memories and notes across all projects."}
+                    </p>
+                    <ui.Button
+                      size="small"
+                      variant="danger"
+                      disabled={disabled() || running()}
+                      busy={busy() === "resetMemory"}
+                      onClick={() => void apply("resetMemory", {}, "Memory reset complete.")}
+                    >
+                      Reset memory…
+                    </ui.Button>
+                  </div>
+                </details>
+              </Show>
             </>
           )}
         </Show>
       </div>
+      <footer class="oc-memory-toolbar" data-warning={headline()?.warning ? "" : undefined}>
+        <button
+          type="button"
+          class="oc-memory-heading"
+          onClick={() => setTab("Activity")}
+          aria-label={`View activity: ${headline()?.title ?? "Loading"}`}
+        >
+          <Show when={headline()?.warning}>
+            <ui.Icon name="circle-exclamation" size="small" />
+          </Show>
+          <span role="status">{headline()?.title ?? "Loading memory status…"}</span>
+          <span aria-hidden="true">›</span>
+        </button>
+        <ui.IconButton
+          icon="outline-rotate-clockwise"
+          label="Refresh memory status"
+          busy={watch.refreshing()}
+          onClick={refresh}
+        />
+      </footer>
     </div>
   )
 }
@@ -521,7 +568,7 @@ export default Plugin.define({
     ctx.add(Command, () => ({
       id: "status",
       title: "Inspect memory",
-      description: "Memory status and controls",
+      description: "Browse notes, learned skills and recaps; inspect activity and settings",
       group: "Memory",
       slash: { name: "memory-inspect" },
       enabled: !ctx.sessions.current() || localSession(ctx.sessions.current()),
@@ -581,7 +628,7 @@ export default Plugin.define({
               : warning
                 ? "Needs attention"
                 : status
-                  ? `Recall ${status.useMemories ? "on" : "off"} · learn ${status.generateMemories ? "on" : "off"}`
+                  ? `Recall ${status.useMemories ? "on" : "off"} · learn ${!status.generateMemories ? "off" : status.sessionMode === "disabled" || status.sessionMode === "polluted" ? "off here" : "on"}`
                   : "Loading…"
         return {
           label: `Memory · ${detail}`,

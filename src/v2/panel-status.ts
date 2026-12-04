@@ -12,6 +12,10 @@ export const activityLabels: Record<MemoryStatus["activity"], string> = {
   stopping: "Stopping",
 }
 
+export function learnsFromConversation(status: MemoryStatus): boolean {
+  return status.sessionMode === "enabled" || (status.sessionMode === null && status.generateMemories)
+}
+
 /** Keep the last good snapshot on disconnect; ignore late replies and abort on close. */
 export function watchMemoryStatus(
   read: (signal: AbortSignal) => Promise<unknown>,
