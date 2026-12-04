@@ -8,7 +8,7 @@
         "@opencode-ai/plugin": "1.19.6",
         "@opencode/client": "2.4.4",
         "diff": "9.0.0",
-        "isomorphic-git": "1.45.0",
+        "isomorphic-git": "1.45.1",
         "xdg-basedir": "5.1.0",
       },
       "devDependencies": {
@@ -594,7 +594,7 @@
 
     "isexe": ["isexe@2.0.0", "", {}, "sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw=="],
 
-    "isomorphic-git": ["isomorphic-git@1.45.0", "", { "dependencies": { "async-lock": "^1.4.1", "clean-git-ref": "^2.0.1", "crc-32": "^1.2.0", "diff3": "0.0.3", "ignore": "^5.1.4", "minimisted": "^2.0.0", "pako": "^1.0.10", "pify": "^4.0.1", "sha.js": "^2.4.12", "simple-get": "^4.0.1" }, "bin": { "isogit": "cli.cjs" } }, "sha512-26V0SjdY7GdVKQDY0xQQZLn3NAq+5oVbrFPS5Ds3dTBPTjO5XuzikYf4gGhRnjc0kocS+Ru6vg6uK7m3TdyUFg=="],
+    "isomorphic-git": ["isomorphic-git@1.45.1", "", { "dependencies": { "async-lock": "^1.4.1", "clean-git-ref": "^2.0.1", "crc-32": "^1.2.0", "diff3": "0.0.3", "ignore": "^5.1.4", "minimisted": "^2.0.0", "pako": "^1.0.10", "pify": "^4.0.1", "sha.js": "^2.4.12", "simple-get": "^4.0.1" }, "bin": { "isogit": "cli.cjs" } }, "sha512-S2hNoAg/VUPTIr5OVKnGCmriTPLsEdjr0HNJfPCZjw2I+b3I3KAU51Pu73O2sN/ueZOIx+Aa4MyXxsxk//jawg=="],
 
     "js-tokens": ["js-tokens@4.0.0", "", {}, "sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ=="],
 
