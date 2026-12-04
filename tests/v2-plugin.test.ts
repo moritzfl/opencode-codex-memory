@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "bun:test"
+import assert from "node:assert/strict"
 import fs from "fs"
 import os from "os"
 import path from "path"
@@ -144,6 +145,104 @@ afterEach(() => {
 })
 
 describe("v2 setup", () => {
+  it("browses only published library items and jumps to a full-text match in a multibyte handbook", async () => {
+    const f = fakeCtx({ generate_memories: false, use_memories: false })
+    const stop = await setup(f.ctx)
+    const rpc = f.rpcHandlers as Record<string, (input: Record<string, unknown>) => Promise<any>>
+    const root = path.join(TEST_ROOT, "memories")
+    const write = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true })
+      fs.writeFileSync(path.join(root, rel), text)
+    }
+    try {
+      expect(await rpc.listMemory({})).toEqual({ items: [], next: null })
+      const handbook = "a".repeat(16 * 1024 - 1) + "📚 quiet needle"
+      write("MEMORY.md", handbook)
+      write(
+        "skills/export/SKILL.md",
+        "---\r\nname: export\r\ndescription: Check the timezone.\r\n---\r\n\r\n# Validate exports\r\n\r\nCheck the header.",
+      )
+      write("skills/export/scripts/example.ts", "internal skill helper")
+      write("extensions/codex_import/resources/codex/MEMORY.md", "foreign source")
+      write("raw_memories.md", "working file")
+      write(
+        "rollout_summaries/legacy.md",
+        "session_id: ses_old\nupdated_at: yesterday\ncwd: /repo\nusage_count: 1\n\n# Old recap\nSome evidence.",
+      )
+      const note = await rpc.saveNote({ sessionID: "ses_user", note: "Keep the header row." })
+      expect(note.kind).toBe("note")
+      const all = await rpc.listMemory({})
+      expect(all.items.map((item: any) => item.kind)).toEqual(["handbook", "note", "skill", "recap"])
+      expect(all.items[2]).toMatchObject({ title: "Validate exports", excerpt: "Check the timezone." })
+      expect(all.items[3]).toMatchObject({ title: "Old recap", sessionID: "ses_old" })
+      expect((await rpc.listMemory({ collection: "note" })).items[0]).toMatchObject({
+        path: note.path,
+        sessionID: "ses_user",
+        title: "Keep the header row.",
+      })
+      expect(await rpc.readMemoryItem({ path: note.path })).toEqual({ text: "Keep the header row.\n", pages: 1 })
+      expect(await rpc.listMemory({ query: "quiet NEEDLE" })).toMatchObject({ items: [{ kind: "handbook", page: 1 }] })
+      const first = await rpc.readMemoryItem({ path: "MEMORY.md" })
+      const second = await rpc.readMemoryItem({ path: "MEMORY.md", page: 1 })
+      expect(first.text + second.text).toBe(handbook)
+      expect(first.text).toEndWith("📚")
+      for (const rel of [
+        "../memory.db",
+        ".git/config",
+        "raw_memories.md",
+        "skills/export/scripts/example.ts",
+        "extensions/codex_import/resources/codex/MEMORY.md",
+      ])
+        await assert.rejects(rpc.readMemoryItem({ path: rel }), /Not a memory library item/)
+      if (process.platform !== "win32") {
+        fs.symlinkSync(path.join(root, "raw_memories.md"), path.join(root, "rollout_summaries", "linked.md"))
+        await assert.rejects(rpc.readMemoryItem({ path: "rollout_summaries/linked.md" }), /symlink/)
+        expect((await rpc.listMemory({ collection: "recap" })).items).toHaveLength(1)
+      }
+      for (let i = 0; i < 15; i++) write(`rollout_summaries/older-${i}.md`, `# Saved recap ${i}`)
+      const batch = await rpc.listMemory({ collection: "recap" })
+      expect(batch.items).toHaveLength(12)
+      const next = await rpc.listMemory({ collection: "recap", offset: batch.next })
+      expect(next.next).toBeNull()
+      expect(new Set([...batch.items, ...next.items].map((i) => i.path)).size).toBe(16)
+      expect(await rpc.listMemory({ query: "no matching material" })).toEqual({ items: [], next: null })
+      await assert.rejects(rpc.saveNote({ note: "  " }), /Enter a note/)
+    } finally {
+      await stop?.()
+    }
+  })
+
+  it("uses the conversation's workspace for explicit notes; inspecting and searching do not pin a read version", async () => {
+    const f = fakeCtx({ version: "v1", dual_write: true, generate_memories: false })
+    const stop = await setup(f.ctx)
+    const rpc = f.rpcHandlers as Record<string, (input: Record<string, unknown>) => Promise<any>>
+    try {
+      await rpc.listMemory({ sessionID: "ses_unstamped" })
+      const v1 = await rpc.saveNote({ sessionID: "ses_pinned", note: "V1 note" })
+      pluginOptions.version = "v2"
+      const v2 = await rpc.saveNote({ sessionID: "ses_unstamped", note: "V2 note" })
+      await assert.rejects(
+        rpc.saveNote({ sessionID: "ses_pinned", expectedVersion: "v2", note: "Wrong version" }),
+        /version changed/,
+      )
+      const global = await rpc.saveNote({ note: "From Home" })
+      const root = path.join(TEST_ROOT, "memories_v2")
+      expect(fs.readFileSync(path.join(root, global.path), "utf8")).not.toContain("- session:")
+      expect((await rpc.listMemory({ sessionID: "ses_pinned" })).items.map((i: any) => i.path)).toEqual([v1.path])
+      expect((await rpc.listMemory({})).items.map((i: any) => i.path).sort()).toEqual([v2.path, global.path].sort())
+      await assert.rejects(rpc.readMemoryItem({ path: "MEMORY.md" }), /Not a memory library item/)
+      await assert.rejects(rpc.readMemoryItem({ path: v1.path }), /no longer in the library/)
+      const { libraryRevision } = await rpc.status({})
+      const addNote = f.added.find((tool) => tool.name === "memory_add_note")
+      await addNote.execute(
+        { note: "Remember the keyboard shortcut." },
+        { sessionID: "ses_unstamped", messageID: "msg_note", agent: "build" },
+      )
+      expect((await rpc.status({})).libraryRevision).toBe(libraryRevision + 1)
+    } finally {
+      await stop?.()
+    }
+  })
   it("takes tool schemas from the V1 SDK and keeps the V2 SDK as an optional peer", () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(import.meta.dir, "..", "package.json"), "utf8")) as {
       dependencies?: Record<string, string>

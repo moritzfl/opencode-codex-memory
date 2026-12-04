@@ -42,6 +42,7 @@ import { performMemoryReset } from "../../tools/control.js"
 import { guardMemorySearchTools } from "./search-sandbox.js"
 import { isMemoryRetryPhase, MemoryStatusRpc } from "./status-rpc.js"
 import { readMemoryStatus } from "./status.js"
+import { listMemory, readMemoryItem, savePanelNote } from "./library.js"
 import {
   clearMemoryRetryResult,
   memoryRetryStatus,
@@ -91,6 +92,12 @@ function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
 // Context hooks fire on every LLM step; each emit makes every open panel
 // re-read status. Coalesce bursts.
 let statusNotifyTimer: ReturnType<typeof setTimeout> | null = null
+let libraryRevision = 0
+
+function notifyLibraryChanged() {
+  libraryRevision++
+  notifyStatusChanged()
+}
 
 function notifyStatusChanged(): void {
   if (statusNotifyTimer) return
@@ -120,6 +127,7 @@ export async function waitForV2BackgroundTasks(): Promise<void> {
 /** Test seam: reset module state between tests. */
 export function resetV2ModuleStateForTest(): void {
   statusListeners.clear()
+  libraryRevision = 0
   if (statusNotifyTimer) clearTimeout(statusNotifyTimer)
   statusNotifyTimer = null
   backgroundTasks.clear()
@@ -262,6 +270,13 @@ async function attach(ctx: V2Context): Promise<() => void> {
   await ensureV2Agents(ctx as any)
 
   const statusRegistration = await ctx.rpc.register(MemoryStatusRpc, {
+    listMemory: async (input, call) => listMemory(input as Parameters<typeof listMemory>[0], call?.signal),
+    readMemoryItem: async (input) => readMemoryItem(input as Parameters<typeof readMemoryItem>[0]),
+    saveNote: async (input) => {
+      const item = savePanelNote(input as Parameters<typeof savePanelNote>[0])
+      notifyLibraryChanged()
+      return item
+    },
     status: async (input: unknown) => {
       const sessionID = (input as { sessionID?: unknown } | undefined)?.sessionID
       const minimum = (input as { minConsolidatedThreads?: number } | undefined)?.minConsolidatedThreads
@@ -269,6 +284,7 @@ async function attach(ctx: V2Context): Promise<() => void> {
       const canRetryExtraction = status.notices?.some(({ retryPhase }) => retryPhase === "extraction")
       return {
         ...status,
+        libraryRevision,
         ...(canRetryExtraction ? { extractionQueue: extractionQueue(notifyStatusChanged) } : {}),
         manualRetry: memoryRetryStatus(RETRY_RESULT_LIFETIME_MS),
       }
@@ -334,7 +350,10 @@ async function attach(ctx: V2Context): Promise<() => void> {
       if ((input as { confirm?: unknown } | undefined)?.confirm !== true)
         return { ok: false, message: "Reset not confirmed." }
       const result = performMemoryReset()
-      if (result.ok) clearRetryQueue()
+      if (result.ok) {
+        clearRetryQueue()
+        libraryRevision++
+      }
       notifyStatusChanged()
       return result
     },
@@ -374,6 +393,7 @@ async function attach(ctx: V2Context): Promise<() => void> {
               source: { type: "tool", messageID: call.messageID, id: call.id },
             })
         : undefined,
+      notifyLibraryChanged,
     ))
       editor.add(t)
   })

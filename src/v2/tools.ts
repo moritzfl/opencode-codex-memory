@@ -43,7 +43,7 @@ interface V2ToolDefinition {
   execute: (input: any, ctx: CallContext) => Promise<{ content: string | unknown[]; metadata?: unknown }>
 }
 
-function adaptTool(name: string, v1: ToolDefinition, ask?: Ask): V2ToolDefinition {
+function adaptTool(name: string, v1: ToolDefinition, ask?: Ask, onNoteSaved?: () => void): V2ToolDefinition {
   return {
     name,
     description: v1.description,
@@ -69,6 +69,7 @@ function adaptTool(name: string, v1: ToolDefinition, ask?: Ask): V2ToolDefinitio
       if (typeof res === "string") return { content: res }
       let content = res.output ?? ""
       let metadata = res.metadata
+      if (name === "memory_add_note" && typeof metadata?.file === "string") onNoteSaved?.()
       if (name === "memory_inspect") {
         const info = metadata as
           { recovery?: { notices: MemoryNotice[]; retryable_phases: MemoryRetryPhase[] } } | undefined
@@ -138,9 +139,9 @@ const CONTROL_ONLY = new Set(["memory_inspect", "memory_mode", "memory_retry"])
  * BOTH use_memories and dedicated_tools (codex MemoriesExtension); the
  * control tools are always available. Destructive reset lives in the panel.
  */
-export function buildV2Tools(ask?: Ask): V2ToolDefinition[] {
+export function buildV2Tools(ask?: Ask, onNoteSaved?: () => void): V2ToolDefinition[] {
   const full = pluginOptions.use_memories && pluginOptions.dedicated_tools
   return ALL_MEMORY_TOOLS.filter(([name]) => full || CONTROL_ONLY.has(name)).map(([name, v1]) =>
-    adaptTool(name, v1, ask),
+    adaptTool(name, v1, ask, onNoteSaved),
   )
 }

@@ -15,6 +15,7 @@ import {
   type MemoryRetry,
   type MemoryRetryPhase,
 } from "../recovery-info.js"
+import { libraryMethods } from "./library-rpc.js"
 
 export { MEMORY_NOTICE_KINDS, type MemoryNotice, type MemoryRetry, type MemoryRetryPhase } from "../recovery-info.js"
 
@@ -32,6 +33,8 @@ export const MEMORY_STATUS_ACTIVITIES = [
 export type MemoryStatusActivity = (typeof MEMORY_STATUS_ACTIVITIES)[number]
 
 export interface MemoryStatus {
+  /** Changes after a note save or reset. Absent on servers without a library. */
+  libraryRevision?: number
   activity: MemoryStatusActivity
   version: "v1" | "v2"
   sessionVersion: "v1" | "v2"
@@ -101,6 +104,7 @@ const RETRY_PHASE_SCHEMA = { type: "string", enum: [...MEMORY_RETRY_PHASES] } as
 export const MemoryStatusRpc = {
   id: "opencode-codex-memory",
   methods: {
+    ...libraryMethods,
     status: {
       input: {
         type: "object",
@@ -113,6 +117,7 @@ export const MemoryStatusRpc = {
       output: {
         type: "object",
         properties: {
+          libraryRevision: { type: "integer", minimum: 0 },
           activity: { type: "string", enum: [...MEMORY_STATUS_ACTIVITIES] },
           version: { type: "string", enum: ["v1", "v2"] },
           sessionVersion: { type: "string", enum: ["v1", "v2"] },
@@ -324,6 +329,11 @@ export function isMemoryRetryPhase(value: unknown): value is MemoryRetryPhase {
 /** Runtime guard for the untyped RPC client result (no zod in the TUI bundle). */
 export function isMemoryStatus(value: unknown): value is MemoryStatus {
   if (!isRecord(value)) return false
+  if (
+    value.libraryRevision !== undefined &&
+    (!Number.isSafeInteger(value.libraryRevision) || (value.libraryRevision as number) < 0)
+  )
+    return false
   if (typeof value.activity !== "string" || !(MEMORY_STATUS_ACTIVITIES as readonly string[]).includes(value.activity)) {
     return false
   }

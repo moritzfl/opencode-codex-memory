@@ -610,6 +610,30 @@ export const memory_search: ToolDefinition = tool({
 
 const NOTES_DIR = "extensions/ad_hoc/notes"
 
+/** Append in the caller's selected workspace. A note saved from Home has no originating session. */
+export function saveMemoryNote(note: string, title?: string, sessionID?: string): string {
+  const root = assertMemoryRootSafe()
+  fs.mkdirSync(safeResolveMemoryPath(NOTES_DIR), { recursive: true })
+  const ts = new Date().toISOString()
+  const slug = (title ?? `note-${ts}`)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60)
+  const stem = `${ts.slice(0, 19).replace(/[:.]/g, "-")}-${slug}`
+  const header = `# ${title ?? "Ad-hoc note"}\n\n- created: ${ts}\n${sessionID ? `- session: ${sessionID}\n` : ""}\n`
+  // Never overwrite another note, even when two windows save the same title in the same second.
+  for (let i = 1; ; i++) {
+    const file = safeResolveMemoryPath(path.join(NOTES_DIR, `${stem}${i === 1 ? "" : `-${i}`}.md`))
+    try {
+      writeRegularFileNoFollow(file, header + note + "\n", { exclusive: true })
+      return path.relative(root, file)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST" || i >= 20) throw err
+    }
+  }
+}
+
 export const memory_add_note: ToolDefinition = tool({
   description:
     "Append a short ad-hoc note to the persistent memory workspace under extensions/ad_hoc/notes/. " +
@@ -620,33 +644,10 @@ export const memory_add_note: ToolDefinition = tool({
   },
   async execute(args, ctx) {
     try {
-      const root = assertMemoryRootSafe()
-      const notesDir = safeResolveMemoryPath(NOTES_DIR)
-      fs.mkdirSync(notesDir, { recursive: true })
-      const ts = new Date().toISOString()
-      const slug = (args.title ?? `note-${ts}`)
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+|-+$/g, "")
-        .slice(0, 60)
-      // Filename layout matches codex: <YYYY-MM-DDTHH-MM-SS>-<slug>.md.
-      const stem = `${ts.slice(0, 19).replace(/[:.]/g, "-")}-${slug}`
-      const header = `# ${args.title ?? "Ad-hoc note"}\n\n- created: ${ts}\n- session: ${ctx.sessionID}\n\n`
-      // Notes are append-only (codex create_new semantics): never overwrite an
-      // existing note; disambiguate on collision instead.
-      let file = safeResolveMemoryPath(path.join(NOTES_DIR, `${stem}.md`))
-      for (let i = 2; ; i++) {
-        try {
-          writeRegularFileNoFollow(file, header + args.note + "\n", { exclusive: true })
-          break
-        } catch (err) {
-          if ((err as NodeJS.ErrnoException).code !== "EEXIST" || i > 20) throw err
-          file = safeResolveMemoryPath(path.join(NOTES_DIR, `${stem}-${i}.md`))
-        }
-      }
+      const file = saveMemoryNote(args.note, args.title, ctx.sessionID)
       return {
-        output: `Note saved to ${path.relative(root, file)}`,
-        metadata: { file: path.relative(root, file), sessionID: ctx.sessionID },
+        output: `Note saved to ${file}`,
+        metadata: { file, sessionID: ctx.sessionID },
       }
     } catch (err) {
       return { output: `memory_add_note error: ${(err as Error).message}` }
