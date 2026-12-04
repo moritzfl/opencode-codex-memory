@@ -30,7 +30,7 @@ to your existing global `~/.config/opencode/opencode.jsonc` or `opencode.json`
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": [{ "package": "opencode-codex-memory@0.13.1" }],
+  "plugins": [{ "package": "opencode-codex-memory@0.14.0" }],
 }
 ```
 
@@ -39,7 +39,7 @@ to your existing global `~/.config/opencode/opencode.jsonc` or `opencode.json`
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": ["opencode-codex-memory@0.13.1"]
+  "plugin": ["opencode-codex-memory@0.14.0"]
 }
 ```
 
