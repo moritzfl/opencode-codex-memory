@@ -3,9 +3,12 @@ import type { MouseEvent, ScrollBoxRenderable } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createMemo, createSignal, For, Index } from "solid-js"
 import { MemoryStatusRpc, type MemoryRetryPhase } from "./status-rpc.js"
+import { createPanelLibrary, inspectorTabs, panelTabs, type PanelTabName } from "./panel-library.js"
+import { LibraryPane } from "./tui-library.js"
 import {
   configRows,
   isMemoryRunning,
+  learnsFromConversation,
   statusRows,
   usageRows,
   watchMemoryStatus,
@@ -23,7 +26,8 @@ import {
   retryResultText,
 } from "./panel-messages.js"
 
-type TuiContext = Parameters<Parameters<typeof Plugin.define>[0]["setup"]>[0]
+export type TuiContext = Parameters<Parameters<typeof Plugin.define>[0]["setup"]>[0]
+export type TuiColors = ReturnType<typeof colors>
 type RpcClient = ReturnType<TuiContext["client"]["rpc"]>
 
 /**
@@ -107,11 +111,9 @@ function watchStatus(rpc: RpcClient, context: TuiContext, sessionID?: string) {
   )
 }
 
-const TABS = ["Overview", "Controls"] as const
-type Tab = (typeof TABS)[number]
 const RETRY_KEYS = { extraction: "e", consolidation: "c" } as const
 const RETRY_PHASES = Object.keys(RETRY_KEYS) as MemoryRetryPhase[]
-type Action = Exclude<keyof typeof MemoryStatusRpc.methods, "status">
+type Action = "setOption" | "setSessionMode" | "consolidateNow" | "retryFailed" | "resetMemory"
 
 type Control = {
   id: string
@@ -129,7 +131,21 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
   const { status, unavailable, refreshing, updatedAt, refresh, signal } = watchStatus(rpc, context, sessionID)
   const dimensions = useTerminalDimensions()
   const color = colors(context)
-  const [tab, setTab] = createSignal<Tab>("Overview")
+  const [chosenTab, setTab] = createSignal<PanelTabName>()
+  const tabs = () => (status()?.libraryRevision !== undefined ? panelTabs : inspectorTabs)
+  const tab = () => chosenTab() ?? tabs()[0]
+  const [editingLibrary, setEditingLibrary] = createSignal(false)
+  const library = createPanelLibrary(
+    (method, input, signal) =>
+      rpc[method](input, { location: context.location ?? context.data.location.default(), signal }),
+    () => tab() === "Library" && !unavailable(),
+    status,
+    sessionID,
+  )
+  function refreshPanel() {
+    void refresh()
+    void library.refresh()
+  }
   const [cursor, setCursor] = createSignal(0)
   const [notice, setNotice] = createSignal<{ message: string; tone: "ok" | "warn" | "error" } | null>(null)
   const [busy, setBusy] = createSignal<string | null>(null)
@@ -140,6 +156,7 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
     const snapshot = status()
     return snapshot && !unavailable() ? memoryMessages(snapshot, updatedAt(), sessionID) : []
   })
+  const headline = () => messages().find((message) => message.warning) ?? messages()[0]
   const retry = () => (unavailable() ? null : status()?.manualRetry)
   const retryResult = () => (retry()?.state === "running" ? null : retry())
   const retryDisabled = () => {
@@ -212,6 +229,19 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
     context.ui.router.navigate({ type: "session", sessionID: id })
   }
 
+  const sessionLearning = () => !!status() && learnsFromConversation(status()!)
+  const toggleSession = () => {
+    if (!sessionID || !status()) return
+    setArmed(false)
+    const enabled = !sessionLearning()
+    void call(
+      "session",
+      "setSessionMode",
+      { sessionID, mode: enabled ? "enabled" : "disabled" },
+      enabled ? "Conversation eligible when global learning is on." : "Conversation excluded from future learning.",
+    )
+  }
+
   const controls = (): Control[] => {
     const s = status()
     if (!s) return []
@@ -249,30 +279,6 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
           ),
       },
     ]
-    if (sessionID) {
-      const learning = s.sessionMode !== "disabled" && s.sessionMode !== "polluted"
-      list.push({
-        id: "session",
-        title: "Learn from this session",
-        hint:
-          s.sessionMode === "polluted"
-            ? "Auto-excluded after external context. Toggle to allow learning again."
-            : !s.generateMemories
-              ? "Global learning is paused; this session preference is saved."
-              : "Allow future learning from this conversation. Saved across restarts.",
-        on: learning,
-        enabled: true,
-        run: () =>
-          void call(
-            "session",
-            "setSessionMode",
-            { sessionID, mode: learning ? "disabled" : "enabled" },
-            learning
-              ? "This session is excluded from future learning."
-              : "This session is eligible when global learning is on.",
-          ),
-      })
-    }
     const running = isMemoryRunning(s, updatedAt())
     const update = s.manualRetry?.action === "update" ? s.manualRetry : undefined
     list.push({
@@ -281,7 +287,7 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
       hint: update
         ? `${retryResultLabel(update)}: ${retryResultText(update)}`
         : running
-          ? "Already running. Progress appears in Overview."
+          ? "Already running. Progress appears in Activity."
           : s.activity === "stopping"
             ? "The memory service is stopping."
             : s.generateMemories
@@ -311,6 +317,7 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
     })
     return list
   }
+  const canUpdate = () => !unavailable() && !retryDisabled()
 
   const activate = (i: number) => {
     if (busy() || unavailable()) return
@@ -338,7 +345,7 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
     else scroll.scrollChildIntoView(id)
   }
   const move = (d: number) => {
-    if (tab() === "Overview") {
+    if (tab() === "Activity") {
       scroll?.scrollBy(d)
       return
     }
@@ -346,15 +353,18 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
     if (n === 0) return
     select((cursor() + d + n) % n)
   }
-  const switchTab = (next: Tab) => {
+  const switchTab = (next: PanelTabName) => {
     setArmed(false)
     setTab(next)
     setCursor(0)
     scroll?.scrollTo(0)
   }
-  const changeTab = (d: number) => switchTab(TABS[(TABS.indexOf(tab()) + d + TABS.length) % TABS.length]!)
+  const changeTab = (d: number) => {
+    const names: readonly PanelTabName[] = tabs()
+    switchTab(names[(names.indexOf(tab()) + d + names.length) % names.length]!)
+  }
   const edge = (last: boolean) => {
-    if (tab() === "Controls" && controls().length) select(last ? controls().length - 1 : 0)
+    if (tab() === "Settings" && controls().length) select(last ? controls().length - 1 : 0)
     else scroll?.scrollTo(last ? scroll.scrollHeight : 0)
   }
   const click = (action: () => void) => (event: MouseEvent) => {
@@ -373,16 +383,30 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
   // Component ownership removes this layer on close, so keys never leak into the prompt.
   context.keymap.layer(() => ({
     mode: "modal",
+    enabled: () => !editingLibrary(),
     commands: [
       ...["left", "shift+tab"].map((bind) => ({ title: "Previous memory tab", bind, run: () => changeTab(-1) })),
       ...["right", "tab"].map((bind) => ({ title: "Next memory tab", bind, run: () => changeTab(1) })),
-      { title: "Move up", bind: "up", run: () => move(-1) },
-      { title: "Move down", bind: "down", run: () => move(1) },
-      { title: "First item", bind: "home", run: () => edge(false) },
-      { title: "Last item", bind: "end", run: () => edge(true) },
+      {
+        title: "Learn from this conversation",
+        bind: "l",
+        enabled: () => !!sessionID && !!status(),
+        run: toggleSession,
+      },
+      {
+        title: "Consolidate now",
+        bind: "u",
+        enabled: () => tab() === "Activity" && canUpdate(),
+        run: () => void call("now", "consolidateNow", {}),
+      },
+      { title: "Move up", bind: "up", enabled: () => tab() !== "Library", run: () => move(-1) },
+      { title: "Move down", bind: "down", enabled: () => tab() !== "Library", run: () => move(1) },
+      { title: "First item", bind: "home", enabled: () => tab() !== "Library", run: () => edge(false) },
+      { title: "Last item", bind: "end", enabled: () => tab() !== "Library", run: () => edge(true) },
       {
         title: "Scroll up",
         bind: "pageup",
+        enabled: () => tab() !== "Library",
         run: () => {
           scroll?.scrollBy(-1, "viewport")
         },
@@ -390,6 +414,7 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
       {
         title: "Scroll down",
         bind: "pagedown",
+        enabled: () => tab() !== "Library",
         run: () => {
           scroll?.scrollBy(1, "viewport")
         },
@@ -397,40 +422,37 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
       {
         title: "Refresh memory status",
         bind: "r",
-        run: () => {
-          void refresh()
-        },
+        run: refreshPanel,
       },
       ...RETRY_PHASES.map((phase) => ({
         title: retryActionLabel(phase, status()),
         bind: RETRY_KEYS[phase],
-        enabled: () => tab() === "Overview" && canRetry(phase),
+        enabled: () => tab() === "Activity" && canRetry(phase),
         run: () => startRetry(phase),
       })),
       {
         title: "Retry all eligible conversations",
         bind: "a",
-        enabled: () => tab() === "Overview" && canRetryAll(),
+        enabled: () => tab() === "Activity" && canRetryAll(),
         run: () => startRetry("extraction", true),
       },
       {
         title: memoryHelp.providers.label,
         bind: "p",
-        enabled: () => tab() === "Overview" && needsProvider(),
+        enabled: () => tab() === "Activity" && needsProvider(),
         run: openProviders,
       },
       {
         title: "Open affected session",
         bind: "s",
-        enabled: () => tab() === "Overview" && !!affectedSession(),
+        enabled: () => tab() === "Activity" && !!affectedSession(),
         run: openAffected,
       },
       ...["return", "space"].map((bind) => ({
         title: "Change selected control",
         bind,
-        run: () => {
-          if (tab() === "Controls") activate(cursor())
-        },
+        enabled: () => tab() === "Settings",
+        run: () => activate(cursor()),
       })),
     ],
   }))
@@ -474,19 +496,14 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
       paddingLeft={1}
       paddingRight={1}
       paddingBottom={1}
-      height={Math.min(tab() === "Overview" ? 34 : sessionID ? 25 : 22, Math.max(8, dimensions().height - 2))}
+      height={Math.min(tab() === "Settings" ? (sessionID ? 25 : 22) : 36, Math.max(8, dimensions().height - 2))}
     >
       <box flexDirection="row" justifyContent="space-between" flexShrink={0}>
         <text fg={color.text}>
           <b>Memory</b>
         </text>
         <box flexDirection="row" gap={2}>
-          <text
-            fg={color.muted}
-            onMouseUp={click(() => {
-              void refresh()
-            })}
-          >
+          <text fg={color.muted} onMouseUp={click(refreshPanel)}>
             {refreshing() ? "Refreshing…" : "r refresh"}
           </text>
           <text fg={color.muted} onMouseUp={click(() => context.ui.dialog.clear())}>
@@ -494,8 +511,15 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
           </text>
         </box>
       </box>
+      {sessionID && status() ? (
+        <text fg={color.text} flexShrink={0} wrapMode="word" onMouseUp={click(toggleSession)}>
+          {`[l] Learn from this conversation: ${busy() === "session" ? "Saving…" : sessionLearning() ? "On" : "Off"}${!status()!.generateMemories ? " · globally paused" : status()!.sessionMode === "polluted" ? " · external context" : ""}`}
+        </text>
+      ) : (
+        <box />
+      )}
       <box flexDirection="row" gap={2} marginTop={1} flexShrink={0}>
-        <For each={TABS}>
+        <For each={tabs()}>
           {(t) => (
             <box
               paddingLeft={1}
@@ -521,181 +545,208 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
         <box />
       )}
 
-      {/* No <Show>: its empty placeholder is a bare text node under <box>. */}
-      <scrollbox
-        ref={(value) => {
-          scroll = value
-        }}
-        flexGrow={1}
-        flexShrink={1}
-        minHeight={0}
-        scrollX={false}
-        onSizeChange={() =>
-          queueMicrotask(() => {
-            // Wait for resized row geometry before restoring keyboard focus.
-            if (!signal.aborted && tab() === "Controls") select(cursor())
-          })
-        }
-      >
-        {status() === null ? (
-          <Note fg={color.muted}>{refreshing() ? "Loading memory status…" : "No status received."}</Note>
-        ) : tab() === "Overview" ? (
-          <box flexDirection="column">
-            {notice()?.tone === "error" ? <Note fg={color.error}>{notice()!.message}</Note> : <box />}
-            {retryResult() ? (
-              <Note fg={retryResult()!.state === "completed" ? color.ok : color.warn}>
-                {`${retryResultLabel(retryResult()!)}: ${retryResultText(retryResult()!)}`}
-              </Note>
-            ) : (
-              <box />
-            )}
-            <Index each={messages()}>
-              {(message) => (
-                <box marginTop={1} flexDirection="column" flexShrink={0}>
-                  <text fg={message().warning ? color.warn : color.text} wrapMode="word">
-                    <b>{message().title}</b>
-                  </text>
-                  <text fg={color.muted} wrapMode="word">
-                    {message().description}
-                  </text>
-                  <For each={message().retryPhases}>
-                    {(phase) => (
+      {tab() === "Library" ? (
+        <box flexDirection="column" flexGrow={1} flexShrink={1} minHeight={0}>
+          <text
+            fg={headline()?.warning ? color.warn : color.muted}
+            wrapMode="word"
+            onMouseUp={click(() => switchTab("Activity"))}
+          >
+            {`${headline()?.title ?? "Status unavailable"} · Activity →`}
+          </text>
+          <LibraryPane
+            context={context}
+            color={color}
+            library={library}
+            version={status()!.sessionVersion}
+            offline={unavailable()}
+            editing={setEditingLibrary}
+            click={click}
+          />
+        </box>
+      ) : (
+        <scrollbox
+          ref={(value) => {
+            scroll = value
+          }}
+          flexGrow={1}
+          flexShrink={1}
+          minHeight={0}
+          scrollX={false}
+          onSizeChange={() =>
+            queueMicrotask(() => {
+              // Wait for resized row geometry before restoring keyboard focus.
+              if (!signal.aborted && tab() === "Settings") select(cursor())
+            })
+          }
+        >
+          {status() === null ? (
+            <Note fg={color.muted}>{refreshing() ? "Loading memory status…" : "No status received."}</Note>
+          ) : tab() === "Activity" ? (
+            <box flexDirection="column">
+              {notice()?.tone === "error" ? <Note fg={color.error}>{notice()!.message}</Note> : <box />}
+              {retryResult() ? (
+                <Note fg={retryResult()!.state === "completed" ? color.ok : color.warn}>
+                  {`${retryResultLabel(retryResult()!)}: ${retryResultText(retryResult()!)}`}
+                </Note>
+              ) : (
+                <box />
+              )}
+              <Index each={messages()}>
+                {(message) => (
+                  <box marginTop={1} flexDirection="column" flexShrink={0}>
+                    <text fg={message().warning ? color.warn : color.text} wrapMode="word">
+                      <b>{message().title}</b>
+                    </text>
+                    <text fg={color.muted} wrapMode="word">
+                      {message().description}
+                    </text>
+                    <For each={message().retryPhases}>
+                      {(phase) => (
+                        <text
+                          fg={canRetry(phase) ? color.text : color.muted}
+                          onMouseUp={click(() => startRetry(phase))}
+                          wrapMode="word"
+                        >
+                          {canRetry(phase) ? `[${RETRY_KEYS[phase]}] ` : ""}
+                          {retryActionLabel(phase, status())}
+                          {canRetry(phase) ? "" : " (unavailable)"}
+                        </text>
+                      )}
+                    </For>
+                    {message().retryPhases?.includes("extraction") && retryAllLabel(status()) ? (
                       <text
-                        fg={canRetry(phase) ? color.text : color.muted}
-                        onMouseUp={click(() => startRetry(phase))}
+                        fg={canRetryAll() ? color.text : color.muted}
+                        onMouseUp={click(() => startRetry("extraction", true))}
                         wrapMode="word"
                       >
-                        {canRetry(phase) ? `[${RETRY_KEYS[phase]}] ` : ""}
-                        {retryActionLabel(phase, status())}
-                        {canRetry(phase) ? "" : " (unavailable)"}
+                        {canRetryAll() ? "[a] " : ""}
+                        {retryAllLabel(status())}
                       </text>
+                    ) : (
+                      <box />
                     )}
-                  </For>
-                  {message().retryPhases?.includes("extraction") && retryAllLabel(status()) ? (
-                    <text
-                      fg={canRetryAll() ? color.text : color.muted}
-                      onMouseUp={click(() => startRetry("extraction", true))}
-                      wrapMode="word"
-                    >
-                      {canRetryAll() ? "[a] " : ""}
-                      {retryAllLabel(status())}
-                    </text>
-                  ) : (
-                    <box />
-                  )}
-                  {message().retryBlockedReason ? (
-                    <text fg={color.muted} wrapMode="word">
-                      {message().retryBlockedReason}
-                    </text>
-                  ) : (
-                    <box />
-                  )}
-                  {message().help === "providers" ? (
-                    <text fg={color.text} onMouseUp={click(openProviders)}>
-                      [p] {memoryHelp.providers.label}
-                    </text>
-                  ) : message().help ? (
-                    <text fg={color.text} wrapMode="word">
-                      <a href={memoryHelpURL(message().help!)!}>{memoryHelp[message().help!].label}</a>
-                    </text>
-                  ) : (
-                    <box />
-                  )}
-                  {message().affectedSessionID ? (
-                    <text fg={color.text} onMouseUp={click(openAffected)}>
-                      [s] Open affected session
-                    </text>
-                  ) : (
-                    <box />
-                  )}
-                </box>
-              )}
-            </Index>
-            <Section title="Status" />
-            <Rows rows={statusRows(status()!, updatedAt())} />
-            {diagnostics().length > 0 ? (
-              <box flexDirection="column" flexShrink={0}>
-                <Section title="Diagnostic details" />
-                <For each={diagnostics()}>{(w) => <text fg={color.warn} wrapMode="word">{`! ${w}`}</text>}</For>
-              </box>
-            ) : (
-              <box />
-            )}
-            <Section title="Context usage" />
-            <Rows rows={usageRows(status()!, sessionID)} />
-            <Section title="Setup" />
-            <Rows rows={configRows(status()!)} />
-            <Note fg={color.muted}>
-              Memory is global across projects. Token figures are chars/4 estimates; prompt-cache savings depend on the
-              provider.
-            </Note>
-          </box>
-        ) : (
-          <box flexDirection="column" marginTop={1}>
-            <For each={controls()}>
-              {(c, i) => {
-                const selected = () => cursor() === i()
-                const disabled = () => !c.enabled || unavailable() || busy() !== null
-                const fg = () => (selected() ? color.selectedText : disabled() ? color.muted : color.text)
-                const state = () =>
-                  busy() === c.id
-                    ? c.id === "now"
-                      ? "Starting…"
-                      : c.id === "reset"
-                        ? "Resetting…"
-                        : "Saving…"
-                    : c.id === "reset" && armed()
-                      ? "Confirm"
-                      : c.on === undefined
-                        ? c.enabled
-                          ? "Run"
-                          : "Unavailable"
-                        : c.on
-                          ? "On"
-                          : "Off"
-                return (
-                  <box
-                    id={`memory-control-${c.id}`}
-                    flexDirection="column"
-                    flexShrink={0}
-                    paddingLeft={1}
-                    paddingRight={1}
-                    backgroundColor={selected() ? color.selectedBg : undefined}
-                    onMouseUp={click(() => {
-                      select(i())
-                      activate(i())
-                    })}
-                  >
-                    <box flexDirection="row" gap={1}>
-                      <text fg={fg()} flexShrink={0}>
-                        {selected() ? "›" : " "}
+                    {message().retryBlockedReason ? (
+                      <text fg={color.muted} wrapMode="word">
+                        {message().retryBlockedReason}
                       </text>
-                      <text fg={fg()} flexGrow={1} flexShrink={1} wrapMode="word">
-                        {selected() ? <b>{c.title}</b> : c.title}
+                    ) : (
+                      <box />
+                    )}
+                    {message().help === "providers" ? (
+                      <text fg={color.text} onMouseUp={click(openProviders)}>
+                        [p] {memoryHelp.providers.label}
                       </text>
-                      <text
-                        fg={selected() ? color.selectedText : c.on && !disabled() ? color.ok : color.muted}
-                        flexShrink={0}
-                      >
-                        {state()}
+                    ) : message().help ? (
+                      <text fg={color.text} wrapMode="word">
+                        <a href={memoryHelpURL(message().help!)!}>{memoryHelp[message().help!].label}</a>
                       </text>
-                    </box>
-                    <box paddingLeft={2}>
-                      <text fg={selected() ? color.selectedText : color.muted} wrapMode="word">
-                        {c.hint}
+                    ) : (
+                      <box />
+                    )}
+                    {message().affectedSessionID ? (
+                      <text fg={color.text} onMouseUp={click(openAffected)}>
+                        [s] Open affected session
                       </text>
-                    </box>
+                    ) : (
+                      <box />
+                    )}
                   </box>
-                )
-              }}
-            </For>
-            <Note fg={color.muted}>
-              The first two toggles affect all projects until the server restarts. Set plugin options in
-              opencode.json(c) to keep them.
-            </Note>
-          </box>
-        )}
-      </scrollbox>
+                )}
+              </Index>
+              {canUpdate() ? (
+                <text fg={color.text} onMouseUp={click(() => void call("now", "consolidateNow", {}))}>
+                  [u] Consolidate now
+                </text>
+              ) : (
+                <box />
+              )}
+              <Section title="Status" />
+              <Rows rows={statusRows(status()!, updatedAt())} />
+              {diagnostics().length > 0 ? (
+                <box flexDirection="column" flexShrink={0}>
+                  <Section title="Diagnostic details" />
+                  <For each={diagnostics()}>{(w) => <text fg={color.warn} wrapMode="word">{`! ${w}`}</text>}</For>
+                </box>
+              ) : (
+                <box />
+              )}
+              <Section title="Context usage" />
+              <Rows rows={usageRows(status()!, sessionID)} />
+              <Section title="Setup" />
+              <Rows rows={configRows(status()!)} />
+              <Note fg={color.muted}>
+                Memory is global across projects. Token figures are chars/4 estimates; prompt-cache savings depend on
+                the provider.
+              </Note>
+            </box>
+          ) : (
+            <box flexDirection="column" marginTop={1}>
+              <For each={controls()}>
+                {(c, i) => {
+                  const selected = () => cursor() === i()
+                  const disabled = () => !c.enabled || unavailable() || busy() !== null
+                  const fg = () => (selected() ? color.selectedText : disabled() ? color.muted : color.text)
+                  const state = () =>
+                    busy() === c.id
+                      ? c.id === "now"
+                        ? "Starting…"
+                        : c.id === "reset"
+                          ? "Resetting…"
+                          : "Saving…"
+                      : c.id === "reset" && armed()
+                        ? "Confirm"
+                        : c.on === undefined
+                          ? c.enabled
+                            ? "Run"
+                            : "Unavailable"
+                          : c.on
+                            ? "On"
+                            : "Off"
+                  return (
+                    <box
+                      id={`memory-control-${c.id}`}
+                      flexDirection="column"
+                      flexShrink={0}
+                      paddingLeft={1}
+                      paddingRight={1}
+                      backgroundColor={selected() ? color.selectedBg : undefined}
+                      onMouseUp={click(() => {
+                        select(i())
+                        activate(i())
+                      })}
+                    >
+                      <box flexDirection="row" gap={1}>
+                        <text fg={fg()} flexShrink={0}>
+                          {selected() ? "›" : " "}
+                        </text>
+                        <text fg={fg()} flexGrow={1} flexShrink={1} wrapMode="word">
+                          {selected() ? <b>{c.title}</b> : c.title}
+                        </text>
+                        <text
+                          fg={selected() ? color.selectedText : c.on && !disabled() ? color.ok : color.muted}
+                          flexShrink={0}
+                        >
+                          {state()}
+                        </text>
+                      </box>
+                      <box paddingLeft={2}>
+                        <text fg={selected() ? color.selectedText : color.muted} wrapMode="word">
+                          {c.hint}
+                        </text>
+                      </box>
+                    </box>
+                  )
+                }}
+              </For>
+              <Note fg={color.muted}>
+                The first two toggles affect all projects until the server restarts. Set plugin options in
+                opencode.json(c) to keep them.
+              </Note>
+            </box>
+          )}
+        </scrollbox>
+      )}
 
       {!unavailable() && (busy() || notice()) ? (
         <box marginTop={1} flexShrink={0}>
@@ -716,34 +767,38 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
                 ? "Starting retry…"
                 : "Applying change…"
               : notice()?.tone === "error"
-                ? tab() === "Overview"
+                ? tab() === "Activity"
                   ? "Change failed. Details above."
-                  : "Change failed. See Overview for details."
+                  : "Change failed. See Activity for details."
                 : notice()!.message}
           </text>
         </box>
-      ) : tab() === "Controls" && retry() && retry()!.action !== "update" ? (
+      ) : tab() === "Settings" && retry() && retry()!.action !== "update" ? (
         <Note fg={color.muted}>
           {retry()!.state === "running"
             ? retry()!.action === "update"
               ? "Updating memory…"
               : `Retrying ${retry()!.phase}…`
-            : `${retryResultLabel(retry()!)}: ${retry()!.state}. See Overview.`}
+            : `${retryResultLabel(retry()!)}: ${retry()!.state}. See Activity.`}
         </Note>
       ) : (
         <box />
       )}
-      <box flexDirection="column" marginTop={1} flexShrink={0}>
-        {tab() === "Overview" && retryShortcuts() ? (
-          <text fg={color.text} wrapMode="word">
-            {retryShortcuts()}
-          </text>
-        ) : (
-          <box />
-        )}
-        <text fg={color.muted}>←→/Tab tabs · ↑↓ {tab() === "Controls" ? "select" : "scroll"}</text>
-        <text fg={color.muted}>{tab() === "Controls" ? "Enter/Space change" : "PgUp/PgDn page · Home/End ends"}</text>
-      </box>
+      {tab() === "Library" ? (
+        <box />
+      ) : (
+        <box flexDirection="column" marginTop={1} flexShrink={0}>
+          {tab() === "Activity" && retryShortcuts() ? (
+            <text fg={color.text} wrapMode="word">
+              {retryShortcuts()}
+            </text>
+          ) : (
+            <box />
+          )}
+          <text fg={color.muted}>←→/Tab tabs · ↑↓ {tab() === "Settings" ? "select" : "scroll"}</text>
+          <text fg={color.muted}>{tab() === "Settings" ? "Enter/Space change" : "PgUp/PgDn page · Home/End ends"}</text>
+        </box>
+      )}
     </box>
   )
 }
@@ -758,7 +813,13 @@ function StatusPanel(context: TuiContext, sessionID?: string) {
     if (unavailable()) return "Unavailable"
     const s = status()
     if (!s) return "Loading…"
-    const learning = s.generateMemories ? "on" : isMemoryRunning(s, updatedAt()) ? "pausing" : "off"
+    const learning = !s.generateMemories
+      ? isMemoryRunning(s, updatedAt())
+        ? "pausing"
+        : "off"
+      : s.sessionMode === "disabled" || s.sessionMode === "polluted"
+        ? "off here"
+        : "on"
     return `Recall ${s.useMemories ? "on" : "off"} · learn ${learning}`
   }
   const color = () => {
@@ -787,7 +848,7 @@ function KeymapLayer(context: TuiContext) {
       {
         id: "opencode-codex-memory.status",
         title: "Inspect memory",
-        description: "Memory status and controls",
+        description: "Browse notes, learned skills and recaps; inspect activity and settings",
         group: "Memory",
         palette: true,
         slash: { name: "memory-inspect" },

@@ -316,7 +316,7 @@ export function memoryMessages(status: MemoryStatus, now: number, sessionID?: st
   return [
     status.useMemories
       ? { title: "Learning paused", description: "OpenCode can still use existing memories in conversations." }
-      : { title: "Memory is off", description: "Turn on recall or learning below." },
+      : { title: "Memory is off", description: "Turn on recall or learning in Settings." },
     ...messages,
   ]
 }

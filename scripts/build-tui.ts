@@ -11,3 +11,4 @@ const result = await Bun.build({
 if (!result.success) throw new AggregateError(result.logs, "TUI build failed")
 // tsc emits preserved JSX for declarations; only the Solid-compiled JS ships.
 await Bun.file("./dist/src/v2/tui.jsx").delete()
+await Bun.file("./dist/src/v2/tui-library.jsx").delete()

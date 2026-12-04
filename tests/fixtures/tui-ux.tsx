@@ -63,8 +63,25 @@ async function fixture(
         : { ok: true }
   }
   const requests: AbortSignal[] = []
+  let libraryReads = 0
   const opened: unknown[] = []
   const rpc = {
+    listMemory: async ({ collection, query }: { collection: string; query: string }) => {
+      libraryReads++
+      return {
+        items: [...libraryItems].filter(
+          (i) => (collection === "all" || collection === i.kind) && i.title.toLowerCase().includes(query.toLowerCase()),
+        ),
+        next: null,
+      }
+    },
+    readMemoryItem: async ({ path }: { path: string }) => ({ text: `Full content of ${path}`, pages: 1 }),
+    saveNote: async ({ note, sessionID }: { note: string; sessionID?: string }) => {
+      const item = { path: "extensions/ad_hoc/notes/new.md", kind: "note", title: note, excerpt: note, sessionID }
+      libraryItems.unshift(item)
+      calls.push(["saveNote", { note, sessionID }])
+      return item
+    },
     status: async (_input: unknown, request: { signal: AbortSignal }) => {
       requests.push(request.signal)
       return getStatus()
@@ -87,6 +104,22 @@ async function fixture(
       },
     },
   }
+  const libraryItems = [
+    {
+      path: "extensions/ad_hoc/notes/a.md",
+      kind: "note",
+      title: "Use UTC dates",
+      excerpt: "For exports",
+      sessionID: "ses_note",
+    },
+    {
+      path: "skills/csv/SKILL.md",
+      kind: "skill",
+      title: "CSV release checklist",
+      excerpt: "Check the header",
+      sessionID: undefined,
+    },
+  ]
   const ctx: any = {
     location: { directory: "/project" },
     data: { location: { default: () => ({ directory: "/project" }) } },
@@ -133,7 +166,7 @@ async function fixture(
       const dimensions = useTerminalDimensions()
       // Dispatch real OpenTUI key events, enforcing the host's base/modal rule.
       const keypress = (event: KeyEvent) => {
-        const bind = `${event.shift ? "shift+" : ""}${event.name}`
+        const bind = `${event.ctrl ? "ctrl+" : ""}${event.shift ? "shift+" : ""}${event.name}`
         if (dialog() && bind === "escape") {
           setDialog(null)
           return
@@ -189,6 +222,7 @@ async function fixture(
     calls,
     opened,
     requests,
+    libraryReads: () => libraryReads,
     frame,
     open,
     press,
@@ -256,9 +290,7 @@ await check("keyboard-only tabs, controls, session mode, wrap and cleanup", asyn
     await f.press("RETURN")
     assert.deepEqual(f.calls[0], ["setOption", { key: "use_memories", value: false }])
     assert.match(await f.frame(), /Use memories\s+Off/)
-    await f.press("ARROW_DOWN")
-    await f.press("ARROW_DOWN")
-    await f.press(" ")
+    await f.press("l")
     assert.deepEqual(f.calls[1], ["setSessionMode", { sessionID: "ses_x", mode: "disabled" }])
     await f.press("END")
     await f.press("ARROW_UP")
@@ -381,7 +413,7 @@ await check("home scope, paused learning and disabled actions", async () => {
     await f.open()
     assert.doesNotMatch(await f.frame(), /This session/)
     await f.press("TAB")
-    assert.doesNotMatch(await f.frame(), /Learn from this session/)
+    assert.doesNotMatch(await f.frame(), /Learn from this conversation/)
     await f.press("END")
     await f.press("ARROW_UP")
     assert.match(await f.press("RETURN"), /Turn on Learn from sessions first/)
@@ -795,7 +827,7 @@ for (const [width, height] of [
         ),
       })
       await f.open()
-      assert.match(await f.frame(), /Overview/)
+      assert.match(await f.frame(), /Activity/)
       assert.match(await f.frame(), /r refresh\s+Esc close/)
       assert.match(await f.press("END"), /prompt-cache savings/)
       assert.match(await f.press("HOME"), /Activity/)
@@ -809,7 +841,7 @@ for (const [width, height] of [
       assert.match(await f.frame(), /Enter\/Space change/)
       assert.match(await f.frame(), /r refresh\s+Esc close/)
       f.resize(100, 40)
-      assert.match(await f.frame(), /Learn from this session/)
+      assert.match(await f.frame(), /Learn from this conversation/)
     } finally {
       await f.close()
     }
@@ -822,8 +854,8 @@ for (const legacyTheme of [false, true]) {
     try {
       await f.open()
       const lines = (await f.frame()).split("\n")
-      const y = lines.findIndex((line) => line.includes("Controls"))
-      const x = lines[y]!.indexOf("Controls")
+      const y = lines.findIndex((line) => line.includes("Settings"))
+      const x = lines[y]!.indexOf("Settings")
       await f.mockMouse.click(x, y)
       assert.match(await f.frame(), /› Use memories/)
       const spans = f.captureSpans().lines.flatMap((line) => line.spans)
@@ -853,5 +885,55 @@ for (const legacyTheme of [false, true]) {
     }
   })
 }
+
+await check(
+  "library is the front door; filter, read, search, save and toggle this conversation without entering Settings",
+  async () => {
+    const f = await fixture({ width: 60, height: 24 })
+    try {
+      f.setStatus({ libraryRevision: 0, notices: [] })
+      await f.open()
+      assert.match(await f.frame(), /› Use UTC dates/)
+      assert.match(await f.frame(), /\[l] Learn from this conversation: On/)
+      assert.doesNotMatch(await f.frame(), /Use memories|Reset memory/)
+      const reads = f.libraryReads()
+      await f.changed()
+      assert.equal(f.libraryReads(), reads, "ordinary status updates must not rescan the library")
+      f.setStatus({ libraryRevision: 1 })
+      await f.changed()
+      assert.equal(f.libraryReads(), reads + 1, "notes saved in another window become visible")
+      await f.press("l")
+      assert.deepEqual(f.calls, [["setSessionMode", { sessionID: "ses_x", mode: "disabled" }]])
+      assert.match(await f.press("3"), /› CSV release checklist/)
+      assert.match(await f.press("RETURN"), /Full content of skills\/csv\/SKILL.md/)
+      await f.press("TAB")
+      assert.match(await f.frame(), /STATUS/)
+      await f.press("TAB", true)
+      assert.match(await f.frame(), /Full content of skills\/csv\/SKILL.md/)
+      assert.match(await f.press("BACKSPACE"), /› CSV release checklist/)
+      f.resize(40, 16)
+      assert.match(await f.frame(), /\[n] New note/)
+      assert.match(await f.frame(), /Learn from this conversation/)
+      f.resize(60, 24)
+      await f.press("1")
+      await f.press("/")
+      await f.mockInput.typeText("release")
+      await f.press("RETURN")
+      assert.match(await f.frame(), /Search: release/)
+      assert.doesNotMatch(await f.frame(), /Use UTC dates/)
+      await f.press("n")
+      await f.mockInput.typeText("Keep releases small.")
+      await f.frame()
+      f.mockInput.pressKey("s", { ctrl: true })
+      assert.match(await f.frame(), /Note saved/)
+      assert.deepEqual(f.calls.at(-1), ["saveNote", { note: "Keep releases small.", sessionID: "ses_x" }])
+      assert.equal(f.calls.length, 2, "typing must not trigger the learning shortcut")
+      await f.press("s")
+      assert.deepEqual(f.opened, [{ type: "session", sessionID: "ses_x" }])
+    } finally {
+      await f.close()
+    }
+  },
+)
 
 console.log("TUI UX checks passed")

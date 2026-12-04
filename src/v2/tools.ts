@@ -61,7 +61,7 @@ function adaptTool(name: string, v1: ToolDefinition, ask?: Ask, onNoteSaved?: ()
         ask: async (request: Parameters<Ask>[1]) => {
           if (ask) return ask(tctx, request)
           throw new Error(
-            "User approval is unavailable to plugin tools on this host. Use /memory-inspect → Controls instead.",
+            "User approval is unavailable to plugin tools on this host. Open /memory-inspect and use Learn from this conversation.",
           )
         },
       }
