@@ -77,9 +77,30 @@ appear here too.
 - **Terminal:** A compact **Memory** indicator appears in the sidebar.
 - **ACP, browser, and OpenCode 1.x:** Use the [recovery tools](#tools-the-agent-can-use).
 
-Desktop and terminal show what failed and what you can do about it. Desktop
-shows per-version progress, context usage, and setup under **Details**; in
-the terminal these are below the recovery actions in **Overview**.
+The panel opens to **Library**. In a conversation, **Learn from this
+conversation** stays at the top of every view. Click its switch, or press
+`l` in the terminal, to change just that conversation. The preference is
+saved across restarts. If global learning is paused, the header says so.
+
+- **Library:** Search the text of saved notes, learned skills and session
+  recaps. Filter by kind or open the memory summary and, in Memory V1, the
+  handbook. **Memory V2** keeps learned guidance in its summary. Its filters
+  are **All**, **Notes** and **Recaps**. If that store already contains an older
+  skill file, it remains readable in All and search as a **Saved skill file**.
+  Open a result to read it; a note or recap can take you back to its
+  source conversation. In Desktop sessions, **Add to draft** quotes the open
+  item (the current page for long documents) without sending a message.
+- **New note** saves a reminder or correction directly. It appears in Notes
+  immediately; a later consolidation can fold it into the summary. Browsing
+  doesn't call a model or change learning preferences. The library uses the
+  conversation's selected memory version, or the configured default from Home.
+- **Activity:** View progress, retry a failed extraction or consolidation,
+  or choose **Consolidate now**. Desktop shows per-version progress, context
+  usage and setup under **Details**; terminal shows them below the recovery
+  actions. Status stays visible while you browse.
+- **Settings:** Manage recall and learning for **all projects** or reset
+  memory. The two global switches last until the server restarts.
+
 After addressing an error, use **Retry extraction** to reprocess a batch of
 eligible failed conversations, including ones that ran out of attempts.
 You don't need to send another chat message. **Retry consolidation** retries
@@ -105,18 +126,23 @@ separate status rows in the terminal, with errors under **Diagnostic details**.
 
 Terminal keyboard controls:
 
-| Key                               | Action                                                              |
-| --------------------------------- | ------------------------------------------------------------------- |
-| `Tab` / `Shift+Tab`, or `←` / `→` | Switch Overview and Controls                                        |
-| `↑` / `↓`                         | Scroll Overview or select a control                                 |
-| `Enter` / `Space`                 | Toggle the selected setting or run the selected action              |
-| `Home` / `End`                    | Jump to the first or last control, or the top or bottom of Overview |
-| `PgUp` / `PgDn`                   | Scroll a page                                                       |
-| `r`                               | Refresh status or retry a failed connection                         |
-| `e` / `c`                         | Retry failed extraction or consolidation when offered in Overview   |
-| `a`                               | Retry all eligible extraction failures when offered in Overview     |
-| `p` / `s`                         | Open provider settings or an affected session when offered          |
-| `Esc`                             | Close the panel and return to the prompt                            |
+| Key                               | Action                                                                                |
+| --------------------------------- | ------------------------------------------------------------------------------------- |
+| `Tab` / `Shift+Tab`, or `←` / `→` | Switch Library, Activity and Settings outside text entry                              |
+| `l`                               | Toggle learning for this conversation outside text entry                              |
+| `/`, `Enter`                      | Enter a library search, then apply it; submit an empty query to clear                 |
+| `1` / `2` / `3` / `4`             | Select a numbered filter. V1: All / Notes / Skills / Recaps. V2: All / Notes / Recaps |
+| `n`, `Ctrl+S`                     | Write a note, then save it (`Ctrl+G` cancels text entry)                              |
+| `↑` / `↓`, `Enter`, `Backspace`   | Select a library item, open it, then return to the list                               |
+| `[` / `]`, `s`                    | Previous / next library or document page; open source conversation when shown         |
+| `Enter` / `Space`                 | Toggle the selected setting or run the selected Settings action                       |
+| `Home` / `End`                    | Jump to the first or last item, or the top or bottom of a document or Activity        |
+| `PgUp` / `PgDn`                   | Scroll a page                                                                         |
+| `r`                               | Refresh the current view or retry a failed connection                                 |
+| `e` / `c` / `u`                   | Retry failed extraction / consolidation, or consolidate now, when offered in Activity |
+| `a`                               | Retry all eligible extraction failures when offered in Activity                       |
+| `p` / `s`                         | Open provider settings or an affected session when offered                            |
+| `Esc`                             | Close the panel and return to the prompt                                              |
 
 Tabs and controls also respond to left-clicks. Long content scrolls; the tabs
 and keyboard hints stay visible in smaller terminals. While a change is being
@@ -131,7 +157,7 @@ and retry limits still apply. The panel reports whether memory updated, had
 nothing to consolidate, or is still waiting for a retry or provider limit.
 
 **Reset memory** erases all learned memory and notes, like `memory_reset`.
-On Desktop, expand **Reset memory** to find the button and confirmation.
+On Desktop, expand **Reset memory** in **Settings** to find the button and confirmation.
 In the terminal, press Enter once to arm it and again to confirm; moving the
 selection cancels.
 On OpenCode 2, reset is a panel-only action. Restoring learning for a
@@ -145,13 +171,13 @@ If it persists, see [Troubleshooting](troubleshooting.md).
 
 Learning from a conversation and using existing memory are separate controls:
 
-| Goal                                             | Control                                                                                                                                                                                                         |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Exclude this conversation from future extraction | Ask the agent to use `memory_mode` with `mode: "disabled"`. On OpenCode 2, turn off **Learn from this session**.                                                                                                |
-| Allow this conversation to be learned again      | Use `memory_mode` with `mode: "enabled"`, or turn **Learn from this session** back on. Re-enabling a session excluded for external context needs your approval (OpenCode 1.x) or the panel toggle (OpenCode 2). |
-| Pause background learning globally               | Set the plugin option `generate_memories: false`. OpenCode 2 also has a runtime **Learn from sessions** toggle.                                                                                                 |
-| Stop injecting and looking up existing memory    | Set `use_memories: false`. OpenCode 2 also has a runtime **Use memories** toggle.                                                                                                                               |
-| Stop both learning and recall                    | Set both `generate_memories` and `use_memories` to `false`.                                                                                                                                                     |
+| Goal                                             | Control                                                                                                                                                                                                              |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Exclude this conversation from future extraction | Ask the agent to use `memory_mode` with `mode: "disabled"`. On OpenCode 2, turn off **Learn from this conversation**.                                                                                                |
+| Allow this conversation to be learned again      | Use `memory_mode` with `mode: "enabled"`, or turn **Learn from this conversation** back on. Re-enabling a session excluded for external context needs your approval (OpenCode 1.x) or the panel toggle (OpenCode 2). |
+| Pause background learning globally               | Set the plugin option `generate_memories: false`. OpenCode 2 also has a runtime **Learn from sessions** toggle.                                                                                                      |
+| Stop injecting and looking up existing memory    | Set `use_memories: false`. OpenCode 2 also has a runtime **Use memories** toggle.                                                                                                                                    |
+| Stop both learning and recall                    | Set both `generate_memories` and `use_memories` to `false`.                                                                                                                                                          |
 
 The two global panel toggles last until the server restarts. Use the
 [configuration file](configuration.md) for persistent settings. Per-session

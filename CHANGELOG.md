@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The OpenCode 2 Memory panel opens to a searchable library of notes, learned
+  skills, recaps and reference documents. Memory V2 highlights its summary
+  and offers filters for notes and recaps. Save a note, revisit its source
+  conversation, or quote an item in a Desktop draft. Conversation learning
+  stays within reach; Activity holds diagnostics and recovery, and Settings
+  holds the global controls.
+
 ## [0.13.1] - 2026-12-03
 
 ### Fixed

@@ -59,10 +59,19 @@ OpenCode server, restart that server too.
 
 Start a conversation and ask **“Check my memory status.”** The agent can run
 `memory_inspect` to show progress and any warnings.
-[**`/memory-inspect`**](./docs/usage.md#memory-panel) opens the Memory panel in
-the OpenCode 2 terminal UI and in OpenCode Desktop 2.4.2 or later.
+[**`/memory-inspect`**](./docs/usage.md#memory-panel) opens your memory library
+in the OpenCode 2 terminal UI and in OpenCode Desktop 2.4.2 or later. Find a
+saved note or revisit a conversation recap. Memory V1 includes a handbook and
+learned skills; Memory V2 keeps learned guidance in its summary. The current
+conversation’s learning switch stays in reach; diagnostics live in **Activity**.
 
-![OpenCode Desktop Memory panel showing a failed extraction, the Retry extraction button, and controls for recall, learning, and consolidation.](./docs/screenshots/desktop-memory-panel.png)
+**Desktop · Memory V1**
+
+![OpenCode Desktop Memory library beside a CSV export conversation, showing its learning switch, saved notes, learned skills and session recaps.](./docs/screenshots/desktop-memory-panel.png)
+
+**Terminal · Memory V2**
+
+![OpenCode terminal Memory library showing a CSV export summary, saved note and session recap, with keyboard shortcuts for search and conversation learning.](./docs/screenshots/tui-memory-panel.png)
 
 ## Try it
 
