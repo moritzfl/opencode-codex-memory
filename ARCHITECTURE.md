@@ -53,38 +53,29 @@ partitioning unless codex does it first.
 ```
 opencode-codex-memory plugin
 
-READ PATH
-  experimental.chat.system.transform hook
-    → reads memories/memory_summary.md, truncates to 2500 tokens (chars/4)
-    → appends a byte-identical string to system[] every turn (cache-stable)
-    → stats the file every turn; re-reads only when its mtime/size/inode changes
-  tools: memory_read, memory_search, memory_list, memory_add_note
-    (+ control tools: memory_reset [V1 only, user-approved], memory_inspect, memory_mode)
-  experimental.text.complete hook: parse <memory-citation> at text end,
-    BEFORE the part is persisted → record usage_count / last_usage → strip
-    the block, so neither the UI nor stored history shows citation markup
-    (matches codex; messages.transform + message.part.updated remain as
-    fallbacks for older hosts and pre-existing history)
+READ PATH (per conversation)
+  host request → selected store → memory_summary.md + read-path instructions
+    Memory V1: ~2,500 estimated tokens of summary; route to handbook, recaps, skills
+    Memory V2: 9,999 UTF-8 bytes of summary; route directly to recaps
+  optional tools: memory_read, memory_search, memory_list, memory_add_note
+  controls: memory_inspect, memory_mode, memory_retry
+    reset: memory_reset on OpenCode 1.x; a confirmed panel action on OpenCode 2
+  citations → source-session usage counts in the conversation's selected store
 
 WRITE PATH
-  Phase 1 — per-session extraction
-    pumped at first chat.message of a session and on idle
-    (session.status {type:"idle"} + deprecated session.idle, deduped)
-    process-local 30s anti-stampede stamps only after a claim (empty passes free)
-    load transcript via session.messages API → filter instructions → redact
-    → memorize-extract subagent (json_schema output; only StructuredOutput tool, transcript inline)
-    → store raw_memory + rollout_summary in memory.db
-  Phase 2 — global consolidation (singleton, 6h DB cooldown, lease; no process timer)
-    git baseline diff of memories/ → memorize subagent updates MEMORY.md,
-    memory_summary.md, skills/ → reset baseline → invalidate read-path cache
-    dispose() aborts the consolidator signal so reload cannot leave two writers
+  conversation activity / idle → discover eligible sessions
+  Phase 1: load transcript via host API → filter, redact and bound input → extract
+    Memory V1: raw memory + recap; Memory V2: recap only → writer's job DB
+  Phase 2: acquire per-store lease (normally a 6h cooldown; no periodic timer)
+    publish selected recaps → sync configured imports → diff workspace against baseline
+    → consolidate → validate artifacts → replace single baseline → invalidate summary cache
 
 STORAGE
   <home>/memory.db                         V1 outputs/jobs + shared session metadata
   <home>/memory_v2.db                      V2 outputs/jobs + consolidation progress
   <home>/memories/                         MEMORY.md, memory_summary.md, raw_memories.md,
                                            rollout_summaries/, extensions/, skills/, .git/
-  <home>/memories_v2/                      V2: memory_summary.md + recaps (no MEMORY.md)
+  <home>/memories_v2/                      summary, recaps, extensions, baseline; no generated handbook or skills
   default <home>                           OpenCode data dir (follows XDG_DATA_HOME)
   pin                                      plugin option `home`, else OPENCODE_CODEX_MEMORY_HOME
                                            (does not follow OpenCode data dir / XDG)
@@ -93,8 +84,11 @@ STORAGE
                                            discovery go through the plugin API (D4)
 ```
 
-The hook names in this overview are OpenCode 1.x APIs; the OpenCode 2 adapter
-provides the corresponding behavior through its own host APIs.
+On OpenCode 1.x, `experimental.chat.system.transform` injects memory and
+`experimental.text.complete` normally strips XML citations before persistence.
+Message transforms and part updates cover older hosts and stored history.
+OpenCode 2 uses the `context` hook for injection and supports visible fenced
+citations (see [discovery and citation handling](#opencode-2-discovery-and-citation-handling)).
 
 Source layout: `src/` holds the pipeline (`source`, `citation`, `db`, `store`,
 `capture`, `phase1`, `phase2`, `workspace`, `git-baseline`, `redact`, `token`,
@@ -102,14 +96,14 @@ Source layout: `src/` holds the pipeline (`source`, `citation`, `db`, `store`,
 `lifecycle`, `options`, `diagnostics`, `agent-health`) plus external-agent exchange
 (`codex-interop`, `claude-import`) and `src/templates/`; `tools/` holds the
 model-facing tools (`memory.ts`, `control.ts`). The OpenCode 2 host adapter lives in
-`src/v2/` (shim, plugin, agents, TUI) — not Codex-mapped. OpenCode 2 defaults
+`src/v2/` (shim, plugin, agents, Desktop and terminal clients). OpenCode 2 defaults
 plugin tools into Code Mode; memory tools set `codemode: false` so the names in
 the read-path prompt stay on the native tool list. User-facing
 [panel controls](docs/usage.md#memory-panel) are covered in the usage guide. Per-file upstream
 provenance lives in `codex-map.yaml`.
 
 **Versioned memory:** `version: "v2"` selects `memories_v2/` + `memory_v2.db`,
-summary-only extract/consolidate, and a recap-oriented read path. Default is V1.
+recap-only extraction, summary-only consolidation, and a recap-oriented read path. Default is V1.
 `dual_write: true` runs both writers through shared `src/pipeline.ts`, regardless
 of the read default. Node `AsyncLocalStorage` binds each asynchronous operation
 to its version; independent DB handles, phase-1 throttles, phase-2 guards and
@@ -117,8 +111,9 @@ abort scopes prevent namespace mixing. Provider-capacity backoff remains shared
 when both writers use the same model.
 
 `memory_session_meta` stays on `memory.db` (shared catalog). The same DB stores
-`memory_session_versions`: injection, tools, notes, and citations freeze their
-read version on first real use. Codex stores this in thread-extension state;
+`memory_session_versions`: the first prompt normally stamps the read version;
+injection, retrieval, saving notes, and citation accounting use the same stamp.
+Codex stores this in thread-extension state;
 the plugin persists it because plugin reloads do not end OpenCode conversations.
 Status reads peek without stamping. Reset preserves these routing stamps and
 session modes while clearing both workspaces, outputs, jobs, citation dedupe,
@@ -136,6 +131,21 @@ truncation marker), so oversized structurally valid artifacts do not stall
 consolidation or readiness. The full summary remains on disk for retrieval.
 Inspect reports each writer's
 consolidation error and retry time independently of the session's read version.
+
+### OpenCode 2 memory panel
+
+Desktop (`src/v2/gui.tsx`) and terminal (`src/v2/tui.tsx`) share status and
+library RPC contracts. `src/v2/library.ts` lists published notes, recaps,
+skill entry files, and the version's reference documents. It reads pages
+from the filesystem; clients cannot browse arbitrary paths through this API.
+`src/v2/panel-library.ts` holds the search, paging, note, and selection state.
+
+Status, search and document reads **peek** at the conversation's version
+without stamping it. Saving a note uses the same store and note format as
+`memory_add_note` and stamps a conversation on first use. Home has no session
+ID and follows the configured default. Requests include the expected version
+so a stale view cannot save into a newly selected store. `dual_write` governs
+the background writers, not the library. See [panel controls](docs/usage.md#memory-panel).
 
 ---
 
@@ -168,7 +178,7 @@ OpenCode's hidden `title` agent reuses the real conversation `sessionID` and
 the hook does not receive `agent`, so title-generation is skipped by sniffing
 the title prompt already present in `system[]`.
 
-Limitations, both accepted:
+Cache and host limitations:
 
 - If opencode's own prompt prefix shifts (date, skills, MCP tool set), the
   prefix cache misses — same as any plugin hook.
@@ -233,8 +243,8 @@ classified external). The extractor gets no grant — inline transcript only.
 
 ### D3 — LLM calls for extraction/consolidation (`src/llm.ts`)
 
-The plugin SDK exposes no "make a model call" API and no provider credentials.
-**Workaround:** both phases spawn sub-agent sessions via opencode's HTTP API
+On OpenCode 1.x the plugin SDK exposes no direct model-call API.
+Both phases spawn sub-agent sessions via OpenCode's HTTP API
 (`session.create` + `session.prompt`), reusing opencode's auth/provider/usage
 stack with zero credentials in the plugin. This is close to codex's model — codex
 also spawns a configured model client for extraction. Reasoning pins stay Codex
@@ -246,7 +256,9 @@ helper session. That API accepts one prompt, without a separate system role or
 structured-output schema. The V2 shim prepends extraction instructions, then
 appends a task reminder and the requested memory-version schema after the
 historical transcript. Shared extraction parsing and validation check the JSON
-reply. Consolidation still uses a sandboxed helper session.
+reply. A missing final brace can be repaired when all required fields are
+present; other invalid JSON gets one shorter-recap attempt within the same
+time budget. Consolidation still uses a sandboxed helper session.
 
 OpenCode 2 extraction retries only exact host model-selection-unavailable errors
 and the OpenCode 2.1+ "Location plugins did not finish activating" timeout
@@ -258,16 +270,18 @@ Readiness waits and recovery appear in memory_inspect diagnostics. V1 is unchang
 
 #### Background model selection
 
-Precedence is plugin option (`extract_model` / `consolidation_model`) →
-available host config (`small_model` / `model`) → a model on the
-`memorize-extract` / `memorize` helper agent → host/provider default. The
-first two are passed explicitly and win over an agent-level override.
+Explicit plugin options (`extract_model` / `consolidation_model`) take precedence.
+For consolidation the plugin next tries the host's configured `model`, then
+leaves model selection to the helper session. For extraction on OpenCode 1.x
+it tries an explicitly configured `small_model`, then the helper's default.
+On OpenCode 2, extraction calls `generate.text` without a model reference
+when `extract_model` is unset; it does not select a helper agent.
 
 On OpenCode 2, a plugin option may list comma-separated fallbacks (a plugin
 addition; Codex takes one model per phase). OpenCode 1.x keeps only the first
 entry: its host retries quota errors for about 70 seconds per attempt before
 the plugin sees them. `withModelFallback` in `src/llm.ts` tries them in
-order, each in a fresh helper session. Every failure moves to the next model
+order, each with a fresh request (a fresh helper session on session-based paths). Failures move to the next model
 except cancellation, timeout, and a failed consolidator shutdown; that last
 case keeps the single-writer guarantee. Fallbacks share the job's time
 budget. A quota failure starts that model's one-hour backoff, so later jobs
@@ -276,12 +290,9 @@ off. The first non-quota failure decides the job's error. The quota
 classification, which keeps a stage-1 job pending without spending a retry,
 survives only when every attempted model ran out of quota.
 
-OpenCode 1.x's automatic small-model pick is internal to the host; the plugin
-can only use an explicitly configured `small_model`. OpenCode 2 has no
-general-purpose small-model field: legacy `small_model` config maps to the
-title agent. Its extraction therefore falls back to the helper session model
-unless `extract_model` is set; consolidation uses the configured `model`
-when available.
+OpenCode 2 has no general-purpose small-model field: its legacy `small_model`
+config maps to the title agent. Configure `extract_model` explicitly to use a
+specific model for memory.
 
 Reasoning effort selects `low` for extraction and `medium` for consolidation
 when listed. Otherwise the nearest effort on
@@ -312,19 +323,22 @@ authenticated client (`input.client`), which shares auth with the host:
   so memory-root extract/consolidate sessions are visible even beyond the
   first page (project-scoped `session.list` cannot see them).
 
-Trade-off accepted: discovery rides an experimental route (stable since
-1.17.x) rather than reading `opencode.db`. The only SQLite the plugin touches
-is its own `memory.db` (D5) — plugin-owned state with no API equivalent.
+OpenCode 1.x discovery depends on an experimental route rather than reading
+`opencode.db`. The only databases the plugin opens are its own `memory.db`
+and `memory_v2.db` (D5).
 
 #### OpenCode 2 discovery and citation handling
 
-The OpenCode 2 adapter lists sessions through a registered local service.
-Readiness uses `/api/info`, falling back to legacy `/api/status` and
+The OpenCode 2 adapter prefers the host context's global `session.list`.
+When that API is absent, it tries the registered local service. Service
+readiness uses `/api/info`, falling back to legacy `/api/status` and
 `/api/health` only when a route returns 404.
 A separate IDE `serve --port 0` process can use a healthy loopback service
 even when its PID differs from the service registration. A non-loopback PID
-mismatch is refused. Without a registered service, extraction is limited to
-conversations observed by this process; existing summary injection still works.
+mismatch is refused. When neither listing source is available, the adapter
+uses conversations observed by this process. Inspection reports the source
+(`context`, `service`, or `observed`) and a warning for limited discovery.
+Existing summary injection still works.
 
 OpenCode 2 can retain citation markup in persisted replies for native UI
 rendering. The adapter strips it before subsequent model calls, rather than
@@ -334,10 +348,10 @@ consolidation timestamps are kept separate from failed attempts.
 
 ### D5 — Separate plugin DB (`src/db.ts`)
 
-The plugin owns `memory.db` (its own schema + migrations); opencode's own
-database is never opened — not even read-only (see D4). No migration
-conflicts, no risk to opencode's data. Same isolation codex uses with its
-dedicated memories SQLite.
+Each memory writer has a plugin-owned SQLite database with its own jobs and
+outputs. `memory.db` also owns the shared session modes and version selections,
+including for Memory V2. Neither adapter opens OpenCode's conversation database
+(see D4).
 
 ### D6 — External-agent import via extensions
 
@@ -425,31 +439,14 @@ root" invariant. The extension approach is pure content.
 
 ## Known gaps vs codex (accepted trade-offs)
 
-| Gap                                               | Codex                                                                                    | This plugin                                                                                                                                                                                                                             | Mitigation                                                                                                                                                                         |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Network sandbox                                   | Seatbelt                                                                                 | Tool-permission deny on subagents                                                                                                                                                                                                       | `memorize*` deny `bash`/`webfetch`/`websearch`/`task`                                                                                                                              |
-| Consolidator FS scope                             | `WorkspaceWrite` limited to memory root                                                  | Sub-session `directory` = memory root → project-bound tools only see that tree; user projects need `external_directory` (denied)                                                                                                        | No shell/network; tool-permission sandbox, not process Seatbelt                                                                                                                    |
-| Token counting                                    | tiktoken                                                                                 | chars/4 estimate                                                                                                                                                                                                                        | Sufficient for the 2500-token cap                                                                                                                                                  |
-| Cache-stable injection                            | V2 `SystemContext.Source`                                                                | V1 hook + byte-identical append                                                                                                                                                                                                         | Content-addressed provider caches (D1)                                                                                                                                             |
-| LLM call API                                      | Internal model client                                                                    | HTTP API → subagent sessions                                                                                                                                                                                                            | Reuses opencode auth/usage (D3)                                                                                                                                                    |
-| Transcript access                                 | Direct rollout files (own format)                                                        | `session.messages` + `experimental.session.list`; `opencode.db` never read                                                                                                                                                              | Official surfaces only (D4)                                                                                                                                                        |
-| Git baseline                                      | gix / libgit2                                                                            | `isomorphic-git` (pure JS)                                                                                                                                                                                                              | No external binary; git bundled                                                                                                                                                    |
-| Hook stability                                    | N/A (core code)                                                                          | `experimental.*` V1 hooks may deprecate                                                                                                                                                                                                 | Migrate to V2 SDK if/when it exposes the seam                                                                                                                                      |
-| Rate-limit awareness                              | Provider rate-limit info (`min_rate_limit_remaining_percent`), fail open                 | Phase-1 30s anti-stampede plus an observed-quota circuit breaker (1h, scoped per configured model or phase default; a fallback chain is gated only when every model is backed off); quota failures do not burn stage-1 retries          | See `src/ratelimit.ts`; wire live provider quota when opencode exposes it                                                                                                          |
-| Plugin dispose / reload                           | N/A (in-process core)                                                                    | `dispose` aborts `pluginShutdownSignal` (extract) + phase-2 scope (consolidator), releases jobs without 1h backoff; best-effort `session.abort` on sub-sessions; startup reseeds helpers via paginated host-wide `experimental.session` | Signal-driven cancel unblocks both phases; host `session.abort` still best-effort for server-side cleanup. Cross-process lease may still run until expiry                          |
-| Per-instance state                                | Single process per home                                                                  | Both adapters reserve one effective home and one plugin configuration across live locations. The tool hook uses the originating location's MCP catalog.                                                                                 | Only the final location drains background work and releases the reservation.                                                                                                       |
-| Memory version lifetime                           | Thread-extension runtime state                                                           | Persistent per-session read-version stamp                                                                                                                                                                                               | New sessions follow config; resumed sessions retain their namespace                                                                                                                |
-| External-context pollution via codemode `fetch()` | Every external-context channel marks the thread (tool output flag, MCP calls, MCP hooks) | OpenCode2 codemode `fetch()` is a sandbox extension, not a tool, so `tool.execute.before` never fires and `disable_on_external_context` cannot see it. Inner codemode _tool_ calls (`websearch`, `webfetch`, MCP) are marked normally   | Accepted gap: no code-text heuristics (`fetch(` is too common a name). Revisit when OpenCode reports codemode web requests to plugins                                              |
-| Extraction model config (OpenCode2)               | Model client of the running thread                                                       | Extraction prefers the registered service's `generate.text`, which resolves models against the server's global config (no location parameter); a provider defined only in a project's config is unavailable there                       | Deliberate: memory is global, and the service call is cancellable. The plugin-location `ctx.generate.text` fallback applies only when no registered service offers `generate.text` |
-
----
-
-## Codex stability assessment
-
-Codex's memory system is young and still refactoring structurally (as of the
-pinned `codex_ref`, `memories/read/` and `ext/memories/` coexist mid-migration).
-The **architecture** (two-phase pipeline, citation loop, git baseline, on-disk
-artifacts) is stable; **storage layout and module boundaries** still move. The
-port copies the architecture, not codex's storage schema, so codex schema changes
-don't touch `memory.db`. Prompt/extraction improvements land in template files
-that can be updated independently — which is exactly what the drift script surfaces.
+| Concern                        | OpenCode adaptation and limits                                                                                                                                                                                                              |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sandboxing                     | Deny-first tool permissions replace Codex's process sandbox. The helper is limited to one memory workspace, including on OpenCode 2 where its session runs in the project location (D2).                                                    |
+| Injection                      | Stable text through host hooks keeps recall cacheable (D1). Memory V1 estimates tokens at four characters each; Memory V2 enforces its UTF-8 byte limit directly.                                                                           |
+| Host APIs                      | The adapters use host model calls and session APIs instead of reading rollout files or the OpenCode database (D3–D5). Both contracts are exercised in CI.                                                                                   |
+| Git baseline                   | `isomorphic-git` maintains a single baseline without a Git executable. Each replacement drops the previous snapshot; concurrent note edits remain visible to the next diff.                                                                 |
+| Capacity                       | Without live quota data, the plugin backs off for an hour after a capacity error, per model or phase default. A phase waits only if its whole chain is backed off. Capacity failures do not spend extraction retries.                       |
+| Reload and multiple locations  | All live locations in one process share a home and configuration. Closing the last one drains work. Cancellation releases jobs without normal failure backoff; a helper whose shutdown cannot be confirmed can hold its lease until expiry. |
+| Version selection              | A persisted session stamp replaces Codex's thread-extension runtime state. A resumed conversation retains its store after plugin reload.                                                                                                    |
+| External context               | Web and MCP tool calls are observable. A direct `fetch()` inside OpenCode 2 Code Mode does not emit a tool event, so `disable_on_external_context` cannot detect it.                                                                        |
+| Extraction provider visibility | OpenCode 2 prefers the registered service's cancellable `generate.text`; it resolves providers globally. The adapter uses location-context generation when the service API is unavailable.                                                  |

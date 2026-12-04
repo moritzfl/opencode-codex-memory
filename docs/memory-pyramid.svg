@@ -1,47 +1,91 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1300" viewBox="0 0 1800 1300" role="img" aria-labelledby="title description">
+  <title id="title">The Memory V1 pyramid: from summary to source</title>
+  <desc id="description">From least to most detail: the summary is supplied to the model when recall is on. The handbook, skills, and published session recaps are Markdown files the agent can look up. Full transcripts belong to OpenCode and supply evidence for extraction.</desc>
   <defs>
-    <marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#6b7280"/>
-    </marker>
+    <linearGradient id="summary" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop offset="0" stop-color="#7161D8"/><stop offset="1" stop-color="#4F40AE"/>
+    </linearGradient>
+    <style>
+      text { font-family: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; fill: #192536; }
+      .eyebrow { font-size: 21px; font-weight: 700; letter-spacing: 3px; }
+      .title { font-size: 76px; font-weight: 750; letter-spacing: -3px; }
+      .subtitle { font-size: 31px; fill: #44546A; }
+      .band { font-size: 34px; font-weight: 700; letter-spacing: -0.6px; text-anchor: middle; fill: #143F3B; }
+      .label { font-size: 35px; font-weight: 700; letter-spacing: -0.7px; }
+      .body { font-size: 26px; fill: #44546A; }
+      .path { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-size: 21px; fill: #526179; }
+      .guide { fill: none; stroke-width: 2; }
+      .legend { font-size: 25px; font-weight: 600; fill: #354358; }
+    </style>
   </defs>
-  <rect width="1280" height="720" fill="#ffffff"/>
 
-  <!-- left: two single-headed arrows -->
-  <line x1="175" y1="310" x2="175" y2="170" stroke="#6b7280" stroke-width="3.5" marker-end="url(#arrowhead)"/>
-  <text x="160" y="232" text-anchor="end" font-size="20" fill="#3a3f46">cheaper,</text>
-  <text x="160" y="259" text-anchor="end" font-size="20" fill="#3a3f46">less detail</text>
-  <line x1="175" y1="470" x2="175" y2="610" stroke="#6b7280" stroke-width="3.5" marker-end="url(#arrowhead)"/>
-  <text x="160" y="532" text-anchor="end" font-size="20" fill="#3a3f46">richer,</text>
-  <text x="160" y="559" text-anchor="end" font-size="20" fill="#3a3f46">more expensive</text>
+  <rect width="1800" height="1300" rx="36" fill="#F4F6F9"/>
+  <rect x="76" y="52" width="185" height="45" rx="22.5" fill="#E9E5FA"/>
+  <text x="169" y="82" text-anchor="middle" class="eyebrow" style="fill:#51439D">MEMORY V1</text>
+  <text x="76" y="188" class="title">The memory pyramid</text>
+  <text x="80" y="247" class="subtitle">Only the summary enters context automatically. Reading deeper adds detail and uses more context.</text>
 
-  <!-- pyramid bands: straight edges from apex (560,90) to base (200..920,630) -->
-  <!-- apex: Injected summary (red) -->
-  <polygon points="560,90 463,235 657,235" fill="#DD2E44"/>
-  <text x="560" y="181" text-anchor="middle" font-size="24" font-weight="bold" fill="#000000" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">Injected</text>
-  <text x="560" y="210" text-anchor="middle" font-size="24" font-weight="bold" fill="#000000" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">summary</text>
-  <!-- Handbook index (yellow) -->
-  <polygon points="463,235 397,335 723,335 657,235" fill="#FDCB58"/>
-  <text x="560" y="293" text-anchor="middle" font-size="24" font-weight="bold" fill="#000000" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">Handbook index</text>
-  <!-- Skills (green) -->
-  <polygon points="397,335 330,435 790,435 723,335" fill="#53B44A"/>
-  <text x="560" y="393" text-anchor="middle" font-size="24" font-weight="bold" fill="#000000" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">Skills</text>
-  <!-- Session recaps (blue) -->
-  <polygon points="330,435 264,535 856,535 790,435" fill="#4A90D9"/>
-  <text x="560" y="493" text-anchor="middle" font-size="24" font-weight="bold" fill="#000000" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">Session recaps</text>
-  <!-- Full transcripts (orange) -->
-  <polygon points="264,535 200,630 920,630 856,535" fill="#F4900C"/>
-  <text x="560" y="591" text-anchor="middle" font-size="26" font-weight="bold" fill="#000000" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">Full transcripts</text>
+  <rect x="64" y="303" width="1672" height="864" rx="32" fill="#FFF" stroke="#D7DEE7" stroke-width="2"/>
 
-  <!-- right: leader lines + annotations -->
-  <line x1="625" y1="175" x2="669" y2="175" stroke="#6b7280" stroke-width="2"/>
-  <text x="679" y="182" font-size="20" fill="#6b7280">always in context, size-capped</text>
-  <line x1="698" y1="285" x2="742" y2="285" stroke="#6b7280" stroke-width="2"/>
-  <text x="752" y="292" font-size="20" fill="#6b7280">actively searched</text>
-  <line x1="765" y1="385" x2="809" y2="385" stroke="#6b7280" stroke-width="2"/>
-  <text x="819" y="392" font-size="20" fill="#6b7280">procedures, loaded on demand</text>
-  <line x1="831" y1="485" x2="875" y2="485" stroke="#6b7280" stroke-width="2"/>
-  <text x="885" y="492" font-size="20" fill="#6b7280">per-conversation reference</text>
-  <line x1="896" y1="575" x2="940" y2="575" stroke="#6b7280" stroke-width="2"/>
-  <text x="950" y="582" font-size="20" fill="#6b7280">immutable raw evidence —</text>
-  <text x="950" y="606" font-size="20" fill="#6b7280">owned by the host app</text>
+  <!-- Each guide connects one band to its explanation. -->
+  <g class="guide">
+    <path d="M555 471 H918" stroke="#ACA2DA"/>
+    <path d="M633 613 H918 M708 753 H918 M783 893 H918" stroke="#91BDB5"/>
+    <path d="M860 1033 H918" stroke="#A8B4C3"/>
+  </g>
+  <circle cx="918" cy="471" r="6" fill="#6655BE"/>
+  <g fill="#4A8279">
+    <circle cx="918" cy="613" r="6"/><circle cx="918" cy="753" r="6"/><circle cx="918" cy="893" r="6"/>
+  </g>
+  <circle cx="918" cy="1033" r="6" fill="#738398"/>
+
+  <!-- Rounded slices share one silhouette. Color groups the layers by how they are used. -->
+  <path d="M488 361 Q494 350 500 361 L589 524 Q595 535 582 535 H406 Q393 535 399 524 Z" fill="url(#summary)"/>
+  <text x="494" y="499" class="band" style="font-size:28px;fill:#FFF">Summary</text>
+
+  <path d="M398 553 H590 Q597 553 601 560 L658 665 Q664 676 651 676 H337 Q324 676 330 665 L387 560 Q391 553 398 553 Z"
+        fill="#DEF0EB" stroke="#9CCBC1" stroke-width="2"/>
+  <text x="494" y="626" class="band">Handbook</text>
+
+  <path d="M321 693 H667 Q674 693 678 700 L735 805 Q741 816 728 816 H260 Q247 816 253 805 L310 700 Q314 693 321 693 Z"
+        fill="#C5E5DC" stroke="#8CBFB3" stroke-width="2"/>
+  <text x="494" y="766" class="band">Skills</text>
+
+  <path d="M244 833 H744 Q751 833 755 840 L812 945 Q818 956 805 956 H183 Q170 956 176 945 L233 840 Q237 833 244 833 Z"
+        fill="#A6D4C9" stroke="#79B0A3" stroke-width="2"/>
+  <text x="494" y="906" class="band">Session recaps</text>
+
+  <path d="M167 973 H821 Q828 973 832 980 L889 1085 Q895 1096 882 1096 H106 Q93 1096 99 1085 L156 980 Q160 973 167 973 Z"
+        fill="#E7EBF0" stroke="#A2AEBE" stroke-width="2"/>
+  <text x="494" y="1046" class="band" style="fill:#344458">Full transcripts</text>
+
+  <!-- In the prompt, on demand, and source data are distinguishable without color. -->
+  <text x="964" y="453" class="label">Start with the essentials</text>
+  <text x="964" y="493" class="body">A short profile, preferences, and pointers.</text>
+  <text x="964" y="530" class="path">memory_summary.md</text>
+
+  <text x="964" y="595" class="label">Find the right task</text>
+  <text x="964" y="635" class="body">Search decisions and keywords by task family.</text>
+  <text x="964" y="672" class="path">MEMORY.md</text>
+
+  <text x="964" y="735" class="label">Repeat a procedure</text>
+  <text x="964" y="775" class="body">Follow the steps of a learned workflow.</text>
+  <text x="964" y="812" class="path">skills/&lt;name&gt;/SKILL.md</text>
+
+  <text x="964" y="875" class="label">Check what happened</text>
+  <text x="964" y="915" class="body">Read one session’s evidence and outcome.</text>
+  <text x="964" y="952" class="path">rollout_summaries/</text>
+
+  <text x="964" y="1015" class="label">Return to the source</text>
+  <text x="964" y="1055" class="body">OpenCode keeps the chat. Extraction reads it.</text>
+  <text x="964" y="1092" class="path">Outside the memory workspace</text>
+
+  <g class="legend">
+    <circle cx="91" cy="1233" r="10" fill="#6655BE"/>
+    <text x="116" y="1242">Supplied when recall is on</text>
+    <circle cx="697" cy="1233" r="10" fill="#71AD9F"/>
+    <text x="722" y="1242">Available on demand</text>
+    <circle cx="1268" cy="1233" r="10" fill="#92A0B1"/>
+    <text x="1293" y="1242">Owned by OpenCode</text>
+  </g>
 </svg>

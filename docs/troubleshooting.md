@@ -2,11 +2,10 @@
 
 [Documentation home](../README.md#start-here)
 
-Start by asking the agent to run **`memory_inspect`** or open
-**`/memory-inspect`** in the OpenCode 2 terminal or Desktop UI.
-These checks are read-only. After correcting a failure, choose the
-relevant **Retry** action or ask the agent to run **`memory_retry`**.
-The panel and tools report the result.
+On OpenCode 2, open **`/memory-inspect` → Activity** for the current status
+and recovery actions. On any supported host, ask the agent to run
+**`memory_inspect`**. Both checks are read-only. To see the files that are
+already available to the conversation, use **Library**.
 
 ## Memory has not appeared yet
 
@@ -15,6 +14,13 @@ sessions need six hours of inactivity, extraction processes up to two
 sessions per pass, and consolidation has its own six-hour cooldown.
 OpenCode must be running for background work to happen. Sessions with
 nothing durable to retain can produce no output.
+
+First check **All projects · Memory V1/V2** in Library. In V2, no handbook
+or Skills filter is expected: open **Memory summary** under **All**.
+If **Activity** shows stored recaps but the library is empty, check when
+consolidation last ran. Extraction saves records to the database; a
+consolidation pass publishes the selected recaps to the library. You can
+save a **New note** immediately, even in an empty store.
 
 In `memory_inspect`, check:
 
@@ -31,17 +37,17 @@ In `memory_inspect`, check:
 | `config_warnings`, effective options                                                                        | What configuration actually took effect                                                                                                                           |
 | `agent_config` and agent health                                                                             | Whether memory helpers have the required setup and permissions                                                                                                    |
 
-To try a shorter wait, set the plugin option `min_rollout_idle_hours: 1`
-(the minimum) and restart the server. On OpenCode 2, **Consolidate now** skips
-the consolidation cooldown but still respects session eligibility.
+To try a shorter wait, set `min_rollout_idle_hours: 1` (the minimum) and
+[apply the config](configuration.md#apply-and-verify-changes). In **Activity**,
+**Consolidate now** skips the consolidation cooldown but still respects session
+eligibility.
 
 ## Common symptoms
 
 | Symptom                                                                     | Check or action                                                                                                                                                                                                                                                                             |
 | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Config changed, but behavior did not                                        | Verify the options are inside the plugin entry and restart the server, including a shared or IDE-managed server. Inspect effective values and warnings.                                                                                                                                     |
+| Config changed, but behavior did not                                        | Check the plugin's effective options and warnings. Put options inside the plugin entry and [apply the config](configuration.md#apply-and-verify-changes) on the server you're connected to.                                                                                                 |
 | Switched to Memory V2, but still see Memory V1                              | Start a new conversation. Existing sessions keep the memory version selected on their first memory use, even across restarts.                                                                                                                                                               |
-| No `MEMORY.md` in `memories_v2/`                                            | Expected: Memory V2 uses a summary and recaps, without a handbook.                                                                                                                                                                                                                          |
 | Memory V2 summary starts with `v1`                                          | That first line is the summary **file-format marker**, not the selected memory behavior. Check `read_version` instead.                                                                                                                                                                      |
 | `v2_ready` stays false                                                      | Read `v2_not_ready_reason` and `v2_summary_bytes`. Memory V2 needs a readable, valid summary and one successful consolidation consuming at least 20 distinct sessions by default. See [readiness](memory-versions.md#2-check-readiness-and-the-new-summary).                                |
 | `discovery` failed or the panel says **Unavailable**                        | Check OpenCode's server as described below. Existing memory can still be recalled.                                                                                                                                                                                                          |
@@ -49,20 +55,31 @@ the consolidation cooldown but still respects session eligibility.
 | Extraction errors mention rate limits or usage limits                       | Check `provider_capacity_backoff` and retry times. Capacity errors retry after about an hour when quota returns; `other_exhausted` indicates other exhausted failures. On OpenCode 2, add [backup models](configuration.md#backup-models) to keep learning while one model is out of quota. |
 | Consolidation never completes                                               | Read each writer's `pipeline_v1_phase2_last_error` / `pipeline_v2_phase2_last_error` and agent health. Failed artifacts leave workspace changes for a later retry.                                                                                                                          |
 | Codex sharing uses the wrong store                                          | Exchange follows `$CODEX_HOME/config.toml` `memories.version`, not a `--profile` file, project config, or `codex -c` override. See [Integrations](integrations.md).                                                                                                                         |
-| Retrieval tools are missing, or the agent says they are not in this runtime | Check `use_memories` and `dedicated_tools`. On OpenCode 2 they are normal tools, not tools inside `execute`. Maintenance tools remain available. Restart the server after upgrading the plugin.                                                                                             |
+| Extraction says the model returned an incomplete or invalid recap           | The original conversation is intact. Check the extraction model in **Activity**. If the error repeats, choose another `extract_model`, then **Retry extraction**.                                                                                                                           |
+| Retry is unavailable                                                        | Read the reason beside the action in **Activity**. Let active jobs finish, allow the affected conversation to go idle, or wait for the provider's retry time, as indicated.                                                                                                                 |
+| Retrieval tools are missing, or the agent says they are not in this runtime | Check `use_memories` and `dedicated_tools`. On OpenCode 2 these are ordinary tools outside `execute`. `memory_inspect`, `memory_mode`, and `memory_retry` remain available.                                                                                                                 |
+
+### Desktop panel is missing or says “Memory unavailable”
+
+Desktop 2.4.2 or newer loads the panel from the server it runs. Select that
+server and check **Settings → Extensions → Plugins**. The plugin must be
+configured globally and its Desktop UI enabled. If the panel opens but can't
+connect, choose **Try connection again**. ACP and browser clients can use
+the [memory tools](usage.md#tools-the-agent-can-use) without a panel.
 
 ## Check OpenCode's server
 
-On **OpenCode 2**, check and, if needed, restart the shared service:
+On **OpenCode 2**, check the shared service:
 
 ```sh
 opencode service status
-opencode service restart
 ```
 
-If an IDE manages a separate OpenCode server, restart that server after a
-plugin/config change. Without a registered service, learning can be limited
-to conversations seen by that server; existing memory can still be recalled.
+Use `opencode service restart` if the shared service is unhealthy. If an IDE
+manages a separate server, check that process instead. When neither the
+plugin context nor a registered service supplies a global session list,
+learning can be limited to conversations seen by this process. Existing
+memory can still be recalled.
 
 On **OpenCode 1.x**, restart OpenCode and confirm that you are using a
 [supported version](../README.md#install). Check `memory_inspect` for any
@@ -77,11 +94,15 @@ launch it as a standalone Node application.
    and [changelog](../CHANGELOG.md).
 2. Change only the package pin in your existing plugin entry, for example
    `opencode-codex-memory@0.13.1`. Keep your options.
-3. Restart the OpenCode server and check memory status.
+3. [Apply the configuration](configuration.md#apply-and-verify-changes) and
+   check memory status.
 
-OpenCode caches installed package specs. A bare `opencode-codex-memory`
-entry does not reliably refresh itself to the latest release. Use an explicit
-published version; an unpublished pin causes installation to fail.
+On current **OpenCode 2**, an exact pin stays fixed. To follow stable releases
+automatically, use `opencode-codex-memory@latest` in the same entry. A bare
+`opencode-codex-memory` stays on its installed version until you request an
+update. `opencode plugin check` reports available updates;
+`opencode plugin update opencode-codex-memory` updates an eligible package,
+but does not advance an exact pin. See [OpenCode's plugin update rules](https://opencode.ai/docs/plugins#manage).
 
 An optional helper command is available at
 [`commands/update-plugins.md`](commands/update-plugins.md). Copy it to

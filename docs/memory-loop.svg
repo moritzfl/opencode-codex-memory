@@ -1,4 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="title description">
+  <title id="title">Citations feed the next consolidation</title>
+  <desc id="description">Citations credit identifiable source sessions. Their usage counts help determine which records are selected for the next update.</desc>
   <defs>
     <marker id="looparrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 0 L 10 5 L 0 10 z" fill="#8a8f98"/>
@@ -22,7 +24,7 @@
   <rect x="407" y="767" width="210" height="130" rx="26" fill="#E8F6E6" stroke="#53B44A" stroke-width="5"/>
   <text x="512" y="798" text-anchor="middle" font-size="13" letter-spacing="1.2" fill="#53B44A">PHASE 2</text>
   <text x="512" y="828" text-anchor="middle" font-size="22" font-weight="bold" fill="#3a3f46">Ranking and</text>
-  <text x="512" y="854" text-anchor="middle" font-size="22" font-weight="bold" fill="#3a3f46">pruning</text>
+  <text x="512" y="854" text-anchor="middle" font-size="22" font-weight="bold" fill="#3a3f46">selection</text>
 
   <!-- left: injected summary artifact -->
   <rect x="82" y="467" width="260" height="130" rx="26" fill="#ffffff" stroke="#c5c9ce" stroke-width="3"/>
@@ -40,7 +42,6 @@
   <path d="M 232 432 A 300 300 0 0 1 369 288" fill="none" stroke="#8a8f98" stroke-width="5" marker-end="url(#looparrow)"/>
 
   <!-- center caption -->
-  <text x="512" y="510" text-anchor="middle" font-size="24" fill="#8a8f98">the memory finds out</text>
-  <text x="512" y="542" text-anchor="middle" font-size="24" fill="#8a8f98">which notes were</text>
-  <text x="512" y="574" text-anchor="middle" font-size="24" fill="#8a8f98">worth writing</text>
+  <text x="512" y="522" text-anchor="middle" font-size="24" fill="#6b7280">Reuse influences</text>
+  <text x="512" y="554" text-anchor="middle" font-size="24" fill="#6b7280">what stays in memory.</text>
 </svg>

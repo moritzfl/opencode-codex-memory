@@ -20,11 +20,12 @@ The plugin works with its default settings; no extra memory configuration is nee
 
 ### 1. Add the plugin for your OpenCode version
 
-Run `opencode --version` if you are unsure which version you use. Add the entry
+Run `opencode --version` if you are unsure which version you use. If your 2.x
+executable is named `opencode2`, use that name in the commands below. Add the entry
 to your existing global `~/.config/opencode/opencode.jsonc` or `opencode.json`
 (under `$XDG_CONFIG_HOME/opencode` if set). Keep your other settings and plugins.
 
-**OpenCode 2.x**
+**OpenCode 2.x** (2.0.3 or newer)
 
 ```jsonc
 {
@@ -42,20 +43,18 @@ to your existing global `~/.config/opencode/opencode.jsonc` or `opencode.json`
 }
 ```
 
-Keep a published package version pinned as shown. See
-[Updating the plugin](./docs/troubleshooting.md#updating-the-plugin) when a
-new release is available.
+The examples pin a specific [npm release](https://www.npmjs.com/package/opencode-codex-memory).
+On current OpenCode 2, use `opencode-codex-memory@latest` instead if you want
+[automatic plugin updates](./docs/troubleshooting.md#updating-the-plugin).
 
-### 2. Restart OpenCode and check status
+<a id="2-restart-opencode-and-check-status"></a>
 
-On OpenCode 2, run:
+### 2. Check that memory is available
 
-```sh
-opencode service restart
-```
-
-On OpenCode 1.x, restart OpenCode. If an IDE or another app manages your
-OpenCode server, restart that server too.
+On OpenCode 2, saving the config reloads it. On OpenCode 1.x, restart the
+process that runs OpenCode, including the server if you connect through an
+IDE. See [apply and verify changes](./docs/configuration.md#apply-and-verify-changes)
+if the plugin doesn't appear.
 
 Start a conversation and ask **“Check my memory status.”** The agent can run
 `memory_inspect` to show progress and any warnings.
@@ -64,6 +63,7 @@ in the OpenCode 2 terminal UI and in OpenCode Desktop 2.4.2 or later. Find a
 saved note or revisit a conversation recap. Memory V1 includes a handbook and
 learned skills; Memory V2 keeps learned guidance in its summary. The current
 conversation’s learning switch stays in reach; diagnostics live in **Activity**.
+Both memory versions work on both supported OpenCode generations.
 
 **Desktop · Memory V1**
 
@@ -80,15 +80,15 @@ after **6 hours of inactivity**, and consolidation combines learned material
 into memory. The work runs in the background while OpenCode is running;
 an empty memory immediately after installation is normal.
 
+To try memory immediately, open **Library → New note** on OpenCode 2 or ask
+**“Remember that I deploy this project with `make release`.”** The note is
+searchable as soon as it is saved. The summary changes on a later
+consolidation.
+
 In a later conversation, try:
 
 - “What do you know about how I work?”
 - “What was I working on in this repo last week?”
-- “Remember that I deploy this project with `make release`.”
-
-Explicit “remember this” requests save a note immediately; a later
-consolidation integrates it into the summary. You can
-[check progress or pause learning](./docs/usage.md) at any time.
 
 Memory is **global across projects**. Project-specific details carry context
 about where they came from, while general preferences can follow you into a

@@ -49,9 +49,10 @@ runtime. Those are fine **only** when they are deliberate and recorded as a
 
 ## Development
 
-CI uses Bun `1.4.4` (pinned in `package.json`) and Node.js `26.13.1` with
-npm `11.20.0`. Bun `1.3.14` is the minimum build version. npm packs the plugin
-and installs it into a clean consumer for the smoke test.
+Use the Bun version in [`package.json`](package.json) (`packageManager`) and
+the Node.js version in the [CI workflow](.github/workflows/ci.yml)
+(`NODE_VERSION`). The minimum supported Bun is in `engines.bun`. The smoke
+test packs the plugin with npm and installs it into a clean consumer.
 
 ```bash
 bun install --frozen-lockfile
@@ -102,11 +103,13 @@ bun run live:e2e       # full write pipeline (Phase 1 + 2 + closed loop)
   `note:` in `codex-map.yaml` first; `tests/prompts.test.ts` guards the
   citation/tool/placeholder contracts.
 - Every agent shipped in `opencode.json` must start its permissions with
-  `"*": "deny"` and allow only the built-in opencode file tools it needs.
-  Shell, network, task delegation, IDE, and MCP tools must remain denied;
-  `tests/agents.test.ts` enforces this sandbox.
-- On each opencode release: `bun run contract` (OpenAPI + hook surface), then
-  prefer `bun run live:e2e` before bumping `@opencode-ai/plugin`.
+  `"*": "deny"`. The consolidator may use only the file tools it needs; the
+  OpenCode 1.x extractor may use only `StructuredOutput`. OpenCode 2
+  extraction is a tool-less generation call. Shell, network, delegation, IDE,
+  and MCP tools remain denied. See `tests/agents.test.ts` and `tests/v2-agents.test.ts`.
+- For host SDK updates, run both contract checks. For panel changes, check
+  Desktop and terminal with both memory versions. Include a V1 conversation
+  under a V2 default and a normal V2 workspace with no handbook or skills.
 
 ## Documentation
 

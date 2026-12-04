@@ -12,4 +12,4 @@ Follow these steps exactly:
 4. Compare using semver and present a table with plugin, pinned version, published target, and status. A pin ahead of the published target is not an update and must not be downgraded. If nothing is outdated, report that and stop.
 5. Ask which updates to apply (all, none, or a subset). Do NOT edit anything before confirmation.
 6. Update only confirmed pins in the file that defined them. Preserve formatting, entry order, plugin options, and unrelated settings. Do not convert the OpenCode config format as part of a version update.
-7. Remind me to restart the OpenCode server: `opencode service restart` for OpenCode 2's shared service, or restart OpenCode 1.x / an IDE-managed server as appropriate.
+7. Report the changed pins. OpenCode 2 watches the global config; if an update is not visible and the installed CLI offers `reload`, suggest `opencode reload` on the server in use. On OpenCode 1.x, restart the process that runs the plugin.

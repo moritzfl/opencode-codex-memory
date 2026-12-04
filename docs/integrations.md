@@ -11,15 +11,16 @@ have learned. Both are off by default.
 | Codex CLI sharing  | Import, export, or both   | Memory V1 and Memory V2 |
 | Claude Code import | Claude Code → this plugin | Memory V1 and Memory V2 |
 
-With dual-write enabled, both writers import, but only the configured read
-version exports to the shared Codex destination.
-A Memory V2 writer folds the copies into its summary and does not create a
-handbook. Claude imports run for each active writer.
+With dual-write enabled, both writers import. Only the writer selected by
+the plugin's `version` option exports to Codex, regardless of which version
+a particular conversation reads. A Memory V2 writer folds imports into its
+summary.
 
 Examples on this page are **plugin options**. Put them in the
 [options object in your config](configuration.md#where-to-put-options),
-then restart its server. Leave background learning enabled for import and
-export to run as part of consolidation.
+then [apply the config](configuration.md#apply-and-verify-changes). Leave
+background learning enabled: copies are exchanged during consolidation,
+not when you open Library or save the configuration.
 
 ## Sharing memory with the Codex CLI
 
@@ -89,15 +90,15 @@ Check `memory_inspect` for each writer's resolved path and `codex_interop` statu
 
 ### Stop Codex sharing
 
-Set `import` and/or `export` back to `false`, or remove `codex_interop`, and
-restart OpenCode. This stops future exchange. Already consolidated memories
-remain, and existing staging copies are left on disk. The last export in
-Codex remains there until Codex consolidates it away or you remove it there.
+Set the direction you want to stop (`import` or `export`) to `false`, or remove
+`codex_interop` to stop both. Apply the config. Previously merged memories and
+staging copies remain on each side.
 
-To remove local import staging too, first turn import off, then delete
-`extensions/codex_import/` under the Memory V1 workspace. Keep import off or
-the next pass will recreate it. A later consolidation can then remove
-entries supported only by those missing imports.
+To remove local import staging too, first turn import off. Then remove only
+`extensions/codex_import/` under each workspace that imported it (`memories/`,
+`memories_v2/`, or both). A later consolidation in each active store can
+remove entries supported only by those copies. This does not change Codex's
+original files.
 
 ## Importing memory from Claude Code
 
@@ -150,7 +151,7 @@ be combined with Codex sharing; each has its own staging directory.
 ### Stop or narrow Claude import
 
 To stop all further import, set `enabled: false` or remove `claude_import`,
-then restart OpenCode. Already merged memory and staging copies remain.
+then apply the config. Already merged memory and staging copies remain.
 
 To remove staging copies too, turn import off first, then delete
 `extensions/external_agent_import/` from each memory workspace that imported

@@ -40,12 +40,17 @@ Memory is historical context. The agent is instructed to verify facts that
 may have changed when verification is useful, and to distinguish recalled
 information from currently confirmed behavior.
 
+For a question such as “What did we decide last week?”, `memory_search` can
+limit results to dated recaps and explicit notes. Undated documents such as
+the handbook do not appear in a date-filtered search.
+
 ## Save or correct a note
 
-Say “Remember that I deploy this project with `make release`.” With the default
-tools enabled, the agent saves a small note using `memory_add_note`; the next
-consolidation integrates it into memory. This is useful even before automatic
-learning has processed your first session.
+On OpenCode 2, open **Library → New note**, enter up to 4,000 characters, and
+save. Or say “Remember that I deploy this project with `make release`.” With
+the default tools enabled, the agent saves a note using `memory_add_note`.
+Either way, you can find it immediately, even before your first session has
+been processed.
 
 For a correction, be explicit: “Update your memory: we now use `bun test`, not
 `npm test`, in this repo.” The correction is recorded as a note for the
@@ -62,7 +67,7 @@ shows the current session's memory version, both pipelines' progress when
 present, effective options, resolved storage paths, recent errors, and config
 warnings. Checking status does not start learning.
 
-### Memory panel
+## Memory panel
 
 On **OpenCode 2**, open **`/memory-inspect`** or choose **Inspect memory** from
 the command palette. The panel works with both memory implementations and
@@ -75,56 +80,65 @@ appear here too.
   Desktop can load its GUI. The panel appears in sessions on Desktop’s own
   server. **Inspect memory** from Home opens the global view.
 - **Terminal:** A compact **Memory** indicator appears in the sidebar.
-- **ACP, browser, and OpenCode 1.x:** Use the [recovery tools](#tools-the-agent-can-use).
+- **ACP, browser, and OpenCode 1.x:** Ask the agent to use the
+  [memory tools](#tools-the-agent-can-use).
 
 The panel opens to **Library**. In a conversation, **Learn from this
 conversation** stays at the top of every view. Click its switch, or press
 `l` in the terminal, to change just that conversation. The preference is
 saved across restarts. If global learning is paused, the header says so.
 
-- **Library:** Search the text of saved notes, learned skills and session
-  recaps. Filter by kind or open the memory summary and, in Memory V1, the
-  handbook. **Memory V2** keeps learned guidance in its summary. Its filters
-  are **All**, **Notes** and **Recaps**. If that store already contains an older
-  skill file, it remains readable in All and search as a **Saved skill file**.
-  Open a result to read it; a note or recap can take you back to its
-  source conversation. In Desktop sessions, **Add to draft** quotes the open
-  item (the current page for long documents) without sending a message.
-- **New note** saves a reminder or correction directly. It appears in Notes
-  immediately; a later consolidation can fold it into the summary. Browsing
-  doesn't call a model or change learning preferences. The library uses the
-  conversation's selected memory version, or the configured default from Home.
-- **Activity:** View progress, retry a failed extraction or consolidation,
-  or choose **Consolidate now**. Desktop shows per-version progress, context
-  usage and setup under **Details**; terminal shows them below the recovery
-  actions. Status stays visible while you browse.
-- **Settings:** Manage recall and learning for **all projects** or reset
-  memory. The two global switches last until the server restarts.
+| View         | Use it to…                                                                 |
+| ------------ | -------------------------------------------------------------------------- |
+| **Library**  | Find and read memory, open a source conversation, or save a note.          |
+| **Activity** | Check what the writers are doing, see what's blocking a retry, or run one. |
+| **Settings** | Change recall or learning for all projects, or confirm a reset.            |
 
-After addressing an error, use **Retry extraction** to reprocess a batch of
-eligible failed conversations, including ones that ran out of attempts.
-You don't need to send another chat message. **Retry consolidation** retries
-a failed memory update without running extraction. Both actions use the
-current background models and show progress and the result in the panel.
-When more than one batch is ready, **Retry all eligible (N)** processes it in
-bounded batches. Each failed job is attempted at most once per run. The panel
-separates conversations ready to retry from ones that still need to go idle.
+### Find something in the library
 
-Manual retries skip the usual failure delay. They still respect learning
-preferences, session eligibility, work already running, and provider rate
-limits. If a provider is still rate-limited, wait for the delay to end.
-[Backup models](configuration.md#backup-models) can help on future runs.
-Recovered recaps are saved for consolidation; **Consolidate now** can
-publish them sooner.
+The version beside **All projects** is the store you're browsing: the
+conversation's selected version, or the configured default from Home.
+Browsing and searching don't call a model or select a version for the
+conversation. Search matches text inside published items, including long
+documents; it does not search chat transcripts or unpublished extractions.
 
-The recap count is the **total stored**, not a count of unconsolidated sessions.
-**Queued** can appear right after a successful consolidation if another
-extraction finishes after the run's input snapshot. An activity or idle
-event can start another run after the cooldown ends. A **retry** follows a
-failed attempt and has its own delay. Extraction and consolidation have
-separate status rows in the terminal, with errors under **Diagnostic details**.
+- **Memory V1:** Open the summary or handbook from **All**, or filter by
+  **Notes**, **Skills**, or **Recaps**.
+- **Memory V2:** Open the summary from **All** for learned guidance; filter
+  by **Notes** or **Recaps**. If an older skill file exists in this store,
+  it remains readable in **All** and search as a **Saved skill file**.
 
-Terminal keyboard controls:
+When a note or recap includes a source, choose **Open source conversation**
+to return to the chat. On Desktop, **Add to draft** (or **Add page to draft**
+for a long document) quotes it without sending a message. **Copy path** copies
+its path relative to the memory workspace. **New note** saves directly to this
+library, including when automatic learning or agent recall is off.
+
+### Check activity or recover from a failure
+
+**Activity** shows progress for extraction and consolidation. On Desktop,
+expand **Details** for each writer's progress, context usage, and setup.
+In the terminal, scroll below the recovery actions. Choose an action based on
+what you want to do:
+
+| Action                     | When to use it                                                                                                                     |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **Consolidate now**        | Process eligible sessions and update the library without waiting for the normal consolidation cooldown.                            |
+| **Retry extraction**       | Retry one batch of failed conversations, including eligible jobs that ran out of attempts. Use a different chat so they stay idle. |
+| **Retry all eligible (N)** | Retry multiple ready batches. Each failed job is attempted at most once per run.                                                   |
+| **Retry consolidation**    | Retry a failed memory update without repeating extraction.                                                                         |
+
+Retries use the current background models and skip the ordinary failure
+delay. The panel explains if learning is paused, another job is active, or
+a provider is still rate-limited. Sessions must still meet the
+[idle and age limits](configuration.md#frequency-and-retention). A successful
+extraction saves a recap for the next consolidation.
+
+The recap count is the **total stored**, not the number waiting for
+consolidation. **Queued** can appear just after a successful run if another
+extraction finished after that run selected its inputs.
+
+### Terminal keyboard controls
 
 | Key                               | Action                                                                                |
 | --------------------------------- | ------------------------------------------------------------------------------------- |
@@ -149,41 +163,36 @@ and keyboard hints stay visible in smaller terminals. While a change is being
 applied, its control shows **Saving…** or **Starting…**. A lost connection keeps
 the last known status visible and pauses controls until a refresh succeeds.
 
-The panel offers the [learning and recall controls](#pause-learning-or-recall)
-below, plus **Consolidate now**. This processes eligible sessions and updates
-memory without waiting for the usual consolidation cooldown. Learning must be
-enabled, sessions must still meet the [idle and age limits](configuration.md#frequency-and-retention),
-and retry limits still apply. The panel reports whether memory updated, had
-nothing to consolidate, or is still waiting for a retry or provider limit.
+### Reset memory
 
-**Reset memory** erases all learned memory and notes, like `memory_reset`.
-On Desktop, expand **Reset memory** in **Settings** to find the button and confirmation.
+Open **Settings → Reset memory**. On Desktop, expand the section and confirm.
 In the terminal, press Enter once to arm it and again to confirm; moving the
-selection cancels.
-On OpenCode 2, reset is a panel-only action. Restoring learning for a
-polluted session requires approval, even if learning was disabled in between.
-On older hosts without plugin permission prompts, use the panel to restore it.
-
-If Desktop shows **Memory unavailable**, choose **Try connection again**.
-If it persists, see [Troubleshooting](troubleshooting.md).
+selection cancels. Reset clears learned memory and notes in **both** stores.
+See [what reset preserves](storage-and-privacy.md#editing-deleting-and-resetting).
 
 ## Pause learning or recall
 
 Learning from a conversation and using existing memory are separate controls:
 
-| Goal                                             | Control                                                                                                                                                                                                              |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Exclude this conversation from future extraction | Ask the agent to use `memory_mode` with `mode: "disabled"`. On OpenCode 2, turn off **Learn from this conversation**.                                                                                                |
-| Allow this conversation to be learned again      | Use `memory_mode` with `mode: "enabled"`, or turn **Learn from this conversation** back on. Re-enabling a session excluded for external context needs your approval (OpenCode 1.x) or the panel toggle (OpenCode 2). |
-| Pause background learning globally               | Set the plugin option `generate_memories: false`. OpenCode 2 also has a runtime **Learn from sessions** toggle.                                                                                                      |
-| Stop injecting and looking up existing memory    | Set `use_memories: false`. OpenCode 2 also has a runtime **Use memories** toggle.                                                                                                                                    |
-| Stop both learning and recall                    | Set both `generate_memories` and `use_memories` to `false`.                                                                                                                                                          |
+| Goal                                             | Control                                                                                                                                                                                                                |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Exclude this conversation from future extraction | Ask the agent to use `memory_mode` with `mode: "disabled"`. On OpenCode 2, turn off **Learn from this conversation**.                                                                                                  |
+| Allow this conversation to be learned again      | Use `memory_mode` with `mode: "enabled"`, or turn **Learn from this conversation** back on. A session previously marked for external context needs your approval. If the host cannot prompt, use the OpenCode 2 panel. |
+| Pause background learning globally               | Set the plugin option `generate_memories: false`. OpenCode 2 also has a runtime **Learn from sessions** toggle.                                                                                                        |
+| Stop injecting and looking up existing memory    | Set `use_memories: false`. OpenCode 2 also has a runtime **Use memories** toggle.                                                                                                                                      |
+| Stop both learning and recall                    | Set both `generate_memories` and `use_memories` to `false`.                                                                                                                                                            |
 
 The two global panel toggles last until the server restarts. Use the
 [configuration file](configuration.md) for persistent settings. Per-session
 learning modes persist across restarts and apply to both memory writers.
-On OpenCode 2, pausing learning lets the current batch or consolidation finish.
-It stops new batches from starting, including consolidation after an extraction.
+A conversation first prompted while global learning is off starts with its
+own learning mode disabled. Resuming global learning does not opt that
+conversation in; turn **Learn from this conversation** back on or use
+`memory_mode` to include it.
+
+On OpenCode 2, pausing learning lets the current batch or consolidation
+finish. It stops new batches from starting, including consolidation after an
+extraction.
 
 Disabling a session controls future extraction; it does not immediately erase
 already consolidated information or hide existing memory from the conversation.

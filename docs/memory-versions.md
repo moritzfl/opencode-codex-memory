@@ -12,14 +12,6 @@ behavior to OpenCode, with adaptations for OpenCode's plugin APIs.
 **Memory V1 is this plugin's default; Memory V2 is opt-in.** Both work on
 OpenCode 1.x and 2.x. Choose based on how you want memory to behave.
 
-Codex changed its own default on **2026-10-22**
-([#56211](https://github.com/openai/codex/pull/56211), `a390571745`): a fresh
-profile — Codex's memory feature enabled, no `memories/` directory, no explicit
-`memories.version`, and `memories.dual_write` not `false` — now starts on
-Memory V2. Existing Memory V1 workspaces and explicit version selections stay
-on Memory V1. This plugin deliberately keeps Memory V1 as its default; set
-`"version": "v2"` to opt in.
-
 Both versions learn from past sessions in the background, inject a small
 summary, and keep their data locally. Their difference is how they turn
 individual requests into long-term guidance.
@@ -39,7 +31,12 @@ across tasks. Neither version makes memory a guarantee of current facts.
 
 Keep Memory V1 if its recall suits you. Consider Memory V2 if memory keeps
 applying one-off instructions to unrelated work. For an illustrated explanation
-of the underlying changes, see [the design comparison](how-ai-memory-works.md#two-versions-v1-and-v2).
+of the underlying changes, see [the design comparison](how-ai-memory-works.md#memory-v1-and-memory-v2).
+
+**If you also use Codex CLI:** its [fresh-profile default changed to V2](https://github.com/openai/codex/pull/56211)
+on 2026-10-22 when memory is enabled, no `memories/` directory exists, no
+`memories.version` is set, and `memories.dual_write` is not `false`. An explicit
+Codex version wins. This plugin keeps V1 as its default independently.
 
 ## How reading and learning are selected
 
@@ -53,10 +50,16 @@ one or both versions learn in the background:
 | `"version": "v2", "dual_write": true`  | Memory V2         | Both versions              |
 | `"version": "v2", "dual_write": false` | Memory V2         | Memory V2                  |
 
-This table assumes `generate_memories: true`. Each conversation keeps the
-memory version selected on its first memory use, even across server restarts.
-Its summary, retrieval tools, explicit notes, and citation tracking all use
-that same workspace. **Start a new conversation after switching versions.**
+This table assumes `generate_memories: true`. A conversation normally records
+its version on the first prompt; saving a note from it can select its store
+earlier. Its summary, retrieval tools, explicit notes, and citations keep
+using that workspace across restarts. **Start a new conversation after
+switching versions** to use the new default.
+
+Browsing or searching in [Library](usage.md#memory-panel) does not lock in
+a version, and `memory_inspect` only reports the selection. The label beside
+**All projects** names the store for the current conversation. Home shows
+the configured default.
 
 Dual-write means both pipelines learn independently from eligible conversation
 history. It adds model calls; it does not copy or convert the existing Memory
@@ -77,13 +80,14 @@ Add these fields to your existing plugin options, using the
 }
 ```
 
-Restart OpenCode's server as described in [setup](../README.md#2-restart-opencode-and-check-status).
-Continue working normally while both pipelines learn.
+[Apply the configuration](configuration.md#apply-and-verify-changes), then
+continue working normally while both pipelines learn.
 
 ### 2. Check readiness and the new summary
 
-Ask the agent to run `memory_inspect`, or open `/memory-inspect` in OpenCode 2's
-terminal UI. **`v2_ready: true`** means:
+Ask the agent to run `memory_inspect`, or open **`/memory-inspect` → Activity**
+in the OpenCode 2 terminal or Desktop (expand **Details** on Desktop).
+**`v2_ready: true`** means:
 
 - Memory V2 currently has a valid summary; and
 - at least one successful Memory V2 consolidation consumed **20 distinct
@@ -131,15 +135,16 @@ Change the options to:
 }
 ```
 
-Restart the server and start a **new conversation**. Run `memory_inspect`
+Apply the config and start a **new conversation**. Run `memory_inspect`
 there to verify `read_version: v2`. Older conversations retain their original
-memory version.
+selection. In a V2 Library, **All**, **Notes**, and **Recaps** are the expected
+filters: learned procedures live in the summary, so no Skills folder is needed.
 
 ### 4. Choose whether to keep both writers
 
 Keep `dual_write: true` while evaluating Memory V2 if you want Memory V1 to
 continue learning too. Once you want only Memory V2 to learn, set
-`dual_write: false` and restart the server.
+`dual_write: false` and apply the config.
 
 **Codex CLI imports** and [Claude Code import](integrations.md) both run for
 each active writer. A Memory V2 writer receives copies under its extensions
@@ -157,13 +162,13 @@ eligible session history, set these plugin options:
 }
 ```
 
-Restart the server and begin a new conversation. There is no readiness gate
+Apply the config and begin a new conversation. There is no readiness gate
 that prevents using Memory V2. Its summary may initially be empty; existing
 Memory V1 files are kept in their separate workspace.
 
 ## Switch back to Memory V1
 
-Set `version: "v1"`, restart the server, and start a new conversation. Leave
+Set `version: "v1"`, apply the config, and start a new conversation. Leave
 `dual_write: true` if you still want both versions to learn; use `false` if
 you want only Memory V1 learning.
 
@@ -179,8 +184,9 @@ for an inactive store resumes when its writer is enabled again.
 - Disabled/polluted session flags apply to both writers.
 - Deleting a session removes its extracted records from both stores and queues
   forgetting; consolidated text is updated on a later pass.
-- `memory_reset` clears **both** memory workspaces and their learned state. It
-  preserves session modes and per-session memory-version selections.
+- **Reset memory** in the OpenCode 2 panel (`memory_reset` on OpenCode 1.x)
+  clears **both** memory workspaces and their learned state. Session modes
+  and per-session memory-version selections are preserved.
 
 See [Storage and privacy](storage-and-privacy.md) before backing up, moving,
 or resetting a store.

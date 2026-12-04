@@ -1,4 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="840" viewBox="0 0 1280 840" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="840" viewBox="0 0 1280 840" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="title description">
+  <title id="title">Memory V1 files and database</title>
+  <desc id="description">The database holds extracts, usage counts, and job state. Recaps, handbook, skills, summary, and explicit notes are files. Git holds one replaceable baseline.</desc>
   <defs>
     <marker id="farrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 0 L 10 5 L 0 10 z" fill="#6b7280"/>
@@ -6,7 +8,7 @@
   </defs>
   <rect width="1280" height="840" fill="#ffffff"/>
 
-  <text x="40" y="36" font-size="18" letter-spacing="1.5" fill="#8a8f98">ON DISK</text>
+  <text x="40" y="36" font-size="18" letter-spacing="1.5" fill="#6b7280">MEMORY V1 ON DISK</text>
   <text x="40" y="58" font-size="16" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#6b7280">~/.local/share/opencode/</text>
 
   <!-- ===== memory.db ===== -->
@@ -22,8 +24,8 @@
   <text x="210" y="236" text-anchor="middle" font-size="15" font-weight="bold" fill="#3a3f46">jobs · session_meta</text>
   <text x="210" y="256" text-anchor="middle" font-size="13" fill="#6b7280">lease · enabled / polluted</text>
 
-  <text x="210" y="300" text-anchor="middle" font-size="13" fill="#8a8f98">Read path never queries this file.</text>
-  <text x="210" y="320" text-anchor="middle" font-size="13" fill="#8a8f98">Search is markdown only.</text>
+  <text x="210" y="300" text-anchor="middle" font-size="13" fill="#6b7280">Session settings choose the store.</text>
+  <text x="210" y="320" text-anchor="middle" font-size="13" fill="#6b7280">Search reads the Markdown files.</text>
 
   <rect x="56" y="344" width="308" height="80" rx="10" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
   <text x="210" y="376" text-anchor="middle" font-size="14" font-weight="bold" fill="#3a3f46">candidate pool</text>
@@ -46,7 +48,7 @@
 
   <rect x="520" y="148" width="342" height="56" rx="10" fill="#E3F0FA" stroke="#4A90D9" stroke-width="2"/>
   <text x="540" y="172" font-size="16" font-weight="bold" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#3a3f46">rollout_summaries/</text>
-  <text x="540" y="192" font-size="13" fill="#6b7280">recaps · one file per session · Phase 2 reads only</text>
+  <text x="540" y="192" font-size="13" fill="#6b7280">one published recap per selected session</text>
 
   <rect x="870" y="148" width="350" height="56" rx="10" fill="#ffffff" stroke="#c5c9ce" stroke-width="2"/>
   <text x="890" y="172" font-size="16" font-weight="bold" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#3a3f46">raw_memories.md</text>
@@ -83,7 +85,7 @@
   <text x="890" y="558" font-size="12" fill="#6b7280">ephemeral · not committed</text>
 
   <rect x="520" y="580" width="700" height="36" rx="10" fill="#ffffff" stroke="#c5c9ce" stroke-width="2"/>
-  <text x="540" y="604" font-size="14" font-weight="bold" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#3a3f46">.git/  baseline after each successful Phase 2</text>
+  <text x="540" y="604" font-size="14" font-weight="bold" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#3a3f46">.git/  one baseline, replaced after consolidation</text>
 
   <!-- publish: stage1 → recaps -->
   <line x1="364" y1="176" x2="518" y2="176" stroke="#6b7280" stroke-width="3" marker-end="url(#farrow)"/>

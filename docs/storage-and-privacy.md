@@ -29,9 +29,10 @@ macOS, Linux, and Windows.
 ```
 
 Memory V2 files are used when that version is enabled; you do not need both
-workspaces to start with the default Memory V1. Both can also contain working
-files, an internal `.git/` for change tracking, and additional skills or
-extension resources. Explicit notes live under `extensions/ad_hoc/notes/`.
+workspaces to start with Memory V1. Both can contain working files, an
+internal `.git/` baseline, and explicit notes under `extensions/ad_hoc/notes/`.
+Memory V2 normally has no `skills/` or `MEMORY.md`; learned guidance lives in
+its summary. An older skill file can still be read from **All** in the library.
 
 **Memory V2 still needs `memory.db`** because it holds shared session modes
 and memory-version selections. Do not remove it just because you selected
@@ -59,9 +60,9 @@ for more context.
 
 ## Backup and restore
 
-The databases and workspaces belong together. Restoring only Markdown or
-only a database can leave learned content, job state, and change history out
-of sync.
+The databases and workspaces belong together. The internal `.git/` holds a
+single baseline that is replaced after consolidation. It does **not** keep a
+recoverable history. To restore an older state, you need a separate backup.
 
 1. Stop every OpenCode server using this memory home, including any shared
    background service or IDE-managed process.
@@ -113,18 +114,20 @@ inside the sandbox. Use `home` instead of symlinking `memories/` or
 
 ## Editing, deleting, and resetting
 
-You can read and edit memory files yourself. Consolidation uses workspace
-changes to incorporate edits and remove knowledge whose supporting evidence
-has disappeared. These updates happen on a later consolidation pass, not
-instantly throughout every file. For everyday corrections,
-[ask the agent to save a correction note](usage.md#save-or-correct-a-note).
+For everyday corrections, [save a correction note](usage.md#save-or-correct-a-note).
+You can also edit generated guidance directly. The next consolidation sees
+changes since its baseline. Deleting a published recap alone does not erase
+its extracted record: the publisher can recreate the file. Deleting the
+source conversation in OpenCode removes its extracted records from both
+stores. If a writer had used the record, a later pass updates the derived
+guidance. Explicit notes are separate files and survive deletion of the chat.
 
-Ask the agent to run **`memory_reset`** when you want to start over; OpenCode
-asks you to approve it. On OpenCode 2, use **Reset memory** in the
-[memory panel](usage.md#memory-panel) instead. Reset clears learned state and **both Memory V1 and Memory V2
-workspaces**, including their internal Git history. It preserves session
-learning modes and per-session memory-version selections. It does not delete
-OpenCode conversations or memories in Codex CLI or Claude Code.
+To start over, use **Settings → Reset memory** in the OpenCode 2
+[memory panel](usage.md#reset-memory). On OpenCode 1.x, ask the agent to run
+**`memory_reset`** and approve the prompt. Reset clears learned state and
+**both memory workspaces**, including explicit notes and the internal
+baselines. It preserves session learning modes and memory-version selections.
+It does not delete OpenCode conversations or memories in Codex CLI or Claude Code.
 
 Reset can refuse to run while consolidation is active or when a memory root
 is a symlink. Check the reported reason before retrying. If learning remains
@@ -140,17 +143,18 @@ memory become context for ordinary OpenCode replies. These calls use your
 existing OpenCode providers and credentials; the plugin has no credentials
 or remote memory service of its own.
 
-- **Redaction:** transcripts and extracted records pass through secret
-  redaction for API keys, tokens, passwords, and private keys. Explicit notes
-  are stored as dictated; manually written memory is not a substitute for
-  keeping secrets out of notes.
+- **Redaction:** the plugin masks recognizable secret patterns in extraction
+  input and output. This is best effort. Explicit notes are stored as written,
+  and imported files are copied without redaction. Their contents can reach the
+  consolidation model and, if incorporated into recall, your chat model.
 - **Restricted learning agents:** the extractor receives its transcript inline
   and can only return structured output. The consolidator can use file tools
   within the memory workspace. Shell, network, IDE, and MCP tools are denied
   to the learning agents.
 - **External context:** sessions using web search, fetch, or MCP tools remain
   eligible by default. Set `disable_on_external_context: true` if you want
-  those sessions excluded from learning.
+  those sessions excluded from learning. A direct `fetch()` inside OpenCode 2
+  Code Mode is not reported as a tool call and does not trigger this flag.
 
 Codex CLI sharing and Claude Code import are optional and off by default.
 Their file exchanges are described under [Integrations](integrations.md).

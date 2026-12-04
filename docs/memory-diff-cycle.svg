@@ -1,4 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="660" viewBox="0 0 1280 660" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="660" viewBox="0 0 1280 660" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="title description">
+  <title id="title">One baseline per memory workspace</title>
+  <desc id="description">Consolidation compares notes, removed sources, and human edits with the last successful snapshot. A validated update replaces the previous baseline.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 0 L 10 5 L 0 10 z" fill="#6b7280"/>
@@ -33,9 +35,9 @@
   <!-- arrow: panel -> queues -->
   <line x1="584" y1="310" x2="648" y2="310" stroke="#6b7280" stroke-width="3" marker-end="url(#arrow)"/>
 
-  <!-- phase 1: the three diff queues -->
+  <!-- Three uses of the same workspace diff during consolidation. -->
   <rect x="652" y="178" width="206" height="224" rx="16" fill="#FCE8EA" stroke="#DD2E44" stroke-width="3"/>
-  <text x="755" y="200" text-anchor="middle" font-size="13" letter-spacing="1.2" fill="#DD2E44">PHASE 1</text>
+  <text x="755" y="200" text-anchor="middle" font-size="13" letter-spacing="1.2" fill="#a32438">WORKSPACE DIFF</text>
   <rect x="665" y="212" width="180" height="50" rx="10" fill="#ffffff" stroke="#c5c9ce" stroke-width="2"/>
   <rect x="676" y="221" width="22" height="28" rx="3" fill="#ffffff" stroke="#c5c9ce" stroke-width="2"/>
   <line x1="681" y1="234" x2="693" y2="234" stroke="#c5c9ce" stroke-width="2"/>
@@ -73,5 +75,5 @@
         fill="none" stroke="#6b7280" stroke-width="3" marker-end="url(#arrow)"/>
 
   <!-- label -->
-  <text x="676" y="590" text-anchor="middle" font-size="22" fill="#3a3f46">every few hours</text>
+  <text x="676" y="590" text-anchor="middle" font-size="22" fill="#3a3f46">The next pass compares against this snapshot.</text>
 </svg>

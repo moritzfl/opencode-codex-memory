@@ -39,7 +39,7 @@ via the drift script before proposing structural changes.
 
 ## Conventions
 
-- `./gradlew` is not used here. Dev commands: `bun install`, `bun test`,
+- Dev commands: `bun install --frozen-lockfile`, `bun test`,
   `bun run typecheck`, `bun run format`, `bun run format:check`, `bun run build`,
   `bun run smoke`, `bun run contract`.
   Live host checks (need `.env` with `OPENCODE_LIVE_API_KEY` /
@@ -52,7 +52,8 @@ via the drift script before proposing structural changes.
   template, read its mapping `note:` in `codex-map.yaml` and re-apply the listed
   adaptations; `tests/prompts.test.ts` fails on contract breaks.
 - Every agent shipped in `opencode.json` must use an allowlist: `"*": "deny"`
-  first, followed only by the built-in opencode file tools it requires. Never
+  first. The consolidator allows only the file tools it needs; the V1 extractor
+  allows only `StructuredOutput` to return its result. Never
   allow shell, network, task delegation, IDE, or MCP tools; that is the sandbox
   (D2), and `tests/agents.test.ts` enforces it.
 - opencode2 support lives in `src/v2/` and reuses the V1 pipeline via a
@@ -63,12 +64,14 @@ via the drift script before proposing structural changes.
   covers write/patch; `tests/v2-agents.test.ts` enforces it);
   `bun run contract:v2` must pass alongside `bun run contract`. The package
   `./tui` export is `src/tui.ts` (OpenCode 1.18.29+ requires `default.tui()` and
-  must not import the V2 TUI SDK). The sidebar itself is `src/v2/tui.tsx`
-  (RPC in `src/v2/status-rpc.ts`), lazy-loaded from that wrapper's
+  must not import the V2 TUI SDK). The terminal panel is `src/v2/tui.tsx`,
+  lazy-loaded from that wrapper's
   `setup()`: `setup()` must only claim slots (Solid-scoped APIs like
   `keymap.layer` belong in slot components), the TUI bundle may import only
   `@opencode/plugin/tui` + `solid-js` + `@opentui/solid`, and `bun run build`
-  compiles the JSX via `scripts/build-tui.ts`.
+  compiles the JSX via `scripts/build-tui.ts`. Desktop uses `src/v2/gui.tsx`
+  and the `./gui-experimental` export. The clients share `status-rpc.ts`,
+  `library-rpc.ts`, and `panel-library.ts` under `src/v2/`.
 
 ## Packaging & releases
 
@@ -79,12 +82,11 @@ via the drift script before proposing structural changes.
   runs automatically at prepack, gating `npm pack`/`npm publish`.
 - npm versions are immutable: fix a broken release by bumping the patch
   version, never by re-publishing.
-- opencode installs npm plugins once into `~/.cache/opencode/packages/<spec>/`
-  and never re-resolves while `node_modules/` exists there; delete those dirs
-  to pick up a new release. To test the packed artifact without publishing:
-  `npm pack`, install the tarball into a scratch dir, and point a test
-  config's `plugin` at the installed directory (`file://...`) — or install it
-  into the cache dir and use the bare npm spec.
+- Exact npm pins stay fixed. For current OpenCode 2 update behavior, see
+  [Updating the plugin](docs/troubleshooting.md#updating-the-plugin).
+  To test a release before publishing, run `npm pack`, install the tarball
+  into a scratch directory, and point an isolated config's `plugins` (2.x)
+  or `plugin` (1.x) at that installed directory. No host cache edits are needed.
 
 ## Commit hygiene
 

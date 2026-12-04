@@ -46,9 +46,10 @@ object**, not at the top level of OpenCode's config.
 
 ### Apply and verify changes
 
-Restart the OpenCode server after editing its config. For OpenCode 2's shared
-service, run `opencode service restart`; for OpenCode 1.x or an IDE-managed
-server, restart the process that runs OpenCode.
+On **OpenCode 2**, save the global config; the server watches it. On current
+versions you can also run `opencode reload` against the server you use.
+The supported 2.0.3 host reloads on save but has no `reload` command.
+On **OpenCode 1.x**, restart OpenCode (or the process serving your IDE).
 
 Ask the agent to run `memory_inspect`. It reports effective values after
 parsing, numeric clamping, and fallback, plus warnings about malformed or
@@ -74,10 +75,11 @@ with `provider/model` IDs available in your OpenCode setup:
 }
 ```
 
-If unset, consolidation uses your configured OpenCode `model`; extraction
-uses OpenCode's default for its helper session. On OpenCode 1.x, an explicitly
-configured `small_model` is used for extraction first. When upgrading to
-OpenCode 2, set `extract_model` if you want to keep that cheaper model.
+If unset, consolidation uses your configured OpenCode `model` when available.
+On OpenCode 2, extraction uses the host's default for text generation; configure
+its provider globally so the shared service can resolve it. On OpenCode 1.x,
+extraction uses an explicitly configured `small_model`, then the helper's
+default. Set `extract_model` to keep the same cheaper model when switching hosts.
 
 ### Backup models
 
@@ -126,6 +128,10 @@ a second independent learning pipeline and therefore additional model calls.
 To stop both learning and recall, set both `generate_memories` and
 `use_memories` to `false`. To exclude just one conversation from future
 extraction, use [session controls](usage.md#pause-learning-or-recall).
+These settings govern the agent and background jobs. You can still browse or
+save a note yourself in the OpenCode 2 [Library](usage.md#memory-panel).
+The external-context option detects web and MCP **tool calls**; on OpenCode 2
+it cannot see a direct `fetch()` inside Code Mode.
 
 ## Memory version
 

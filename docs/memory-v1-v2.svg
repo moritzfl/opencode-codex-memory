@@ -1,92 +1,110 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="860" viewBox="0 0 1280 860" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1380" viewBox="0 0 1800 1380" role="img" aria-labelledby="title description">
+  <title id="title">The memory pyramids: Memory V1 and Memory V2</title>
+  <desc id="description">From top to bottom, V1 has an injected summary, a handbook, skills, session recaps, and full transcripts. V2 has an injected summary containing the learned guidance, session recaps, and full transcripts. Only the summaries are supplied automatically when recall is on. The transcripts belong to OpenCode. V1 is the plugin default; V2 is opt-in. Both accept explicit notes.</desc>
   <defs>
-    <marker id="varrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#6b7280"/>
-    </marker>
+    <linearGradient id="summary" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop offset="0" stop-color="#7161D8"/><stop offset="1" stop-color="#4F40AE"/>
+    </linearGradient>
+    <style>
+      text { font-family: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; fill: #192536; }
+      .eyebrow { font-size: 21px; font-weight: 700; letter-spacing: 3px; fill: #51439D; }
+      .title { font-size: 76px; font-weight: 750; letter-spacing: -3px; }
+      .subtitle { font-size: 31px; fill: #44546A; }
+      .card { fill: #FFF; stroke: #D7DEE7; stroke-width: 2; }
+      .version { font-size: 44px; font-weight: 700; letter-spacing: -1px; }
+      .badge { font-size: 23px; font-weight: 600; text-anchor: middle; fill: #44546A; }
+      .band { font-size: 33px; font-weight: 700; letter-spacing: -0.6px; text-anchor: middle; fill: #143F3B; }
+      .summary-label { font-size: 28px; fill: #FFF; }
+      .step { font-size: 22px; font-weight: 700; letter-spacing: 2px; fill: #44546A; }
+      .body { font-size: 28px; fill: #192536; }
+      .file { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-size: 22px; fill: #526179; }
+      .legend { font-size: 25px; font-weight: 600; fill: #354358; }
+    </style>
+    <!-- Both pyramids rest on the same host-owned source. Coordinates are relative to the tip. -->
+    <g id="transcripts">
+      <path d="M-266 382 H266 Q273 382 278 389 L315 440 Q321 449 310 449 H-310 Q-321 449 -315 440 L-278 389 Q-273 382 -266 382 Z"
+            fill="#E7EBF0" stroke="#A2AEBE" stroke-width="2"/>
+      <text x="0" y="426" class="band" style="fill:#344458">Full transcripts</text>
+    </g>
   </defs>
-  <rect width="1280" height="860" fill="#ffffff"/>
 
-  <text x="320" y="42" text-anchor="middle" font-size="22" font-weight="bold" fill="#3a3f46">Memory V1 — default</text>
-  <text x="320" y="66" text-anchor="middle" font-size="15" fill="#6b7280">anticipate the user through a handbook</text>
-  <text x="960" y="42" text-anchor="middle" font-size="22" font-weight="bold" fill="#3a3f46">Memory V2 — opt-in</text>
-  <text x="960" y="66" text-anchor="middle" font-size="15" fill="#6b7280">write task history; do not invent standing rules</text>
+  <rect width="1800" height="1380" rx="36" fill="#F4F6F9"/>
+  <rect x="76" y="48" width="296" height="45" rx="22.5" fill="#E9E5FA"/>
+  <text x="224" y="78" text-anchor="middle" class="eyebrow">MEMORY VERSIONS</text>
+  <text x="76" y="181" class="title">The two memory pyramids</text>
+  <text x="80" y="239" class="subtitle">V1’s summary points to a handbook. V2’s summary carries the guidance itself. Both accept explicit notes.</text>
 
-  <!-- ===== v1 pyramid (left) ===== -->
-  <polygon points="320,88 248,188 392,188" fill="#DD2E44"/>
-  <text x="320" y="158" text-anchor="middle" font-size="15" font-weight="bold" fill="#000000" stroke="#ffffff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Injected summary</text>
+  <g id="v1">
+    <rect x="64" y="286" width="820" height="995" rx="32" class="card"/>
+    <text x="108" y="356" class="version">Memory V1</text>
+    <rect x="650" y="312" width="188" height="45" rx="22.5" fill="#EDF0F5"/>
+    <text x="744" y="342" class="badge">Plugin default</text>
 
-  <polygon points="248,188 200,258 440,258 392,188" fill="#FDCB58"/>
-  <text x="320" y="232" text-anchor="middle" font-size="15" font-weight="bold" fill="#000000" stroke="#ffffff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Handbook MEMORY.md</text>
+    <g transform="translate(474 373)">
+      <path d="M-5 8 Q0 -1 5 8 L87 121 Q93 130 82 130 H-82 Q-93 130 -87 121 Z" fill="url(#summary)"/>
+      <text x="0" y="114" class="band summary-label">Summary</text>
 
-  <polygon points="200,258 152,328 488,328 440,258" fill="#53B44A"/>
-  <text x="320" y="302" text-anchor="middle" font-size="15" font-weight="bold" fill="#000000" stroke="#ffffff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Skills</text>
+      <path d="M-96 144 H96 Q103 144 108 151 L145 202 Q151 211 140 211 H-140 Q-151 211 -145 202 L-108 151 Q-103 144 -96 144 Z"
+            fill="#DEF0EB" stroke="#9CCBC1" stroke-width="2"/>
+      <text x="0" y="188" class="band">Handbook</text>
 
-  <polygon points="152,328 104,398 536,398 488,328" fill="#4A90D9"/>
-  <text x="320" y="372" text-anchor="middle" font-size="15" font-weight="bold" fill="#000000" stroke="#ffffff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Session recaps</text>
+      <path d="M-153 224 H153 Q160 224 165 231 L202 282 Q208 291 197 291 H-197 Q-208 291 -202 282 L-165 231 Q-160 224 -153 224 Z"
+            fill="#C5E5DC" stroke="#8CBFB3" stroke-width="2"/>
+      <text x="0" y="268" class="band">Skills</text>
 
-  <polygon points="104,398 56,468 584,468 536,398" fill="#F4900C"/>
-  <text x="320" y="442" text-anchor="middle" font-size="15" font-weight="bold" fill="#000000" stroke="#ffffff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Full transcripts</text>
+      <path d="M-210 303 H210 Q217 303 222 310 L259 361 Q265 370 254 370 H-254 Q-265 370 -259 361 L-222 310 Q-217 303 -210 303 Z"
+            fill="#A6D4C9" stroke="#79B0A3" stroke-width="2"/>
+      <text x="0" y="347" class="band">Session recaps</text>
+      <use href="#transcripts"/>
+    </g>
 
-  <!-- ===== v2 pyramid (right) ===== -->
-  <polygon points="960,88 888,188 1032,188" fill="#DD2E44"/>
-  <text x="960" y="148" text-anchor="middle" font-size="15" font-weight="bold" fill="#000000" stroke="#ffffff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Injected summary</text>
-  <text x="960" y="168" text-anchor="middle" font-size="13" font-weight="bold" fill="#000000" stroke="#ffffff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">= the memory</text>
+    <path d="M108 850 H840" stroke="#D7DEE7" stroke-width="2"/>
+    <text x="108" y="894" class="step">EXTRACT</text>
+    <text x="108" y="931" class="body">Read a filtered conversation. Keep raw takeaways</text>
+    <text x="108" y="966" class="body">and a recap of what happened.</text>
+    <text x="108" y="1020" class="step">CONSOLIDATE</text>
+    <text x="108" y="1057" class="body">Group related tasks in a handbook and turn</text>
+    <text x="108" y="1092" class="body">repeatable workflows into skills.</text>
+    <text x="108" y="1128" class="file">MEMORY.md + memory_summary.md</text>
+    <text x="108" y="1173" class="step">RECALL</text>
+    <text x="108" y="1210" class="body">Search the handbook, then open a skill or a recap</text>
+    <text x="108" y="1245" class="body">when the task calls for more detail.</text>
+  </g>
 
-  <polygon points="888,188 840,258 1080,258 1032,188" fill="#ffffff" stroke="#FDCB58" stroke-width="3" stroke-dasharray="8 6"/>
-  <text x="960" y="228" text-anchor="middle" font-size="15" font-weight="bold" fill="#9ca3af">Handbook dropped</text>
-  <text x="960" y="248" text-anchor="middle" font-size="12" fill="#9ca3af">no MEMORY.md · no raw_memories.md</text>
+  <g id="v2">
+    <rect x="916" y="286" width="820" height="995" rx="32" class="card"/>
+    <text x="960" y="356" class="version">Memory V2</text>
+    <rect x="1571" y="312" width="119" height="45" rx="22.5" fill="#EDF0F5"/>
+    <text x="1630.5" y="342" class="badge">Opt-in</text>
 
-  <polygon points="840,258 792,328 1128,328 1080,258" fill="#53B44A"/>
-  <text x="960" y="302" text-anchor="middle" font-size="15" font-weight="bold" fill="#000000" stroke="#ffffff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Skills</text>
+    <g transform="translate(1326 373)">
+      <path d="M-5 8 Q0 -1 5 8 L145 202 Q151 211 140 211 H-140 Q-151 211 -145 202 Z" fill="url(#summary)"/>
+      <text x="0" y="142" class="band summary-label">Summary</text>
+      <text x="0" y="177" text-anchor="middle" style="font-size:23px;fill:#FFF">Learned guidance</text>
 
-  <polygon points="792,328 744,398 1176,398 1128,328" fill="#4A90D9"/>
-  <text x="960" y="372" text-anchor="middle" font-size="15" font-weight="bold" fill="#000000" stroke="#ffffff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Session recaps</text>
+      <path d="M-153 224 H153 Q160 224 165 231 L259 361 Q265 370 254 370 H-254 Q-265 370 -259 361 L-165 231 Q-160 224 -153 224 Z"
+            fill="#A6D4C9" stroke="#79B0A3" stroke-width="2"/>
+      <text x="0" y="308" class="band">Session recaps</text>
+      <use href="#transcripts"/>
+    </g>
 
-  <polygon points="744,398 696,468 1224,468 1176,398" fill="#F4900C"/>
-  <text x="960" y="442" text-anchor="middle" font-size="15" font-weight="bold" fill="#000000" stroke="#ffffff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">Full transcripts</text>
+    <path d="M960 850 H1692" stroke="#D7DEE7" stroke-width="2"/>
+    <text x="960" y="894" class="step">EXTRACT</text>
+    <text x="960" y="931" class="body">Keep only a recap, prioritizing the user’s words.</text>
+    <text x="960" y="966" class="body">“Show a plan for this edit” stays with this task.</text>
+    <text x="960" y="1020" class="step">CONSOLIDATE</text>
+    <text x="960" y="1057" class="body">Keep preferences the user states as defaults</text>
+    <text x="960" y="1092" class="body">or that recur across different tasks.</text>
+    <text x="960" y="1128" class="file">memory_summary.md · 4 sections · target: 9,000 bytes</text>
+    <text x="960" y="1173" class="step">RECALL</text>
+    <text x="960" y="1210" class="body">Use the summary directly. Open a recap when</text>
+    <text x="960" y="1245" class="body">its evidence could change the answer.</text>
+  </g>
 
-  <!-- column divider -->
-  <line x1="640" y1="80" x2="640" y2="478" stroke="#e5e7eb" stroke-width="2"/>
-
-  <!-- ===== bottom: three jobs ===== -->
-  <text x="40" y="520" font-size="13" letter-spacing="1.4" fill="#8a8f98">WHAT EACH JOB DOES</text>
-
-  <rect x="40" y="536" width="380" height="292" rx="14" fill="#ffffff" stroke="#c5c9ce" stroke-width="2"/>
-  <text x="230" y="568" text-anchor="middle" font-size="16" font-weight="bold" fill="#3a3f46">Extract</text>
-  <text x="56" y="600" font-size="14" fill="#6b7280">v1  dump the transcript</text>
-  <text x="80" y="622" font-size="14" fill="#6b7280">→ raw takeaways + recap</text>
-  <line x1="56" y1="640" x2="404" y2="640" stroke="#e5e7eb" stroke-width="1"/>
-  <text x="56" y="668" font-size="14" fill="#6b7280">v2  spend the budget on humans</text>
-  <text x="80" y="690" font-size="14" fill="#6b7280">→ recap only (no raw memory)</text>
-  <text x="80" y="712" font-size="14" fill="#6b7280">task history, not a user profile</text>
-  <text x="80" y="734" font-size="13" fill="#8a8f98">“show the plan for this” is not</text>
-  <text x="80" y="754" font-size="13" fill="#8a8f98">“the user prefers plans”</text>
-  <text x="80" y="776" font-size="13" fill="#8a8f98">standing prefs wait for Phase 2</text>
-  <text x="80" y="796" font-size="13" fill="#8a8f98">and need repeated evidence</text>
-
-  <rect x="450" y="536" width="380" height="292" rx="14" fill="#ffffff" stroke="#c5c9ce" stroke-width="2"/>
-  <text x="640" y="568" text-anchor="middle" font-size="16" font-weight="bold" fill="#3a3f46">Consolidate</text>
-  <text x="466" y="600" font-size="14" fill="#6b7280">v1  merge into a handbook</text>
-  <text x="490" y="622" font-size="14" fill="#6b7280">+ a tiny injected index</text>
-  <line x1="466" y1="640" x2="814" y2="640" stroke="#e5e7eb" stroke-width="1"/>
-  <text x="466" y="668" font-size="14" fill="#6b7280">v2  rewrite memory_summary.md</text>
-  <text x="490" y="690" font-size="14" fill="#6b7280">only · under 10k bytes</text>
-  <text x="490" y="712" font-size="14" fill="#6b7280">four required headings</text>
-  <text x="490" y="734" font-size="13" fill="#8a8f98">preferences only if stated as a</text>
-  <text x="490" y="754" font-size="13" fill="#8a8f98">default or seen across tasks</text>
-  <text x="490" y="776" font-size="13" fill="#8a8f98">everything else is a dated</text>
-  <text x="490" y="796" font-size="13" fill="#8a8f98">pointer to an exact recap file</text>
-
-  <rect x="860" y="536" width="380" height="292" rx="14" fill="#ffffff" stroke="#c5c9ce" stroke-width="2"/>
-  <text x="1050" y="568" text-anchor="middle" font-size="16" font-weight="bold" fill="#3a3f46">Remember</text>
-  <text x="876" y="600" font-size="14" fill="#6b7280">v1  summary → search handbook</text>
-  <text x="900" y="622" font-size="14" fill="#6b7280">→ open 1–2 recaps if pointed</text>
-  <line x1="876" y1="640" x2="1224" y2="640" stroke="#e5e7eb" stroke-width="1"/>
-  <text x="876" y="668" font-size="14" fill="#6b7280">v2  summary is already context</text>
-  <text x="900" y="690" font-size="14" fill="#6b7280">open a recap only if extra</text>
-  <text x="900" y="712" font-size="14" fill="#6b7280">evidence would change the answer</text>
-  <text x="900" y="734" font-size="13" fill="#8a8f98">memory is not proof of current</text>
-  <text x="900" y="754" font-size="13" fill="#8a8f98">behavior — verify when it matters</text>
-  <text x="900" y="776" font-size="13" fill="#8a8f98">no handbook hop; skills/notes</text>
-  <text x="900" y="796" font-size="13" fill="#8a8f98">can still live as extensions</text>
+  <circle cx="91" cy="1321" r="10" fill="#6655BE"/>
+  <text x="116" y="1330" class="legend">Supplied when recall is on</text>
+  <circle cx="697" cy="1321" r="10" fill="#71AD9F"/>
+  <text x="722" y="1330" class="legend">Available on demand</text>
+  <circle cx="1268" cy="1321" r="10" fill="#92A0B1"/>
+  <text x="1293" y="1330" class="legend">Owned by OpenCode</text>
 </svg>
