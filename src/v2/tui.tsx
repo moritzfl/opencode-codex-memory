@@ -550,6 +550,7 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
           <text
             fg={headline()?.warning ? color.warn : color.muted}
             wrapMode="word"
+            flexShrink={0}
             onMouseUp={click(() => switchTab("Activity"))}
           >
             {`${headline()?.title ?? "Status unavailable"} · Activity →`}
@@ -848,7 +849,7 @@ function KeymapLayer(context: TuiContext) {
       {
         id: "opencode-codex-memory.status",
         title: "Inspect memory",
-        description: "Browse notes, learned skills and recaps; inspect activity and settings",
+        description: "Browse saved memory, read session recaps and manage learning",
         group: "Memory",
         palette: true,
         slash: { name: "memory-inspect" },

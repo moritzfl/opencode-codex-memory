@@ -1,7 +1,7 @@
 import { createEffect, createSignal, For, onCleanup } from "solid-js"
 import type { MouseEvent, ScrollBoxRenderable, TextareaRenderable } from "@opentui/core"
-import { collectionLabels, itemLabels, type Collection } from "./library-rpc.js"
-import { emptyLibraryText, type PanelLibrary } from "./panel-library.js"
+import { collectionLabels, type Collection } from "./library-rpc.js"
+import { emptyLibraryText, libraryItemLabel, summaryGuidance, type PanelLibrary } from "./panel-library.js"
 import type { TuiContext, TuiColors } from "./tui.js"
 
 export function LibraryPane(props: {
@@ -14,7 +14,6 @@ export function LibraryPane(props: {
   click: (action: () => void) => (event: MouseEvent) => void
 }) {
   const { context, library, color, click } = props
-  const kinds = Object.keys(collectionLabels) as Collection[]
   const [cursor, setCursor] = createSignal(0)
   const [searching, setSearching] = createSignal(false)
   let scroll: ScrollBoxRenderable | undefined
@@ -95,7 +94,7 @@ export function LibraryPane(props: {
           library.newNote()
         },
       },
-      ...kinds.map((kind, i) => ({
+      ...library.collections().map((kind, i) => ({
         title: collectionLabels[kind],
         bind: String(i + 1),
         enabled: browse,
@@ -142,7 +141,7 @@ export function LibraryPane(props: {
   return (
     <box flexDirection="column" flexGrow={1} flexShrink={1} minHeight={0}>
       {library.writing() ? (
-        <box flexDirection="column">
+        <box flexDirection="column" flexShrink={0}>
           <text fg={color.text}>
             <b>New note</b>
           </text>
@@ -174,9 +173,13 @@ export function LibraryPane(props: {
           <text fg={color.muted} onMouseUp={click(back)}>
             ‹ Library (Backspace)
           </text>
-          <text fg={color.muted}>
-            {library.readerLabel()} {library.selected()?.date}
-          </text>
+          {library.readerLabel() || library.selected()?.date ? (
+            <text fg={color.muted}>
+              {[library.readerLabel(), library.selected()?.date].filter(Boolean).join(" · ")}
+            </text>
+          ) : (
+            <box />
+          )}
           <text fg={color.text} wrapMode="word">
             <b>{library.selected()?.title}</b>
           </text>
@@ -191,7 +194,7 @@ export function LibraryPane(props: {
       ) : (
         <box flexDirection="column" flexShrink={0}>
           <box flexDirection="row" justifyContent="space-between">
-            <text fg={color.muted}>All projects · {props.version.toUpperCase()}</text>
+            <text fg={color.muted}>All projects · Memory {props.version.toUpperCase()}</text>
             <text
               fg={color.text}
               onMouseUp={click(() => {
@@ -201,6 +204,13 @@ export function LibraryPane(props: {
               [n] New note
             </text>
           </box>
+          {props.version === "v2" ? (
+            <text fg={color.muted} wrapMode="word">
+              {summaryGuidance}
+            </text>
+          ) : (
+            <box />
+          )}
           {searching() ? (
             <input
               focused
@@ -217,7 +227,7 @@ export function LibraryPane(props: {
             >{`[/] ${library.query() ? `Search: ${library.query()}` : "Search memory"}`}</text>
           )}
           <box flexDirection="row" gap={1} flexWrap="wrap">
-            <For each={kinds}>
+            <For each={library.collections()}>
               {(kind, i) => (
                 <text
                   fg={kind === library.collection() ? color.selectedText : color.muted}
@@ -262,7 +272,7 @@ export function LibraryPane(props: {
                   <text
                     fg={cursor() === i() ? color.selectedText : color.muted}
                     truncate
-                  >{`  ${itemLabels[item.kind]}${item.date ? ` · ${item.date}` : ""}${item.excerpt ? ` · ${item.excerpt}` : ""}`}</text>
+                  >{`  ${[item.kind !== "summary" && item.kind !== "handbook" && libraryItemLabel(item.kind, props.version), item.date, item.excerpt].filter(Boolean).join(" · ")}`}</text>
                 </box>
               )}
             </For>

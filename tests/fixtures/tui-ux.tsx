@@ -5,6 +5,7 @@ import type { KeyEvent } from "@opentui/core"
 import type { KeymapLayer } from "@opencode/plugin/tui/context"
 import tui from "../../src/v2/tui.js"
 import type { MemoryStatus } from "../../src/v2/status-rpc.js"
+import type { LibraryItem } from "../../src/v2/library-rpc.js"
 
 const FULL_STATUS: MemoryStatus = {
   activity: "idle",
@@ -68,8 +69,9 @@ async function fixture(
   const rpc = {
     listMemory: async ({ collection, query }: { collection: string; query: string }) => {
       libraryReads++
+      const items = libraryItems[status.sessionVersion]
       return {
-        items: [...libraryItems].filter(
+        items: items.filter(
           (i) => (collection === "all" || collection === i.kind) && i.title.toLowerCase().includes(query.toLowerCase()),
         ),
         next: null,
@@ -77,8 +79,14 @@ async function fixture(
     },
     readMemoryItem: async ({ path }: { path: string }) => ({ text: `Full content of ${path}`, pages: 1 }),
     saveNote: async ({ note, sessionID }: { note: string; sessionID?: string }) => {
-      const item = { path: "extensions/ad_hoc/notes/new.md", kind: "note", title: note, excerpt: note, sessionID }
-      libraryItems.unshift(item)
+      const item: LibraryItem = {
+        path: "extensions/ad_hoc/notes/new.md",
+        kind: "note",
+        title: note,
+        excerpt: note,
+        sessionID,
+      }
+      libraryItems[status.sessionVersion].unshift(item)
       calls.push(["saveNote", { note, sessionID }])
       return item
     },
@@ -104,22 +112,40 @@ async function fixture(
       },
     },
   }
-  const libraryItems = [
-    {
-      path: "extensions/ad_hoc/notes/a.md",
-      kind: "note",
-      title: "Use UTC dates",
-      excerpt: "For exports",
-      sessionID: "ses_note",
-    },
-    {
-      path: "skills/csv/SKILL.md",
-      kind: "skill",
-      title: "CSV release checklist",
-      excerpt: "Check the header",
-      sessionID: undefined,
-    },
-  ]
+  const libraryItems: Record<MemoryStatus["sessionVersion"], LibraryItem[]> = {
+    v1: [
+      {
+        path: "extensions/ad_hoc/notes/a.md",
+        kind: "note",
+        title: "Use UTC dates",
+        excerpt: "For exports",
+        sessionID: "ses_note",
+      },
+      {
+        path: "skills/csv/SKILL.md",
+        kind: "skill",
+        title: "CSV release checklist",
+        excerpt: "Check the header",
+        sessionID: undefined,
+      },
+    ],
+    v2: [
+      {
+        path: "memory_summary.md",
+        kind: "summary",
+        title: "Memory summary",
+        excerpt: "Prefer UTC.",
+        sessionID: undefined,
+      },
+      {
+        path: "rollout_summaries/csv.md",
+        kind: "recap",
+        title: "Export session recap",
+        excerpt: "Verify the header.",
+        sessionID: "ses_v2",
+      },
+    ],
+  }
   const ctx: any = {
     location: { directory: "/project" },
     data: { location: { default: () => ({ directory: "/project" }) } },
@@ -930,6 +956,37 @@ await check(
       assert.equal(f.calls.length, 2, "typing must not trigger the learning shortcut")
       await f.press("s")
       assert.deepEqual(f.opened, [{ type: "session", sessionID: "ses_x" }])
+    } finally {
+      await f.close()
+    }
+  },
+)
+
+await check(
+  "switching read versions clears the old selection and V2 numbers only the collections it writes",
+  async () => {
+    const f = await fixture({ width: 64, height: 26 })
+    try {
+      f.setStatus({ version: "v2", sessionVersion: "v1", dualWrite: true, libraryRevision: 0, notices: [] })
+      await f.open()
+      assert.match(await f.frame(), /3 Skills 4 Recaps/)
+      await f.press("3")
+      assert.match(await f.press("RETURN"), /Full content of skills\/csv\/SKILL.md/)
+      f.setStatus({ sessionVersion: "v2" })
+      await f.changed()
+      const v2 = await f.frame()
+      assert.match(v2, /Learned guidance lives in the memory summary/)
+      assert.match(v2, /1 All 2 Notes 3 Recaps/)
+      assert.match(v2, /› Memory summary/)
+      assert.doesNotMatch(v2, /Skills|Handbook|CSV release checklist|SKILL\.md/)
+      assert.match(await f.press("RETURN"), /Full content of memory_summary\.md/)
+      await f.press("BACKSPACE")
+      assert.match(await f.press("3"), /› Export session recap/)
+      assert.doesNotMatch(await f.frame(), /› Memory summary/)
+      f.setStatus({ sessionVersion: "v1" })
+      await f.changed()
+      assert.match(await f.frame(), /3 Skills 4 Recaps/)
+      assert.match(await f.frame(), /› Use UTC dates/)
     } finally {
       await f.close()
     }

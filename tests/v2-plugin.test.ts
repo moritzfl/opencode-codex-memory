@@ -243,6 +243,36 @@ describe("v2 setup", () => {
       await stop?.()
     }
   })
+
+  it("browses V2 without a skills directory or handbook and preserves older skill files in that store", async () => {
+    const f = fakeCtx({ version: "v2", dual_write: true, generate_memories: false })
+    const stop = await setup(f.ctx)
+    const rpc = f.rpcHandlers as Record<string, (input: Record<string, unknown>) => Promise<any>>
+    const root = path.join(TEST_ROOT, "memories_v2")
+    try {
+      expect(await rpc.listMemory({})).toEqual({ items: [], next: null })
+      fs.mkdirSync(path.join(root, "rollout_summaries"), { recursive: true })
+      fs.writeFileSync(path.join(root, "memory_summary.md"), "v1\n\n## General Tips\n\nKeep exports in UTC.")
+      fs.writeFileSync(path.join(root, "MEMORY.md"), "# Obsolete handbook\nNever show this file.")
+      fs.writeFileSync(path.join(root, "rollout_summaries", "export.md"), "# Export recap\n")
+      const listing = await rpc.listMemory({})
+      expect(listing.items.map((item: any) => item.kind)).toEqual(["summary", "recap"])
+      expect(listing.items[0].excerpt).toBe("Keep exports in UTC.")
+      expect(await rpc.listMemory({ query: "obsolete handbook" })).toEqual({ items: [], next: null })
+      expect((await rpc.readMemoryItem({ path: "memory_summary.md" })).text).toStartWith("\n## General Tips")
+      expect(fs.existsSync(path.join(root, "skills"))).toBe(false)
+      fs.mkdirSync(path.join(root, "skills", "legacy"), { recursive: true })
+      fs.writeFileSync(
+        path.join(root, "skills", "legacy", "SKILL.md"),
+        "# Historical CSV checklist\n\nUse the agreed schema.\n",
+      )
+      const saved = await rpc.listMemory({ query: "agreed schema" })
+      expect(saved.items).toMatchObject([{ kind: "skill", title: "Historical CSV checklist" }])
+      expect((await rpc.readMemoryItem({ path: saved.items[0].path })).text).toContain("Use the agreed schema.")
+    } finally {
+      await stop?.()
+    }
+  })
   it("takes tool schemas from the V1 SDK and keeps the V2 SDK as an optional peer", () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(import.meta.dir, "..", "package.json"), "utf8")) as {
       dependencies?: Record<string, string>

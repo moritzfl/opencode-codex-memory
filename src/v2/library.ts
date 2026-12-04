@@ -92,7 +92,9 @@ function describe(rel: string, kind: ItemKind, raw: string): LibraryItem {
         ? body.split("\n")[0]
         : heading || slug
   const description = kind === "skill" ? raw.match(/^description:[ \t]*["']?(.+?)["']?\r?$/m)?.[1] : undefined
-  const excerpt = (description && !/^[>|][-+]?$/.test(description) ? description : body.replace(/^# [^\n]*\n/, ""))
+  // Use the opening passage rather than flattening every heading into the library preview.
+  const passage = body.replace(/^(?:#{1,6}[ \t]+[^\n]*\r?\n\s*)+/, "").split(/\r?\n\s*\r?\n/, 1)[0]!
+  const excerpt = (description && !/^[>|][-+]?$/.test(description) ? description : passage)
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 170)

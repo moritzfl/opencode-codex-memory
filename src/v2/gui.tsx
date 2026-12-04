@@ -568,7 +568,7 @@ export default Plugin.define({
     ctx.add(Command, () => ({
       id: "status",
       title: "Inspect memory",
-      description: "Browse notes, learned skills and recaps; inspect activity and settings",
+      description: "Browse saved memory, read session recaps and manage learning",
       group: "Memory",
       slash: { name: "memory-inspect" },
       enabled: !ctx.sessions.current() || localSession(ctx.sessions.current()),

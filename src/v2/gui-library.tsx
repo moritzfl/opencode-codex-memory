@@ -1,8 +1,8 @@
 /** @jsxImportSource solid-js */
 import type { Context } from "@opencode/plugin/gui"
 import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, Show } from "solid-js"
-import { collectionLabels, itemLabels, type Collection, type LibraryItem } from "./library-rpc.js"
-import { emptyLibraryText, type PanelLibrary } from "./panel-library.js"
+import { collectionLabels, type Collection, type LibraryItem } from "./library-rpc.js"
+import { emptyLibraryText, libraryItemLabel, summaryGuidance, type PanelLibrary } from "./panel-library.js"
 
 export function LibraryView(props: {
   ctx: Context
@@ -124,9 +124,11 @@ export function LibraryView(props: {
         </form>
       ) : library.selected() ? (
         <article class="oc-memory-reader">
-          <div class="oc-memory-eyebrow">
-            {library.readerLabel()} {library.selected()?.date && ` · ${library.selected()?.date}`}
-          </div>
+          <Show when={library.readerLabel() || library.selected()?.date}>
+            <div class="oc-memory-eyebrow">
+              {[library.readerLabel(), library.selected()?.date].filter(Boolean).join(" · ")}
+            </div>
+          </Show>
           <h3>{library.selected()?.title}</h3>
           <div class="oc-memory-reader-actions">
             <Show when={composer()?.quotable?.() && library.document()}>
@@ -206,10 +208,15 @@ export function LibraryView(props: {
               New note
             </ui.Button>
           </div>
+          <Show when={props.version === "v2"}>
+            <p>{summaryGuidance} Recaps link back to source conversations.</p>
+          </Show>
           <input
             type="search"
             aria-label="Search memory"
-            placeholder="Search notes, skills and recaps…"
+            placeholder={
+              props.version === "v2" ? "Search summary, notes and recaps…" : "Search notes, skills and recaps…"
+            }
             maxLength={200}
             value={text()}
             disabled={props.offline}
@@ -226,7 +233,7 @@ export function LibraryView(props: {
             }}
           />
           <div class="oc-memory-filters" role="group" aria-label="Filter by kind">
-            <For each={Object.keys(collectionLabels) as Collection[]}>
+            <For each={library.collections()}>
               {(kind) => (
                 <button
                   type="button"
@@ -271,7 +278,7 @@ export function LibraryView(props: {
                   }}
                 >
                   <small>
-                    {itemLabels[item.kind]}
+                    {libraryItemLabel(item.kind, props.version)}
                     {item.date && ` · ${item.date}`}
                   </small>
                   <strong>{item.title}</strong>

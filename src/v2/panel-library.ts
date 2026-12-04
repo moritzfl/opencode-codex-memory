@@ -1,7 +1,9 @@
-import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
 import {
+  collectionLabels,
   itemLabels,
   type Collection,
+  type ItemKind,
   type LibraryItem,
   type LibraryListing,
   type LibraryPage,
@@ -12,6 +14,13 @@ import type { MemoryStatus } from "./status-rpc.js"
 export const panelTabs = ["Library", "Activity", "Settings"] as const
 export type PanelTabName = (typeof panelTabs)[number]
 export const inspectorTabs = ["Activity", "Settings"] as const
+const v1Collections = Object.keys(collectionLabels) as Collection[]
+const v2Collections: Collection[] = ["all", "note", "recap"]
+export const summaryGuidance = "Learned guidance lives in the memory summary."
+
+export function libraryItemLabel(kind: ItemKind, version?: string): string {
+  return kind === "skill" && version === "v2" ? "Saved skill file" : itemLabels[kind]
+}
 
 function readerBody(item: LibraryItem, text: string, page: number): string {
   if (page !== 0) return text
@@ -27,8 +36,8 @@ const emptyLibrary: Record<Collection, string> = {
   recap: "No published recaps yet. They appear as eligible conversations are processed and published.",
 }
 export function emptyLibraryText(collection: Collection, version: string): string {
-  if (collection === "skill" && version === "v2")
-    return "Memory V2 keeps learned procedures in the summary. Choose All to find it."
+  if (collection === "all" && version === "v2")
+    return "No saved memory yet. Add a note now. The summary and recaps appear as conversations are processed."
   return emptyLibrary[collection]
 }
 
@@ -52,9 +61,13 @@ export function createPanelLibrary(
   const [selected, setSelected] = createSignal<LibraryItem>()
   const [page, setPage] = createSignal(0)
   const [document, setDocument] = createSignal<LibraryPage>()
+  const version = createMemo(() => status()?.sessionVersion)
+  const collections = () => (version() === "v2" ? v2Collections : v1Collections)
   const readerLabel = createMemo(() => {
     const item = selected()
-    return item ? itemLabels[item.kind] : ""
+    if (!item) return ""
+    const label = libraryItemLabel(item.kind, version())
+    return label === item.title ? "" : label
   })
   const readerText = createMemo(() => {
     const item = selected()
@@ -71,7 +84,7 @@ export function createPanelLibrary(
   const contentKey = createMemo(() => {
     const snapshot = status()
     return visible() && snapshot?.libraryRevision !== undefined
-      ? `${snapshot.sessionVersion}:${snapshot.libraryRevision}:${snapshot.lastSuccessAt}`
+      ? `${snapshot.libraryRevision}:${snapshot.lastSuccessAt}`
       : undefined
   })
   const lifetime = new AbortController()
@@ -120,17 +133,31 @@ export function createPanelLibrary(
       if (!controller.signal.aborted) setBusy(false)
     }
   }
-  createEffect(on(contentKey, () => void refresh()))
+  // Home follows the configured default; unstamped conversations can change stores too.
+  // Discard the old file, filter and draft before showing the other store.
+  createEffect(
+    on([version, contentKey], ([current], previous) => {
+      if (previous?.[0] && current !== previous[0]) {
+        setDraft("")
+        filter("all", "")
+      } else {
+        void refresh()
+      }
+    }),
+  )
 
   function filter(kind: Collection, text: string) {
-    setSelected(undefined)
-    setDocument(undefined)
-    setWriting(false)
-    setCollection(kind)
-    setQuery(text.trim().slice(0, 200))
-    setOffsets([0])
-    setListing({ items: [], next: null })
-    setNotice("")
+    batch(() => {
+      setSelected(undefined)
+      setDocument(undefined)
+      setWriting(false)
+      setCollection(kind)
+      setQuery(text.trim().slice(0, 200))
+      setOffsets([0])
+      setListing({ items: [], next: null })
+      setNotice("")
+      setError("")
+    })
     void refresh()
   }
   function listPage(next: boolean) {
@@ -171,13 +198,14 @@ export function createPanelLibrary(
     }
     setSaving(true)
     setError("")
+    const destination = scope()
     try {
       const item = (await request(
         "saveNote",
-        { ...scope(), note },
+        { ...destination, note },
         AbortSignal.any([lifetime.signal, AbortSignal.timeout(10_000)]),
       )) as LibraryItem
-      if (lifetime.signal.aborted) return
+      if (lifetime.signal.aborted || destination.expectedVersion !== version()) return
       setDraft("")
       setQuery("")
       setCollection("note")
@@ -186,7 +214,7 @@ export function createPanelLibrary(
       open(item)
       setNotice("Note saved. A later consolidation can use it.")
     } catch (cause) {
-      if (!lifetime.signal.aborted)
+      if (!lifetime.signal.aborted && destination.expectedVersion === version())
         setError(
           `Save not confirmed. Check Notes before trying again. ${cause instanceof Error ? cause.message : String(cause)}`,
         )
@@ -196,6 +224,7 @@ export function createPanelLibrary(
   }
   return {
     collection,
+    collections,
     query,
     listing,
     offsets,
