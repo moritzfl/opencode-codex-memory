@@ -9,6 +9,7 @@ import {
   hostSessionDeletionConfirmed,
   hostSessionPrompt,
   hostStructuredOutput,
+  hostVcsBranch,
   ignoreLateRejection,
   pluginHttpGet,
   withHostTimeout,
@@ -510,6 +511,8 @@ async function withModelFallback<T>(
 
 export interface ExtractOptions {
   cwd?: string
+  /** Session branch hint. Resolved from the host VCS when omitted on V2. */
+  branch?: string
   /** "provider/model", or a comma-separated fallback chain tried in order. */
   model?: string
   /** Override the default 1h extract budget, shared by fallbacks (tests / advanced). */
@@ -565,8 +568,9 @@ export async function extractViaSubagent(
   // process reclaim the job and silently drop this paid result.
   const deadline = Date.now() + (opts.timeoutMs ?? EXTRACTION_TIMEOUT_MS)
   const signal = opts.signal ?? pluginShutdownSignal()
+  const branch = opts.branch ?? (await hostVcsBranch(getPluginInput()?.client, opts.cwd))
   return withModelFallback("phase1", opts.model, deadline, signal, (model, timeoutMs) =>
-    extractOnce(sessionId, transcript, opts.cwd, model, timeoutMs, signal),
+    extractOnce(sessionId, transcript, opts.cwd, branch, model, timeoutMs, signal),
   )
 }
 
@@ -574,6 +578,7 @@ async function extractOnce(
   sessionId: string,
   transcript: Transcript,
   cwd: string | undefined,
+  branch: string | undefined,
   configuredModel: string | undefined,
   timeoutMs: number,
   signal: AbortSignal,
@@ -597,14 +602,14 @@ async function extractOnce(
     // bytes plus host framing. Token counts are estimates, not provider billing.
     const overhead =
       Buffer.byteLength(
-        system + buildExtractionInput(sessionId, cwd ?? "unknown", "", version) + JSON.stringify(schema),
+        system + buildExtractionInput(sessionId, cwd ?? "unknown", branch, "", version) + JSON.stringify(schema),
       ) + 1024
     const budget = windows.length
       ? Math.min(MAX_TRANSCRIPT_BYTES, Math.floor(Math.min(...windows) * 0.7) * 4 - overhead)
       : MAX_TRANSCRIPT_BYTES
     if (budget < 256) throw new Error(`Model ${model} has insufficient input space for the extraction instructions`)
     const content = typeof transcript === "string" ? truncateToBytes(transcript, budget) : transcript(budget)
-    const prompt = buildExtractionInput(sessionId, cwd ?? "unknown", content, version)
+    const prompt = buildExtractionInput(sessionId, cwd ?? "unknown", branch, content, version)
     // Codex extracts with low reasoning effort; pick the closest host variant.
     const variant = await resolveReasoningVariant(EXTRACT_VARIANT, model)
     const promptOptions: PromptOptions = {
@@ -873,12 +878,18 @@ export function fillTemplate(tmpl: string, vars: Record<string, string>): string
   return out
 }
 
-function buildExtractionInput(sessionId: string, cwd: string, transcript: string, version: MemoryVersion): string {
+function buildExtractionInput(
+  sessionId: string,
+  cwd: string,
+  branch: string | undefined,
+  transcript: string,
+  version: MemoryVersion,
+): string {
   if (version === "v2") {
     return fillTemplate(readTemplate("stage_one_input_v2.md"), {
       session_id: sessionId,
       session_cwd: cwd,
-      session_git_branch: "unknown",
+      session_git_branch: branch ?? "unknown",
       transcript,
     })
   }

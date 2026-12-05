@@ -123,6 +123,15 @@ function runMigrations(db: Database): void {
       )`)
       db.prepare("INSERT INTO schema_version (version, applied_at) VALUES (?, ?)").run(3, Date.now())
     }
+    if (currentVersion < 4) {
+      try {
+        db.run("ALTER TABLE memory_stage1_outputs ADD COLUMN git_branch TEXT")
+      } catch (err) {
+        // A concurrent migration on a fresh DB may already have the column.
+        if (!(err instanceof Error) || !/duplicate column name/i.test(err.message)) throw err
+      }
+      db.prepare("INSERT INTO schema_version (version, applied_at) VALUES (?, ?)").run(4, Date.now())
+    }
   }).immediate()
 }
 

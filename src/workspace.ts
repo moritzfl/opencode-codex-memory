@@ -251,6 +251,7 @@ export function writeRolloutSummaries(outputs: Stage1Output[]): void {
       `session_id: ${o.session_id}\n` +
       `updated_at: ${new Date(o.source_updated_at).toISOString()}\n` +
       `cwd: ${o.cwd ?? "unknown"}\n` +
+      (o.git_branch ? `git_branch: ${o.git_branch}\n` : "") +
       `usage_count: ${o.usage_count}\n\n` +
       o.rollout_summary +
       "\n"

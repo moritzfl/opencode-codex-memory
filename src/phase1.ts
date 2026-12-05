@@ -3,7 +3,8 @@ import { filterEligibleSessions, loadTranscript, selectEligibleSessions, type Se
 import { serializeTieredInput } from "./rollout-input.js"
 import { redact, isMemoryExcludedFragment } from "./redact.js"
 import { stripCitations } from "./citation.js"
-import { extractViaSubagent, MAX_TRANSCRIPT_BYTES, SubagentCancelledError } from "./llm.js"
+import { extractViaSubagent, getPluginInput, MAX_TRANSCRIPT_BYTES, SubagentCancelledError } from "./llm.js"
+import { hostVcsBranch } from "./host-client.js"
 import { checkRateLimit, isProviderCapacityBlocked, markRateLimitUsed, ProviderCapacityError } from "./ratelimit.js"
 import { isPluginShuttingDown } from "./lifecycle.js"
 import { getDiscoveryStatus, recordDiagnostic } from "./diagnostics.js"
@@ -148,6 +149,7 @@ async function runVersionPhase1(
     try {
       const session = sessionById.get(sid)
       const sourceUpdatedAt = session?.updated_at ?? Date.now()
+      const branch = await hostVcsBranch(getPluginInput()?.client, session?.directory)
       const transcript = await prepareTranscript(sid)
       if (isPluginShuttingDown()) {
         store.releaseStage1OnShutdown(sid, claim.ownershipToken)
@@ -167,6 +169,7 @@ async function runVersionPhase1(
       }
       const result = await extractViaSubagent(sid, transcript, {
         cwd: session?.directory ?? undefined,
+        branch,
         model: extractModel,
       })
       // Finalize after a completed model call even if dispose raced, so the
@@ -190,6 +193,7 @@ async function runVersionPhase1(
         // codex redacts the slug too — it becomes a filename.
         rollout_slug: result.rollout_slug ? redact(result.rollout_slug) : result.rollout_slug,
         cwd: session?.directory ?? null,
+        git_branch: branch ?? null,
         generated_at: Date.now(),
       })
       if (stored) {

@@ -164,6 +164,32 @@ export async function hostMcpStatus(
   return (await mcp.status({ signal })) as { error?: unknown; data?: unknown }
 }
 
+/** V2-only branch lookup; the V1 client has no VCS surface. */
+export async function hostVcsBranch(
+  client: PluginInput["client"] | null | undefined,
+  directory: string | null | undefined,
+): Promise<string | undefined> {
+  if (!client || !directory) return undefined
+  const vcs = (client as { vcs?: { get?: (input: { location: { directory: string } }) => Promise<unknown> } }).vcs
+  if (typeof vcs?.get !== "function") return undefined
+  try {
+    const result = (await vcs.get({ location: { directory } })) as
+      | { data?: { branch?: { current?: unknown; default?: unknown } } }
+      | { branch?: { current?: unknown; default?: unknown } }
+      | undefined
+    const info = "data" in (result ?? {}) ? (result as { data?: { branch?: unknown } }).data : result
+    const branch =
+      info && typeof info === "object"
+        ? (info as { branch?: { current?: unknown; default?: unknown } }).branch
+        : undefined
+    if (typeof branch?.current === "string" && branch.current) return branch.current
+    if (typeof branch?.default === "string" && branch.default) return branch.default
+  } catch {
+    // Branch metadata is a hint; the extraction prompt already says unknown.
+  }
+  return undefined
+}
+
 /** Coalesce concurrent reads within one location; never reuse a stale MCP catalog. */
 export function externalContextClassifier(
   status: (signal: AbortSignal) => Promise<{ data?: unknown; error?: unknown } | null>,

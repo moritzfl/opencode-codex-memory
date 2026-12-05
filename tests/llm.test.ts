@@ -334,6 +334,20 @@ describe("extractViaSubagent (structured output)", () => {
     }
   })
 
+  it("passes a resolved session branch into the v2 extraction prompt", async () => {
+    const { applyPluginOptions } = require("../src/index.js")
+    const captured = stubClient(() => ({
+      data: { info: { structured: { rollout_summary: "v2 recap", rollout_slug: "v2-slug" } } },
+    }))
+    try {
+      applyPluginOptions({ version: "v2" })
+      await extractViaSubagent("ses_v2_branch", "transcript", { cwd: "/x", branch: "feature/memory" })
+      expect(captured.getPromptBody().parts[0].text).toContain("session_primary_git_branch_hint: feature/memory")
+    } finally {
+      applyPluginOptions({})
+    }
+  })
+
   it("rejects an HTTP-success response whose assistant message contains an error", async () => {
     stubClient(() => ({
       data: {

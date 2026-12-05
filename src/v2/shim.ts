@@ -869,6 +869,15 @@ export function buildV1ClientShim(): unknown {
       }
     },
   }
+  const vcs = {
+    get: async (opts?: { location?: { directory?: string } }) => {
+      try {
+        return await ctx().vcs.get({ location: { directory: opts?.location?.directory ?? ctx().location.directory } })
+      } catch (e) {
+        return { error: e }
+      }
+    },
+  }
   const _client = {
     get: async (opts: { url: string; query?: Record<string, unknown>; signal?: AbortSignal }) => {
       if (opts.url === "/experimental/session") {
@@ -887,5 +896,5 @@ export function buildV1ClientShim(): unknown {
       return { error: { message: `unsupported shim route ${opts.url}` } }
     },
   }
-  return { session, config, provider, mcp, _client }
+  return { session, config, provider, mcp, vcs, _client }
 }

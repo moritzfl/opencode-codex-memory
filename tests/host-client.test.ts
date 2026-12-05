@@ -1,5 +1,11 @@
 import { describe, expect, it } from "bun:test"
-import { hostListSessionsGlobal, hostProviderList, hostSessionLiveness, withHostTimeout } from "../src/host-client.js"
+import {
+  hostListSessionsGlobal,
+  hostProviderList,
+  hostSessionLiveness,
+  hostVcsBranch,
+  withHostTimeout,
+} from "../src/host-client.js"
 
 describe("withHostTimeout", () => {
   it("aborts the controller when the timeout wins", async () => {
@@ -108,6 +114,22 @@ describe("hostListSessionsGlobal", () => {
       cursor: 1234,
       search: "codex-memory-",
     })
+  })
+})
+
+describe("hostVcsBranch", () => {
+  it("prefers the current branch and falls back to the default", async () => {
+    const client = {
+      vcs: {
+        get: async ({ location }: { location: { directory: string } }) => ({
+          data: { branch: location.directory === "/tmp" ? { current: "feature/x" } : { default: "main" } },
+        }),
+      },
+    }
+    expect(await hostVcsBranch(client as never, "/tmp")).toBe("feature/x")
+    expect(await hostVcsBranch(client as never, "/repo")).toBe("main")
+    expect(await hostVcsBranch(null, "/tmp")).toBeUndefined()
+    expect(await hostVcsBranch({} as never, "/tmp")).toBeUndefined()
   })
 })
 

@@ -25,6 +25,7 @@ const OUTPUT = {
   rollout_summary: "# Fixed the build\n\n## Task 1: fix build\nOutcome: success",
   rollout_slug: "Fix Build!",
   cwd: "/Users/x/proj",
+  git_branch: "feature/memory",
   generated_at: Date.UTC(2026, 6, 3, 6, 0, 0),
   usage_count: 2,
   last_usage: null,
@@ -68,6 +69,7 @@ describe("workspace rendering", () => {
     const body = fs.readFileSync(path.join(dir, names[0]), "utf8")
     expect(body).toContain("session_id: ses_abc")
     expect(body).toContain("cwd: /Users/x/proj")
+    expect(body).toContain("git_branch: feature/memory")
   })
 
   it("refuses to write rollout summaries through a symlinked directory", () => {
