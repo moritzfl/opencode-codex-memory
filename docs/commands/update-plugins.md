@@ -6,7 +6,7 @@ Check my global opencode config for outdated pinned plugins and update them afte
 
 Follow these steps exactly:
 
-1. Locate the global OpenCode config under `$XDG_CONFIG_HOME/opencode` when set, otherwise `~/.config/opencode`. Read `opencode.jsonc`, falling back to `opencode.json`. Read `plugins` (OpenCode 2). If both files or fields contain plugin definitions, resolve which entries are active before proposing edits.
+1. Locate the global OpenCode config under `$XDG_CONFIG_HOME/opencode` when set, otherwise `~/.config/opencode`. Read `opencode.jsonc`, falling back to `opencode.json`. Read `plugins` (OpenCode 2). If both config files exist, resolve which `plugins` array is active before proposing edits.
 2. Identify exact version pins of the form `<name>@<version>`, splitting at the LAST `@` to handle scoped packages. Entries can be strings or OpenCode 2 objects (`package` plus `options`). Skip unpinned entries, version ranges, local paths, `file://` URLs, and Git sources such as `github:`, `git+`, `git://`, or HTTPS repository URLs.
 3. For each pinned npm plugin, look up `npm view <name> dist-tags --json`. Run lookups in parallel where possible. Compare stable pins with `latest`; for prerelease pins use `next` when available. Report missing packages or tags rather than guessing a version.
 4. Compare using semver and present a table with plugin, pinned version, published target, and status. A pin ahead of the published target is not an update and must not be downgraded. If nothing is outdated, report that and stop.
