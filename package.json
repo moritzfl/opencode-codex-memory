@@ -65,7 +65,7 @@
   ],
   "license": "Apache-2.0",
   "dependencies": {
-    "zod": "4.1.8",
+    "zod": "4.6.7",
     "@opencode/client": "2.4.4",
     "@opencode/plugin": "2.4.4",
     "diff": "9.0.0",
