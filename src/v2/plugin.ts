@@ -47,6 +47,7 @@ import {
   setSessionStateHost,
   type SessionStateHost,
 } from "../session-state.js"
+import { applyConsolidationServiceTier } from "./service-tier.js"
 import { performMemoryReset } from "../../tools/control.js"
 import { guardMemorySearchTools } from "./search-sandbox.js"
 import { isMemoryRetryPhase, MemoryStatusRpc } from "./status-rpc.js"
@@ -451,6 +452,7 @@ async function attach(ctx: V2Context): Promise<() => void> {
   })
 
   const handleModelBoundSession = async (ev: any, inject: boolean): Promise<void> => {
+    applyConsolidationServiceTier(ev, pluginOptions.consolidation_service_tier)
     const sid = ev?.sessionID
     if (!sid || isMemorySubSession(sid)) return
     await hydrateSessionState(sid)

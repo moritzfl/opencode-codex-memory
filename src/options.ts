@@ -49,6 +49,8 @@ export interface PluginOptionsState {
   extract_model?: string
   /** Same format as extract_model. */
   consolidation_model?: string
+  /** Service tier for memory consolidation, forwarded to the provider. */
+  consolidation_service_tier?: string
   /** Resolved absolute plugin home (parent of memory.db + memories/). Unset = default. */
   home?: string
   max_raw_memories_for_consolidation: number
@@ -104,6 +106,7 @@ export function modelList(value?: string): string[] {
 export function resetPluginOptions(): void {
   delete pluginOptions.extract_model
   delete pluginOptions.consolidation_model
+  delete pluginOptions.consolidation_service_tier
   delete pluginOptions.home
   setConfiguredHome(undefined)
   Object.assign(pluginOptions, DEFAULT_PLUGIN_OPTIONS, {

@@ -224,6 +224,7 @@ const KNOWN_OPTION_KEYS = new Set([
   "dual_write",
   "extract_model",
   "consolidation_model",
+  "consolidation_service_tier",
   "max_raw_memories_for_consolidation",
   "max_unused_days",
   "max_rollout_age_days",
@@ -304,6 +305,13 @@ export function applyPluginOptions(opts: PluginOptions, { modelFallback = false 
     }
     // A shared V1/V2 config is valid: V1 quietly runs the first model only.
     pluginOptions[key] = modelFallback ? models.join(", ") : models[0]
+  }
+  if ("consolidation_service_tier" in raw) {
+    if (typeof raw.consolidation_service_tier === "string" && raw.consolidation_service_tier.trim()) {
+      pluginOptions.consolidation_service_tier = raw.consolidation_service_tier.trim()
+    } else {
+      recordConfigWarning("consolidation_service_tier must be a non-empty string; using the host default")
+    }
   }
   const testing = pluginOptions.test
   if ("version" in raw) {

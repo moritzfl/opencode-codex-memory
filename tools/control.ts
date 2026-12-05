@@ -107,6 +107,7 @@ function renderEffectiveConfig(): string[] {
     `  disable_on_external_context: ${o.disable_on_external_context}`,
     `  extract_model: ${o.extract_model ?? "(unset — opencode small_model, else agent/provider default)"}`,
     `  consolidation_model: ${o.consolidation_model ?? "(unset — opencode model, else agent/provider default)"}`,
+    `  consolidation_service_tier: ${o.consolidation_service_tier ?? "(unset — host/provider default)"}`,
     `  max_raw_memories_for_consolidation: ${o.max_raw_memories_for_consolidation}`,
     `  max_unused_days: ${o.max_unused_days}`,
     `  max_rollout_age_days: ${o.max_rollout_age_days}`,

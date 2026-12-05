@@ -823,6 +823,24 @@ describe("memory_inspect", () => {
     }
   })
 
+  it("parses the consolidation service tier", async () => {
+    const { memory_inspect } = require("../tools/control.js")
+    const { applyPluginOptions } = require("../src/index.js")
+    const { pluginOptions } = require("../src/options.js")
+    try {
+      applyPluginOptions({ consolidation_service_tier: " priority " })
+      expect(pluginOptions.consolidation_service_tier).toBe("priority")
+      expect((await memory_inspect.execute({}, CTX)).output).toContain("consolidation_service_tier: priority")
+      applyPluginOptions({ consolidation_service_tier: " " })
+      expect(pluginOptions.consolidation_service_tier).toBeUndefined()
+      expect((await memory_inspect.execute({}, CTX)).output).toContain(
+        "consolidation_service_tier must be a non-empty string",
+      )
+    } finally {
+      applyPluginOptions({})
+    }
+  })
+
   it("keeps Codex integer clamps unless options.test is set", async () => {
     const { applyPluginOptions } = require("../src/index.js")
     const { pluginOptions } = require("../src/options.js")
