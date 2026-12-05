@@ -37,7 +37,7 @@ export const memory_read: ToolDefinition = tool({
     line_offset: tool.schema.number().int().min(1).optional().describe("1-indexed line to start reading from."),
     max_lines: tool.schema.number().int().min(1).optional().describe("Maximum number of lines to return."),
   },
-  async execute(args, ctx) {
+  async execute(args) {
     try {
       const fullPath = safeResolveMemoryPath(args.path)
       if (!fs.existsSync(fullPath)) {

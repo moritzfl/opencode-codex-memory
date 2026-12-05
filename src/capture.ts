@@ -30,12 +30,12 @@ interface ApiSession {
 /**
  * Global session discovery through the official API:
  * `GET /experimental/session?roots=true` (Session.listGlobal) — one call across
- * all projects, sorted by most-recently-updated. Available since opencode
- * 1.17.x. Fail-safe: any error skips the pass ([]); never finalizes a job.
+ * all projects, sorted by most-recently-updated. Fail-safe: any error skips
+ * the pass ([]); never finalizes a job.
  * Transcript loading must NOT be fail-safe — see loadTranscript.
  */
-// Empty phase-1 passes no longer stamp the process rate-limit timer, so idle/
-// chat.message can re-enter often. Coalesce discovery API calls to avoid
+// Empty phase-1 passes no longer stamp the process rate-limit timer, so prompt/
+// execution triggers can re-enter often. Coalesce discovery API calls to avoid
 // hammering the host on every no-claim pass (load only; eligibility still
 // uses a fresh filter over this short-lived snapshot).
 const DISCOVERY_CACHE_MS = 30_000

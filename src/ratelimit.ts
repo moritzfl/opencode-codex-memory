@@ -30,7 +30,7 @@ export class ProviderCapacityError extends Error {
  * Codex has no wall-clock throttle: it reads live provider quota once per
  * startup (memories/write/src/guard.rs) and fails open when unknown. Opencode
  * does not expose provider rate limits to plugins, so this stub:
- * - keeps chat.message/idle from hammering discovery + claim (30s, phase 1)
+ * - keeps prompt/execution triggers from hammering discovery + claim (30s, phase 1)
  * - after a quota/rate-limit API error, skips further claims until the same
  *   1h window Codex uses for job retry_at — so a quota outage cannot burn
  *   every eligible session's retry budget

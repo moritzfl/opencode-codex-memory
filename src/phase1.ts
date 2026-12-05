@@ -238,8 +238,8 @@ async function prepareTranscript(sessionId: string): Promise<((limit: number) =>
   for (const m of msgs) {
     if (m.type === "system") continue
     // codex sanitize_response_item_for_memories drops developer-role messages
-    // entirely (injected instructions, not conversation). opencode 1.17 only
-    // stores user/assistant roles; this guards future role additions.
+    // entirely (injected instructions, not conversation). OpenCode 2 stores
+    // user/assistant roles; this guards future role additions.
     if (m.role === "developer") continue
     const role = m.role ?? m.type
     const text = m.text ?? ""

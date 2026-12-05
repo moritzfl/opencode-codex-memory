@@ -225,7 +225,7 @@ Either way the consolidator is memory-root-scoped without Seatbelt — residual
 is still tool-permission-level (not process-level), not "can edit the
 originating repo."
 
-`injectAgentDefinitions` still appends
+`ensureV2Agents` still appends
 `external_directory: { "<memory root>/*": "allow" }` as a belt-and-suspenders
 grant (homedir/env-dependent path; covers edge cases if a tool path is
 classified external). The extractor gets no grant — inline transcript only.
@@ -431,6 +431,6 @@ root" invariant. The extension approach is pure content.
 | Git baseline                   | `isomorphic-git` maintains a single baseline without a Git executable. Each replacement drops the previous snapshot; concurrent note edits remain visible to the next diff.                                                                                                                               |
 | Capacity                       | Without live provider rate-limit data, the plugin backs off for an hour after a capacity error, per model or phase default. A phase waits only if its whole chain is backed off. Capacity failures do not spend extraction retries. OpenCode Console/Go usage limits are not provider rate-limit windows. |
 | Reload and multiple locations  | All live locations in one process share a home and configuration. Closing the last one drains work. Cancellation releases jobs without normal failure backoff; a helper whose shutdown cannot be confirmed can hold its lease until expiry.                                                               |
-| Version selection              | A persisted session stamp replaces Codex's thread-extension runtime state. On OpenCode 2 it lives in host session metadata (fork-inherited), mirrored into SQLite; V1 uses the SQLite row directly. A resumed conversation retains its store after plugin reload.                                         |
+| Version selection              | A persisted session stamp replaces Codex's thread-extension runtime state. On OpenCode 2 it lives in host session metadata (fork-inherited), mirrored into SQLite. A resumed conversation retains its store after plugin reload.                                                                          |
 | External context               | Web and MCP tool calls are observable. A direct `fetch()` inside OpenCode 2 Code Mode does not emit a tool event, so `disable_on_external_context` cannot detect it.                                                                                                                                      |
 | Extraction provider visibility | OpenCode 2 prefers the registered service's cancellable `generate.text`; it resolves providers globally. The adapter uses location-context generation when the service API is unavailable.                                                                                                                |

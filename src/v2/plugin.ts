@@ -7,7 +7,7 @@
  *
  * - prompt hook        → turn-start stamp + phase-1 pump
  * - context hook       → memory injection + citation record/strip
- * - tool.execute.before→ external-context pollution mark (unchanged name)
+ * - tool.hook("execute.before") → external-context pollution mark
  * - execution.succeeded→ phase-1 pump
  * - agent.transform    → memorize sub-agent provisioning
  * - tool.transform     → memory tool registration
@@ -37,7 +37,7 @@ import { resetAgentHealth } from "../agent-health.js"
 import { applyPluginOptions } from "../options-runtime.js"
 import { handleSessionDeleted } from "../session-actions.js"
 import { setV2Context, buildPipelineClient, rememberV2Session, localMcpStatus, type V2Context } from "./shim.js"
-import { ensureV2Agents, MEMORIZE_AGENT_ID } from "./agents.js"
+import { ensureV2Agents } from "./agents.js"
 import { buildV2Tools } from "./tools.js"
 import {
   flushSessionState,

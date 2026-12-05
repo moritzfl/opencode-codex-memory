@@ -896,7 +896,7 @@ export class MemoryStore {
    * the user disabled or that were marked polluted.
    *
    * After the wipe, leave a phase-2 cooldown marker (status=done, finished_at
-   * now, last_error NULL). Without it, the next idle/chat hook first-run-claims
+   * now, last_error NULL). Without it, the next prompt/execution hook first-run-claims
    * phase 2 on an empty DB and ensureLayout re-seeds the just-wiped root —
    * memory_reset then looks like a no-op to the caller. Codex avoids this
    * because reset is a client RPC outside the write-pipeline pump; the plugin
