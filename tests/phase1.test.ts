@@ -229,13 +229,17 @@ describe("phase 1 provider capacity", () => {
     const { updatedAt } = installExtractClient({
       prompt: () => ({
         data: {
-          info: {
-            structured: {
-              raw_memory: "recovered raw",
-              rollout_summary: "recovered summary",
-              rollout_slug: "recovered",
+          info: {},
+          parts: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                raw_memory: "recovered raw",
+                rollout_summary: "recovered summary",
+                rollout_slug: "recovered",
+              }),
             },
-          },
+          ],
         },
       }),
     })
@@ -254,13 +258,17 @@ describe("phase 1 provider capacity", () => {
     const { updatedAt } = installExtractClient({
       prompt: () => ({
         data: {
-          info: {
-            structured: {
-              raw_memory: "late raw",
-              rollout_summary: "late summary",
-              rollout_slug: "late",
+          info: {},
+          parts: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                raw_memory: "late raw",
+                rollout_summary: "late summary",
+                rollout_slug: "late",
+              }),
             },
-          },
+          ],
         },
       }),
     })
@@ -324,7 +332,17 @@ describe("phase 1 provider capacity", () => {
     const auth = { data: { info: { error: { name: "ProviderAuthError", data: { message: "expired key" } } } } }
     const extracted = {
       data: {
-        info: { structured: { raw_memory: "backup raw", rollout_summary: "backup summary", rollout_slug: "backup" } },
+        info: {},
+        parts: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              raw_memory: "backup raw",
+              rollout_summary: "backup summary",
+              rollout_slug: "backup",
+            }),
+          },
+        ],
       },
     }
     // Keep the real gate but drop its 30s anti-stampede timer between passes.

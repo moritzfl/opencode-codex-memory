@@ -9,9 +9,9 @@
  *   else the authenticated public client for the registered local service.
  *   A loopback PID mismatch (IDE `serve --port 0` vs `serve --service`)
  *   is supported; unavailable services fall back to observed sessions.
- * - session.prompt agent/system/model/format/variant → V2 create-time
+ * - session.prompt agent/system/model/jsonSchema/variant → V2 create-time
  *   agent/model (via switchAgent/switchModel) + generate.text for the
- *   json_schema extraction path (V2 prompts carry text only).
+ *   extraction path (V2 prompts carry text only).
  * - session.messages → public message.list adapted to pipeline rows.
  * - session.delete → public session.remove, with a released-set fallback for
  *   pipeline shutdown/liveness.
@@ -438,7 +438,7 @@ async function v2promptWithWait(
     agent: string
     system?: string
     model?: { providerID: string; modelID: string }
-    format?: unknown
+    jsonSchema?: Record<string, unknown>
     variant?: string
     parts: { type: string; text: string }[]
   },
@@ -446,12 +446,11 @@ async function v2promptWithWait(
 ): Promise<{ error?: unknown; data?: unknown }> {
   const c = helperOwners.get(sessionID) ?? ctx()
   const text = body.parts.map((p) => p.text ?? "").join("\n")
-  // Structured-output extraction: V2 prompts carry text only, so run the
-  // turn through generate.text (inherently tool-less, like the pipeline
-  // memorize-extract sandbox) with the system prompt prepended. The caller
-  // falls back to JSON text parsing (hostStructuredOutput finds nothing).
-  if (body.format) {
-    const schema = (body.format as { schema?: unknown }).schema
+  // Extraction: V2 prompts carry text only, so run the turn through
+  // generate.text (inherently tool-less, like the pipeline memorize-extract
+  // sandbox) with the system prompt prepended. The caller parses JSON text.
+  if (body.jsonSchema) {
+    const schema = body.jsonSchema
     // generate.text has no structured-output option or separate system role.
     // Restore the current task after the historical transcript, and carry the
     // caller's version-specific schema instead of silently dropping it.

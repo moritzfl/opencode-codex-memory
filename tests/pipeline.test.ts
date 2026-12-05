@@ -67,13 +67,17 @@ describe("fake-subagent write pipeline", () => {
             if (request.body.agent === "memorize-extract") {
               return {
                 data: {
-                  info: {
-                    structured: {
-                      raw_memory: "CSV parser uses strict typed rows.",
-                      rollout_summary: "Implemented the typed CSV parser convention.",
-                      rollout_slug: "typed-csv-parser",
+                  info: {},
+                  parts: [
+                    {
+                      type: "text",
+                      text: JSON.stringify({
+                        raw_memory: "CSV parser uses strict typed rows.",
+                        rollout_summary: "Implemented the typed CSV parser convention.",
+                        rollout_slug: "typed-csv-parser",
+                      }),
                     },
-                  },
+                  ],
                 },
               }
             }

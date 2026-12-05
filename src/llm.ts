@@ -7,7 +7,6 @@ import {
   hostSessionCreate,
   hostSessionDeletionConfirmed,
   hostSessionPrompt,
-  hostStructuredOutput,
   hostVcsBranch,
   ignoreLateRejection,
   pluginHttpGet,
@@ -166,13 +165,12 @@ interface PromptOptions {
   system?: string
   model?: string
   signal?: AbortSignal
-  // json_schema structured-output request. opencode's PromptInput accepts a
-  // `format` field (schema v1/session.ts) but the generated SDK body type omits
-  // it, so it is passed through an `as any` cast at the call site.
-  format?: Record<string, unknown>
   // Host PromptInput.variant → model reasoningEffort. Prefer Codex low/medium;
   // if that name is missing on the model, pick the nearest listed effort.
   variant?: string
+  // Pipeline-client schema hint. The OpenCode 2 shim appends it to the
+  // tool-less generate.text extraction prompt; the host never sees it.
+  jsonSchema?: Record<string, unknown>
 }
 
 /**
@@ -355,8 +353,8 @@ async function runPrompt(sessionId: string, prompt: string, agent: string, opts:
       agent,
       ...(opts.system ? { system: opts.system } : {}),
       ...(model ? { model } : {}),
-      ...(opts.format ? { format: opts.format } : {}),
       ...(opts.variant ? { variant: opts.variant } : {}),
+      ...(opts.jsonSchema ? { jsonSchema: opts.jsonSchema } : {}),
       parts: [{ type: "text", text: prompt }],
     },
   })
@@ -618,21 +616,10 @@ async function extractOnce(
       system,
       model,
       signal,
-      // opencode enforces json_schema output via a forced StructuredOutput tool
-      // call (toolChoice: required) — which is why memorize-extract must allow
-      // that one otherwise-denied tool.
-      format: { type: "json_schema", schema },
       variant,
+      jsonSchema: schema,
     }
     const data = await runPrompt(subId, prompt, agent, promptOptions)
-    // The captured JSON lands on AssistantMessage.structured (schema
-    // v1/session.ts; absent from the generated SDK type — see host-client.ts).
-    // Fall back to text parsing when structured output is unavailable (a host
-    // without the feature, or a model that emitted JSON as plain text).
-    const structured = hostStructuredOutput(data)
-    if (structured) {
-      return validateExtraction(structured as Partial<ExtractionResult>, version)
-    }
     try {
       return parseExtraction(extractAssistantText(data), version)
     } catch (error) {
@@ -1004,7 +991,7 @@ function parseJSONObject(text: string): Partial<ExtractionResult> | undefined {
 }
 
 /**
- * Parses one recap from assistant text when structured output is unavailable.
+ * Parses one recap from assistant text.
  * Only repair a missing final brace after all of the schema's fields arrived.
  */
 export function parseExtraction(raw: string, version: MemoryVersion = currentMemoryVersion()): ExtractionResult | null {

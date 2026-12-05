@@ -6,8 +6,7 @@
  *
  * Current gaps in the pipeline client types:
  * - session.create body: metadata + title typing
- * - session.prompt body: `format` (json_schema) and `variant`
- * - AssistantMessage.info.structured: structured extraction result
+ * - session.prompt body: `variant` and the pipeline-only `jsonSchema` hint
  * - _client.get: experimental routes
  * - mcp.status: weakly typed
  * - provider.list model.variants
@@ -121,12 +120,12 @@ export interface HostPromptBody {
   agent: string
   system?: string
   model?: { providerID: string; modelID: string }
-  format?: Record<string, unknown>
   variant?: string
+  jsonSchema?: Record<string, unknown>
   parts: { type: "text"; text: string }[]
 }
 
-/** session.prompt including `format` for json_schema structured output. */
+/** session.prompt with the pipeline prompt body. */
 export async function hostSessionPrompt(
   client: HostClient,
   opts: { sessionId: string; body: HostPromptBody; signal?: AbortSignal },
@@ -137,21 +136,12 @@ export async function hostSessionPrompt(
       agent: opts.body.agent,
       ...(opts.body.system ? { system: opts.body.system } : {}),
       ...(opts.body.model ? { model: opts.body.model } : {}),
-      ...(opts.body.format ? { format: opts.body.format } : {}),
       ...(opts.body.variant ? { variant: opts.body.variant } : {}),
+      ...(opts.body.jsonSchema ? { jsonSchema: opts.body.jsonSchema } : {}),
       parts: opts.body.parts,
     } as never,
     ...(opts.signal ? { signal: opts.signal } : {}),
   } as never) as Promise<{ error?: unknown; data?: unknown }>
-}
-
-/** Read AssistantMessage.structured when the host captured json_schema output. */
-export function hostStructuredOutput(data: unknown): Record<string, unknown> | null {
-  const structured = (data as { info?: { structured?: unknown } } | null | undefined)?.info?.structured
-  if (structured && typeof structured === "object" && !Array.isArray(structured)) {
-    return structured as Record<string, unknown>
-  }
-  return null
 }
 
 export async function hostMcpStatus(

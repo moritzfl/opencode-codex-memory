@@ -208,8 +208,7 @@ describe("sub-agent model resolution", () => {
   })
 })
 
-// The primary extraction path reads AssistantMessage.structured (a pre-parsed
-// object) and feeds it straight to validateExtraction — no text scraping.
+// validateExtraction guards the parsed object before it reaches the store.
 describe("validateExtraction", () => {
   it("accepts a well-formed structured object", () => {
     const r = validateExtraction({ raw_memory: "rm", rollout_summary: "rs", rollout_slug: "slug-1" })!
@@ -252,9 +251,9 @@ describe("validateExtraction", () => {
   })
 })
 
-describe("extractViaSubagent (structured output)", () => {
-  // Stub the plugin client; capture the prompt body so we can assert the
-  // json_schema format request, and control what session.prompt returns.
+describe("extractViaSubagent", () => {
+  // Stub the plugin client; capture the prompt body and control what
+  // session.prompt returns.
   function stubClient(promptResult: (body: any) => any): { getPromptBody: () => any; getCreateBody: () => any } {
     let capturedBody: any
     let capturedCreateBody: any
@@ -285,20 +284,23 @@ describe("extractViaSubagent (structured output)", () => {
     applyPluginOptions({})
   })
 
-  it("requests json_schema format and reads the result from AssistantMessage.structured", async () => {
+  it("requests the extraction prompt and parses the text result", async () => {
     const captured = stubClient(() => ({
-      data: { info: { structured: { raw_memory: "rm", rollout_summary: "rs", rollout_slug: "slug" } } },
+      data: {
+        info: {},
+        parts: [
+          { type: "text", text: JSON.stringify({ raw_memory: "rm", rollout_summary: "rs", rollout_slug: "slug" }) },
+        ],
+      },
     }))
     const r = await extractViaSubagent("ses_1", "transcript", { cwd: "/x" })
     expect(r).toEqual({ raw_memory: "rm", rollout_summary: "rs", rollout_slug: "slug" })
     const body = captured.getPromptBody()
-    expect(body.format?.type).toBe("json_schema")
-    expect(body.format?.schema?.required).toContain("raw_memory")
     expect(body.variant).toBe("low")
     expect(captured.getCreateBody().metadata).toEqual({ "opencode-codex-memory": true })
   })
 
-  it("falls back to parsing assistant text when structured output is absent", async () => {
+  it("parses assistant text into the extraction result", async () => {
     stubClient(() => ({
       data: {
         info: {},
@@ -310,23 +312,29 @@ describe("extractViaSubagent (structured output)", () => {
     expect(r?.rollout_slug).toBeNull()
   })
 
-  it("treats an all-empty structured object as a no-op", async () => {
-    stubClient(() => ({ data: { info: { structured: { raw_memory: "", rollout_summary: "", rollout_slug: "" } } } }))
+  it("treats an all-empty object as a no-op", async () => {
+    stubClient(() => ({
+      data: {
+        info: {},
+        parts: [{ type: "text", text: JSON.stringify({ raw_memory: "", rollout_summary: "", rollout_slug: "" }) }],
+      },
+    }))
     expect(await extractViaSubagent("ses_3", "transcript")).toBeNull()
   })
 
-  it("v2 requests summary-only schema and stores empty raw_memory", async () => {
+  it("v2 requests a summary-only prompt and stores empty raw_memory", async () => {
     const { applyPluginOptions } = require("../src/index.js")
     const captured = stubClient(() => ({
-      data: { info: { structured: { rollout_summary: "v2 recap", rollout_slug: "v2-slug" } } },
+      data: {
+        info: {},
+        parts: [{ type: "text", text: JSON.stringify({ rollout_summary: "v2 recap", rollout_slug: "v2-slug" }) }],
+      },
     }))
     try {
       applyPluginOptions({ version: "v2" })
       const r = await extractViaSubagent("ses_v2", "transcript", { cwd: "/x" })
       expect(r).toEqual({ raw_memory: "", rollout_summary: "v2 recap", rollout_slug: "v2-slug" })
       const body = captured.getPromptBody()
-      expect(body.format?.schema?.required).toEqual(["rollout_summary", "rollout_slug"])
-      expect(body.format?.schema?.required).not.toContain("raw_memory")
       expect(body.system).toContain("Write task history, not a user profile")
       expect(body.parts[0].text).toContain("session_primary_git_branch_hint: unknown")
     } finally {
@@ -337,7 +345,10 @@ describe("extractViaSubagent (structured output)", () => {
   it("passes a resolved session branch into the v2 extraction prompt", async () => {
     const { applyPluginOptions } = require("../src/index.js")
     const captured = stubClient(() => ({
-      data: { info: { structured: { rollout_summary: "v2 recap", rollout_slug: "v2-slug" } } },
+      data: {
+        info: {},
+        parts: [{ type: "text", text: JSON.stringify({ rollout_summary: "v2 recap", rollout_slug: "v2-slug" }) }],
+      },
     }))
     try {
       applyPluginOptions({ version: "v2" })
@@ -351,10 +362,13 @@ describe("extractViaSubagent (structured output)", () => {
   it("rejects an HTTP-success response whose assistant message contains an error", async () => {
     stubClient(() => ({
       data: {
-        info: {
-          error: { name: "ProviderAuthError", data: { message: "expired key" } },
-          structured: { raw_memory: "partial", rollout_summary: "partial", rollout_slug: "partial" },
-        },
+        info: { error: { name: "ProviderAuthError", data: { message: "expired key" } } },
+        parts: [
+          {
+            type: "text",
+            text: JSON.stringify({ raw_memory: "partial", rollout_summary: "partial", rollout_slug: "partial" }),
+          },
+        ],
       },
     }))
     expect(extractViaSubagent("ses_error", "transcript")).rejects.toThrow("ProviderAuthError")
@@ -578,7 +592,15 @@ describe("reasoning variant fallback", () => {
             variant = req.body.variant
             return {
               data: opts?.extract
-                ? { info: { structured: { raw_memory: "rm", rollout_summary: "rs", rollout_slug: "s" } } }
+                ? {
+                    info: {},
+                    parts: [
+                      {
+                        type: "text",
+                        text: JSON.stringify({ raw_memory: "rm", rollout_summary: "rs", rollout_slug: "s" }),
+                      },
+                    ],
+                  }
                 : { info: {}, parts: [{ type: "text", text: "done" }] },
             }
           },
@@ -703,7 +725,17 @@ describe("consolidateViaSubagent shutdown (codex phase2.rs shutdown-before-finis
             create: async () => ({ data: { id: `sub-${smallModel}` } }),
             prompt: async (req: any) => {
               seen.push(`${req.body.model.providerID}/${req.body.model.modelID}`)
-              return { data: { info: { structured: { raw_memory: "rm", rollout_summary: "rs", rollout_slug: "" } } } }
+              return {
+                data: {
+                  info: {},
+                  parts: [
+                    {
+                      type: "text",
+                      text: JSON.stringify({ raw_memory: "rm", rollout_summary: "rs", rollout_slug: "" }),
+                    },
+                  ],
+                },
+              }
             },
             delete: async () => ({ data: {} }),
           },
@@ -781,7 +813,12 @@ describe("model fallback chain", () => {
     data: { info: { error: { name: "APIError", data: { message: "You have exceeded your monthly quota" } } } },
   }
   const AUTH = { data: { info: { error: { name: "ProviderAuthError", data: { message: "expired key" } } } } }
-  const EXTRACTED = { data: { info: { structured: { raw_memory: "rm", rollout_summary: "rs", rollout_slug: "s" } } } }
+  const EXTRACTED = {
+    data: {
+      info: {},
+      parts: [{ type: "text", text: JSON.stringify({ raw_memory: "rm", rollout_summary: "rs", rollout_slug: "s" }) }],
+    },
+  }
   const CONSOLIDATED = { data: { info: {}, parts: [{ type: "text", text: "done" }] } }
 
   beforeEach(() => {

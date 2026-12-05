@@ -300,7 +300,7 @@ describe("pipeline client", () => {
       path: { id: EXTRACT_STUB_SESSION_ID },
       body: {
         agent: "memorize-extract",
-        format: { type: "json_schema" },
+        jsonSchema: { type: "json_schema" },
         parts: [{ type: "text", text: "transcript" }],
       },
     })
@@ -655,7 +655,7 @@ describe("pipeline client", () => {
     expect(serviceListInputs[0]).toEqual({ limit: 10, order: "desc", parentID: null, search: "codex-memory-" })
   })
 
-  it("routes structured extraction through generate.text", async () => {
+  it("routes extraction through generate.text", async () => {
     const { ctx, calls } = fakeCtx()
     setV2Context(ctx as any)
     const client = buildPipelineClient() as any
@@ -666,7 +666,7 @@ describe("pipeline client", () => {
         system: "SYS",
         model: { providerID: "acme", modelID: "m1" },
         variant: "low",
-        format: { type: "json_schema" },
+        jsonSchema: { type: "json_schema" },
         parts: [{ type: "text", text: "TRANSCRIPT" }],
       },
     })
@@ -710,7 +710,7 @@ describe("pipeline client", () => {
         agent: "memorize-extract",
         model: { providerID: "acme", modelID: "m1" },
         variant: "low",
-        format: { type: "json_schema" },
+        jsonSchema: { type: "json_schema" },
         parts: [{ type: "text", text: "TRANSCRIPT" }],
       },
     })
@@ -729,7 +729,7 @@ describe("pipeline client", () => {
       body: {
         agent: "memorize-extract",
         variant: "low",
-        format: { type: "json_schema" },
+        jsonSchema: { type: "json_schema" },
         parts: [{ type: "text", text: "TRANSCRIPT" }],
       },
     })
@@ -902,7 +902,7 @@ describe("pipeline client", () => {
       signal: controller.signal,
       body: {
         agent: "memorize-extract",
-        format: { type: "json_schema" },
+        jsonSchema: { type: "json_schema" },
         parts: [{ type: "text", text: "TRANSCRIPT" }],
       },
     })
@@ -934,7 +934,7 @@ describe("pipeline client", () => {
       signal: controller.signal,
       body: {
         agent: "memorize-extract",
-        format: { type: "json_schema" },
+        jsonSchema: { type: "json_schema" },
         parts: [{ type: "text", text: "TRANSCRIPT" }],
       },
     })
@@ -1122,7 +1122,7 @@ describe("pipeline client", () => {
       path: { id: "ses_x" },
       body: {
         agent: "memorize-extract",
-        format: { type: "json_schema", schema: {} },
+        jsonSchema: { type: "json_schema", schema: {} },
         parts: [{ type: "text", text: "t" }],
       },
     })

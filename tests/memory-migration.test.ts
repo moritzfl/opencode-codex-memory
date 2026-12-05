@@ -130,20 +130,22 @@ describe("Codex memory migration", () => {
               if (++extractions === 2) releaseExtract()
               await extracting
               expect(currentMemoryVersion()).toBe(version)
-              expect(body.format.schema.required.includes("raw_memory")).toBe(version === "v1")
               seen.add(`extract-${version}`)
               return {
                 data: {
-                  info: {
-                    structured: {
-                      ...(version === "v1"
-                        ? { raw_memory: "Keep warehouse identifiers as strings, never infer numbers." }
-                        : {}),
-                      rollout_summary: "Warehouse identifiers must preserve leading zeroes such as 000742.",
-                      rollout_slug: "warehouse",
+                  info: {},
+                  parts: [
+                    {
+                      type: "text",
+                      text: JSON.stringify({
+                        ...(version === "v1"
+                          ? { raw_memory: "Keep warehouse identifiers as strings, never infer numbers." }
+                          : {}),
+                        rollout_summary: "Warehouse identifiers must preserve leading zeroes such as 000742.",
+                        rollout_slug: "warehouse",
+                      }),
                     },
-                  },
-                  parts: [],
+                  ],
                 },
               }
             }
