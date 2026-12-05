@@ -1,15 +1,12 @@
 /**
  * opencode2 tool registration.
  *
- * The memory tools' logic lives in tools/*.ts (V1 tool() definitions) and is
- * reused verbatim: each V1 definition already bundles {description, args
- * (Zod raw shape), execute}. Wrap that shape using the SDK's own tool.schema:
- * its Zod objects implement StandardSchema, which V2 accepts directly.
- * Keep version ownership in the SDK, then map only the result shape:
- *   V1 string | {output, metadata}  →  V2 {content, metadata}
+ ** The memory tool logic lives in tools/*.ts and is registered verbatim.
+ * Each definition carries {description, input (Zod StandardSchema), execute}.
+ * Map only the result shape: string | {output, metadata} -> {content, metadata}
  * Inspect additionally reports the V2 host discovery scope and fallback reason.
  */
-import { tool, type ToolDefinition } from "@opencode-ai/plugin"
+import type { ToolDefinition } from "../tool.js"
 import { memory_read, memory_search, memory_list, memory_add_note } from "../../tools/memory.js"
 import { makeMemoryRetryTool, memory_inspect, memory_mode } from "../../tools/control.js"
 import { pluginOptions } from "../options.js"
@@ -32,7 +29,7 @@ type Ask = (ctx: CallContext, request: { patterns: string[]; metadata: unknown }
 interface V2ToolDefinition {
   name: string
   description: string
-  input: ReturnType<typeof tool.schema.object>
+  input: ToolDefinition["input"]
   /**
    * OpenCode 2 defaults plugin tools into Code Mode (`execute`). The read-path
    * prompt tells the model to call these by name. Leaving the default hides
@@ -47,7 +44,7 @@ function adaptTool(name: string, v1: ToolDefinition, ask?: Ask, onNoteSaved?: ()
   return {
     name,
     description: v1.description,
-    input: tool.schema.object(v1.args),
+    input: v1.input,
     options: { codemode: false },
     async execute(input: any, tctx: CallContext) {
       const v1ctx = {

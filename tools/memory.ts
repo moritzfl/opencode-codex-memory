@@ -8,20 +8,19 @@ import {
   readRegularFileNoFollow,
   writeRegularFileNoFollow,
 } from "../src/path-guard.js"
-import { tool as defineTool, type ToolDefinition } from "@opencode-ai/plugin"
+import { tool as defineTool, schema, type ToolDefinition } from "../src/tool.js"
 import { withSessionMemoryVersion } from "../src/session-version.js"
 
-// Both host adapters call these definitions. Resolve once for the whole tool
+// The V2 adapter calls these definitions. Resolve once for the whole tool
 // execution, so relative paths follow the namespace injected into this chat.
-function sessionTool<Args extends Parameters<typeof defineTool>[0]["args"]>(
-  definition: Parameters<typeof defineTool<Args>>[0],
-) {
-  return defineTool<Args>({
-    ...definition,
-    execute: (args, ctx) => withSessionMemoryVersion(ctx.sessionID, () => definition.execute(args, ctx)),
-  })
+function sessionTool(definition: Parameters<typeof defineTool>[0]) {
+  const base = defineTool(definition)
+  return {
+    ...base,
+    execute: (args: any, ctx: any) => withSessionMemoryVersion(ctx.sessionID, () => base.execute(args, ctx)),
+  }
 }
-const tool = Object.assign(sessionTool, { schema: defineTool.schema })
+const tool = Object.assign(sessionTool, { schema })
 
 const MAX_READ_BYTES = 256 * 1024
 
@@ -429,10 +428,10 @@ export const memory_search: ToolDefinition = tool({
       const root = assertMemoryRootSafe()
       if (!fs.existsSync(root)) return { output: "Memory workspace is empty." }
 
-      const queries = (args.queries ?? []).map((q) => q.trim())
-      if (queries.length > 64 || queries.reduce((sum, q) => sum + Buffer.byteLength(q), 0) > 8192)
+      const queries = (args.queries ?? [] as string[]).map((q: string) => q.trim())
+      if (queries.length > 64 || queries.reduce((sum: number, q: string) => sum + Buffer.byteLength(q), 0) > 8192)
         return { output: "memory_search error: at most 64 queries and 8192 query bytes are supported." }
-      if (args.queries && (queries.length === 0 || queries.some((q) => q.length === 0))) {
+      if (args.queries && (queries.length === 0 || queries.some((q: string) => q.length === 0))) {
         return { output: "memory_search error: queries must be non-empty strings." }
       }
       if (queries.length === 0 && !args.since && !args.until) {
@@ -522,8 +521,8 @@ export const memory_search: ToolDefinition = tool({
 
       const caseSensitive = args.case_sensitive ?? true
       const normalized = args.normalized ?? false
-      const preparedQueries = queries.map((q) => prepareComparable(q, caseSensitive, normalized))
-      if (preparedQueries.some((q) => q.length === 0)) {
+      const preparedQueries = queries.map((q: string) => prepareComparable(q, caseSensitive, normalized))
+      if (preparedQueries.some((q: string) => q.length === 0)) {
         return { output: "memory_search error: a query is empty after normalization." }
       }
 
@@ -558,14 +557,14 @@ export const memory_search: ToolDefinition = tool({
           args.line_count ?? 1,
           caseSensitive,
           normalized,
-          ctx.abort,
+          ctx.abort ?? new AbortController().signal,
           (start, end, flags) => {
             if (count++ < startIndex || pageFull || pageMatches.length >= pageSize) return
             const match = {
               path: f.rel,
               match_line_number: start + 1,
               ...searchSnippet(lines, start, end, args.context_lines ?? 0),
-              matched_queries: flags ? queries.filter((_, i) => flags[i]) : queries,
+              matched_queries: flags ? queries.filter((_: string, i: number) => flags[i]) : queries,
             }
             // Account for both the display text and persisted match metadata.
             const size = Buffer.byteLength(JSON.stringify(match)) + Buffer.byteLength(renderMatch(match)) + 1
@@ -584,7 +583,7 @@ export const memory_search: ToolDefinition = tool({
       const nextCursor = endIndex < count ? String(endIndex) : null
       const truncated = nextCursor !== null
 
-      const label = queries.map((q) => `"${q}"`).join(", ")
+      const label = queries.map((q: string) => `"${q}"`).join(", ")
       if (count === 0) return { output: `No matches for ${label}${rangeLabel}.` }
       return {
         output:

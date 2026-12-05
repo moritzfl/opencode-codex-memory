@@ -1,6 +1,5 @@
 import fs from "fs"
 import path from "path"
-import type { PluginInput } from "@opencode-ai/plugin"
 import { memoryRoot } from "./paths.js"
 import {
   hostListSessionsGlobal,
@@ -40,11 +39,13 @@ export interface ExtractionResult {
   rollout_slug: string | null
 }
 
-let inputRef: PluginInput | null = null
+export type PipelineInput = { client: any; [key: string]: any }
+
+let inputRef: PipelineInput | null = null
 let inputGeneration = 0
 let subSessionDirectoryOverride: string | null = null
 
-export function setPluginInput(input: PluginInput): void {
+export function setPluginInput(input: PipelineInput): void {
   inputRef = input
   inputGeneration++
   configModels = null
@@ -53,7 +54,7 @@ export function setPluginInput(input: PluginInput): void {
   providerCatalogInFlight = null
 }
 
-export function getPluginInput(): PluginInput | null {
+export function getPluginInput(): PipelineInput | null {
   return inputRef
 }
 
@@ -129,7 +130,7 @@ async function createSession(title: string): Promise<string> {
   if (isPluginShuttingDown()) throw new SubagentCancelledError()
   const directory = resolveSubSessionDirectory()
   // directory is a query param (not body); without it the client inherits
-  // PluginInput.directory, which may be a deleted project path.
+  // PipelineInput.directory, which may be a deleted project path.
   const controller = new AbortController()
   const res = await withHostTimeout(
     hostSessionCreate(input.client, {
@@ -788,7 +789,7 @@ export async function cleanupOldSubSessions(maxAgeMinutes = 90, timeoutMs = SUBS
   }
 }
 
-async function deleteStaleSubSessions(sessionIds: string[], input: PluginInput, timeoutMs: number): Promise<void> {
+async function deleteStaleSubSessions(sessionIds: string[], input: PipelineInput, timeoutMs: number): Promise<void> {
   let cursor = 0
   const deadline = Date.now() + timeoutMs
   const workers = Array.from({ length: Math.min(SUBSESSION_DELETE_CONCURRENCY, sessionIds.length) }, async () => {
@@ -820,7 +821,7 @@ function isPluginSubSessionTitle(title: string | undefined): boolean {
  */
 async function deleteSession(
   id: string,
-  input: PluginInput | null = getPluginInput(),
+  input: PipelineInput | null = getPluginInput(),
   timeoutMs = SUBSESSION_DELETE_TIMEOUT_MS,
 ): Promise<boolean> {
   if (!input) return false

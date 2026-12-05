@@ -13,7 +13,8 @@
  * - provider.list model.variants omitted from V1 OpenAPI types
  */
 
-import type { PluginInput } from "@opencode-ai/plugin"
+
+export type HostClient = any
 
 export type HostHttpGet = (opts: {
   url: string
@@ -22,7 +23,7 @@ export type HostHttpGet = (opts: {
 }) => Promise<{ error?: unknown; data?: unknown }>
 
 /** Hey-api transport on PluginInput.client for routes the V1 surface lags on. */
-export function pluginHttpGet(client: PluginInput["client"] | null | undefined): HostHttpGet | null {
+export function pluginHttpGet(client: HostClient | null | undefined): HostHttpGet | null {
   const http = (client as { _client?: { get?: unknown } } | null | undefined)?._client
   if (!http || typeof http.get !== "function") return null
   return http.get.bind(http) as HostHttpGet
@@ -36,7 +37,7 @@ export function pluginHttpGet(client: PluginInput["client"] | null | undefined):
  * Used by discovery and helper-session cleanup (memory is global).
  */
 export async function hostListSessionsGlobal(
-  client: PluginInput["client"] | null | undefined,
+  client: HostClient | null | undefined,
   opts: { limit: number; cursor?: number; search?: string; signal?: AbortSignal },
 ): Promise<{ error?: unknown; data?: unknown }> {
   const get = pluginHttpGet(client)
@@ -91,7 +92,7 @@ export interface SessionCreateBody {
 
 /** GET /provider. V1 SDK types omit model.variants; parse the payload loosely. */
 export async function hostProviderList(
-  client: PluginInput["client"] | null | undefined,
+  client: HostClient | null | undefined,
   opts?: { signal?: AbortSignal },
 ): Promise<{ error?: unknown; data?: unknown }> {
   const list = (
@@ -107,7 +108,7 @@ export async function hostProviderList(
 
 /** session.create with metadata (SDK body type is incomplete). */
 export async function hostSessionCreate(
-  client: PluginInput["client"],
+  client: HostClient,
   opts: { directory: string; body: SessionCreateBody; signal?: AbortSignal },
 ): Promise<{ error?: unknown; data?: { id?: string } }> {
   return client.session.create({
@@ -128,7 +129,7 @@ export interface HostPromptBody {
 
 /** session.prompt including `format` for json_schema structured output. */
 export async function hostSessionPrompt(
-  client: PluginInput["client"],
+  client: HostClient,
   opts: { sessionId: string; body: HostPromptBody; signal?: AbortSignal },
 ): Promise<{ error?: unknown; data?: unknown }> {
   return client.session.prompt({
@@ -155,7 +156,7 @@ export function hostStructuredOutput(data: unknown): Record<string, unknown> | n
 }
 
 export async function hostMcpStatus(
-  client: PluginInput["client"] | null,
+  client: HostClient | null,
   signal?: AbortSignal,
 ): Promise<{ error?: unknown; data?: unknown } | null> {
   if (!client) return null
@@ -166,7 +167,7 @@ export async function hostMcpStatus(
 
 /** V2-only branch lookup; the V1 client has no VCS surface. */
 export async function hostVcsBranch(
-  client: PluginInput["client"] | null | undefined,
+  client: HostClient | null | undefined,
   directory: string | null | undefined,
 ): Promise<string | undefined> {
   if (!client || !directory) return undefined
@@ -220,7 +221,7 @@ export function externalContextClassifier(
 
 /** session.messages — weakly typed parts; centralize the cast. */
 export async function hostSessionMessages(
-  client: PluginInput["client"] | null | undefined,
+  client: HostClient | null | undefined,
   sessionId: string,
   signal?: AbortSignal,
 ): Promise<{ error?: unknown; data?: unknown }> {
@@ -254,7 +255,7 @@ const SESSION_LIVE_TIMEOUT_MS = 1_000
 
 /** Codex re-checks the live threads table; 404 = gone, anything else stays. */
 export async function hostSessionLiveness(
-  client: PluginInput["client"] | null | undefined,
+  client: HostClient | null | undefined,
   id: string,
   timeoutMs = SESSION_LIVE_TIMEOUT_MS,
 ): Promise<SessionLiveness> {
@@ -289,7 +290,7 @@ export async function hostSessionLiveness(
 }
 
 export async function hostSessionDeletionConfirmed(
-  client: PluginInput["client"],
+  client: HostClient,
   id: string,
   timeoutMs: number,
 ): Promise<boolean> {

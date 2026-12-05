@@ -294,7 +294,7 @@ describe("v2 setup", () => {
       await stop?.()
     }
   })
-  it("takes tool schemas from the V1 SDK and keeps the V2 SDK as an optional peer", () => {
+  it("uses local tool schemas and keeps the V2 SDK as an optional peer", () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(import.meta.dir, "..", "package.json"), "utf8")) as {
       dependencies?: Record<string, string>
       devDependencies?: Record<string, string>
@@ -303,10 +303,8 @@ describe("v2 setup", () => {
       peerDependenciesMeta?: Record<string, { optional?: boolean }>
       exports?: Record<string, { import?: string }>
     }
-    expect(pkg.dependencies?.["@opencode-ai/plugin"]).toBeDefined()
-    for (const deps of [pkg.dependencies, pkg.devDependencies, pkg.optionalDependencies, pkg.peerDependencies]) {
-      expect(deps?.zod).toBeUndefined()
-    }
+    expect(pkg.dependencies?.["@opencode-ai/plugin"]).toBeUndefined()
+    expect(pkg.dependencies?.zod).toBeDefined()
     expect(pkg.dependencies?.["@opencode/plugin"]).toBeUndefined()
     expect(pkg.peerDependencies?.["@opencode/plugin"]).toBe(">=2.4.4")
     expect(pkg.peerDependenciesMeta?.["@opencode/plugin"]?.optional).toBe(true)
@@ -396,8 +394,6 @@ describe("v2 setup", () => {
     for (const spec of [...bare].filter((spec) => hostProvided.has(spec))) {
       expect(pkg.peerDependencies?.[packageName(spec)]).toBeDefined()
     }
-    // Both adapters use the V1 SDK's public tool.schema, not a second Zod pin.
-    expect(runtimePackages).not.toContain("zod")
   }, 30_000)
 
   it("serves read-only status with effective options without starting memory jobs", async () => {

@@ -1,6 +1,7 @@
 import fs from "fs"
 import path from "path"
-import { tool, type ToolDefinition } from "@opencode-ai/plugin"
+import { tool as defineTool, schema, type ToolDefinition } from "../src/tool.js"
+const tool = Object.assign(defineTool, { schema })
 import {
   allMemoryRoots,
   memoryDbPath,
@@ -264,7 +265,7 @@ export const memory_reset: ToolDefinition = tool({
     if (blocked) return { output: blocked }
     // `confirm` is model-chosen; injected content could set it. Irreversible,
     // so the user approves (a rejection propagates to the host as usual).
-    await ctx.ask({ permission: "memory_reset", patterns: ["*"], always: [], metadata: { roots: allMemoryRoots() } })
+    await ctx.ask!({ permission: "memory_reset", patterns: ["*"], always: [], metadata: { roots: allMemoryRoots() } })
     return { output: performMemoryReset().message }
   },
 })
@@ -571,7 +572,7 @@ export const memory_mode: ToolDefinition = tool({
     // that read that content must not lift it on its own. A rejection
     // propagates to the host as usual.
     if (args.mode === "enabled" && polluted) {
-      await ctx.ask({
+      await ctx.ask!({
         permission: "memory_mode",
         patterns: [sid],
         always: [],
