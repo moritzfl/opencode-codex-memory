@@ -373,6 +373,7 @@ async function attach(ctx: V2Context): Promise<() => void> {
       const { sessionID, mode } = (input ?? {}) as { sessionID?: unknown; mode?: unknown }
       if (typeof sessionID !== "string" || (mode !== "enabled" && mode !== "disabled")) return { ok: false }
       getStore().setMemoryMode(sessionID, mode, mode === "enabled")
+      await flushSessionState(sessionID)
       notifyStatusChanged()
       return { ok: true }
     },

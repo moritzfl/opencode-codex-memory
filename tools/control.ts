@@ -24,6 +24,7 @@ import { getAgentHealth } from "../src/agent-health.js"
 import { activeProviderCapacityBackoffs } from "../src/ratelimit.js"
 import { readMigrationStatus, memoryPipelineSnapshots } from "../src/migration.js"
 import { peekSessionMemoryVersion } from "../src/session-version.js"
+import { flushSessionState } from "../src/session-state.js"
 import { withMemoryVersion, writeMemoryVersions } from "../src/memory-version.js"
 import {
   MEMORY_RETRY_PHASES,
@@ -579,6 +580,7 @@ export const memory_mode: ToolDefinition = tool({
     }
     try {
       store.setMemoryMode(sid, args.mode, args.mode === "enabled" && polluted)
+      await flushSessionState(sid)
       return {
         output: `Memory mode for session ${sid} set to '${args.mode}'.`,
         metadata: { sessionId: sid, mode: args.mode },
