@@ -152,12 +152,6 @@ export function toHealthAgentDefinition(def: V2AgentDefinition, agentId?: string
     }
     permission[rule.action] = rule.effect
   }
-  if (agentId === MEMORIZE_EXTRACT_AGENT_ID) {
-    // The legacy bundle allowed the synthetic StructuredOutput capture tool so
-    // json_schema extraction works; V2 needs no tools for the sessionless
-    // generate path, but health still validates the legacy bundle semantics.
-    permission.StructuredOutput = "allow"
-  }
   return { mode: def.mode, prompt: def.system, description: def.description, permission }
 }
 
@@ -170,7 +164,7 @@ export function shippedAgentHealth(): Record<string, unknown> {
 
 /**
  * Ensure both sub-agents exist. A user-defined agent of the same name
- * always wins (mirrors injectAgentDefinitions). Records health for
+ * always wins. Records health for
  * memory_inspect in both cases.
  */
 export async function ensureV2Agents(ctx: {

@@ -7,12 +7,12 @@ type AgentName = (typeof AGENT_NAMES)[number]
 
 const REQUIRED_ALLOWS: Record<AgentName, string[]> = {
   memorize: ["read", "edit", "write", "glob", "grep"],
-  "memorize-extract": ["StructuredOutput"],
+  "memorize-extract": [],
 }
 
 const SAFE_ALLOWS: Record<AgentName, Set<string>> = {
   memorize: new Set(["read", "edit", "write", "glob", "grep", "external_directory"]),
-  "memorize-extract": new Set(["StructuredOutput"]),
+  "memorize-extract": new Set(),
 }
 
 export interface AgentHealthEntry {
@@ -30,7 +30,7 @@ export interface AgentHealthSnapshot {
 const initialEntry = (): AgentHealthEntry => ({
   source: "missing",
   healthy: false,
-  issues: ["config hook has not run"],
+  issues: ["agent provisioning has not run"],
 })
 
 let snapshot: AgentHealthSnapshot = {
