@@ -18,7 +18,6 @@ import {
   requireAuth,
   requireModels,
   runOpencode,
-  semverGte,
   writeSummary,
   whichOpencode,
 } from "./lib/harness.js"
@@ -52,7 +51,7 @@ async function main() {
       sandbox,
       [
         "run",
-        ...(semverGte(version, "2.0.0") ? ["--standalone"] : []),
+        "--standalone",
         "--format",
         "json",
         `What do you remember from memory? If you see ${MARKER}, repeat that whole marker line exactly.`,

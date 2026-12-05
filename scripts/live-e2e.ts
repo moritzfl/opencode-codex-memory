@@ -39,7 +39,6 @@ import {
   opencodeVersion,
   requireAuth,
   requireModels,
-  semverGte,
   whichOpencode,
   sleep,
   sqlAll,

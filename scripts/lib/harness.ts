@@ -65,22 +65,6 @@ export function opencodeVersion(bin = whichOpencode()): string {
   return m[1]!
 }
 
-export function parseSemver(v: string): [number, number, number] {
-  const m = v.trim().match(/^(\d+)\.(\d+)\.(\d+)/)
-  if (!m) throw new Error(`invalid semver: ${v}`)
-  return [Number(m[1]), Number(m[2]), Number(m[3])]
-}
-
-export function semverGte(a: string, b: string): boolean {
-  const aa = parseSemver(a)
-  const bb = parseSemver(b)
-  for (let i = 0; i < 3; i++) {
-    if (aa[i]! > bb[i]!) return true
-    if (aa[i]! < bb[i]!) return false
-  }
-  return true
-}
-
 const LIVE_ENV_HELP =
   "copy .env.example to .env and set OPENCODE_LIVE_API_KEY, OPENCODE_LIVE_BASE_URL, OPENCODE_LIVE_MODEL. Live tests never read the host OpenCode DB or auth.json. No API key? Use the local proxy in LLM Subscription Usage: https://github.com/moritzfl/openai-usage-quota-intellij"
 
@@ -119,8 +103,8 @@ export function resolveLiveEnv(): LiveEnv | null {
   }
 }
 
-function liveModels(live: LiveEnv, v2: boolean): Record<string, unknown> {
-  const entry = (id: string) => (v2 ? { name: id, modelID: id } : { name: id })
+function liveModels(live: LiveEnv): Record<string, unknown> {
+  const entry = (id: string) => ({ name: id, modelID: id })
   const models: Record<string, unknown> = { [live.modelId]: entry(live.modelId) }
   if (live.smallModelId !== live.modelId) models[live.smallModelId] = entry(live.smallModelId)
   return models
@@ -137,7 +121,7 @@ export function liveProviderConfig(live: LiveEnv): Record<string, unknown> {
         baseURL: live.baseUrl,
         apiKey: "{env:OPENCODE_LIVE_API_KEY}",
       },
-      models: liveModels(live, true),
+      models: liveModels(live),
     },
   }
 }
@@ -213,7 +197,6 @@ export function createSandbox(opts: CreateSandboxOpts = {}): Sandbox {
   const config: Record<string, unknown> = {}
   if (models.model) config.model = models.model
   if (models.smallModel) {
-    config.small_model = models.smallModel
     config.agents = { title: { model: models.smallModel } }
   }
   if (live) {
@@ -493,7 +476,7 @@ export async function startServe(
 ): Promise<ServeHandle> {
   ensureBuilt()
   const bin = opts.bin ?? whichOpencode()
-  const v2 = semverGte(opencodeVersion(bin), "2.0.0")
+  const v2 = true
   const port = opts.port ?? (await freePort())
   const logPath = path.join(sandbox.root, "serve.log")
   const extraArgs = opts.extraArgs ?? []
