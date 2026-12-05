@@ -30,15 +30,9 @@ export type TuiContext = Parameters<Parameters<typeof Plugin.define>[0]["setup"]
 export type TuiColors = ReturnType<typeof colors>
 type RpcClient = ReturnType<TuiContext["client"]["rpc"]>
 
-/**
- * Dual-arity slot registration. Early V2 previews exposed
- * `ui.slot(name, render)`; current previews take a single options object.
- * Branch on arity so either host works.
- */
 function registerSlot(context: TuiContext, name: string, render: (input: any) => unknown): () => void {
-  const slot = context.ui.slot as unknown as (...args: unknown[]) => unknown
-  const claim = slot.length <= 1 ? { append: name, render } : undefined
-  const dispose = claim ? slot(claim) : (slot as (n: string, r: unknown) => unknown)(name, render)
+  const slot = context.ui.slot as unknown as (options: { append: string; render: (input: any) => unknown }) => unknown
+  const dispose = slot({ append: name, render })
   return typeof dispose === "function" ? (dispose as () => void) : () => {}
 }
 

@@ -294,7 +294,7 @@ describe("v2 setup", () => {
       await stop?.()
     }
   })
-  it("uses local tool schemas and keeps the V2 SDK as an optional peer", () => {
+  it("uses local tool schemas and depends on the V2 SDK", () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(import.meta.dir, "..", "package.json"), "utf8")) as {
       dependencies?: Record<string, string>
       devDependencies?: Record<string, string>
@@ -305,9 +305,8 @@ describe("v2 setup", () => {
     }
     expect(pkg.dependencies?.["@opencode-ai/plugin"]).toBeUndefined()
     expect(pkg.dependencies?.zod).toBeDefined()
-    expect(pkg.dependencies?.["@opencode/plugin"]).toBeUndefined()
-    expect(pkg.peerDependencies?.["@opencode/plugin"]).toBe(">=2.4.4")
-    expect(pkg.peerDependenciesMeta?.["@opencode/plugin"]?.optional).toBe(true)
+    expect(pkg.dependencies?.["@opencode/plugin"]).toBe("2.4.4")
+    expect(pkg.peerDependencies?.["@opencode/plugin"]).toBeUndefined()
     expect(pkg.exports?.["."]?.import).toBe("./dist/src/index.js")
     expect(pkg.exports?.["./server"]?.import).toBe("./dist/src/index.js")
     expect(pkg.exports?.["./v2"]?.import).toBe("./dist/src/v2/index.js")
@@ -361,13 +360,9 @@ describe("v2 setup", () => {
 
     // These exact specifiers are supplied by the V2 host. An arbitrary optional
     // peer (the 0.9.5 failure) or optional dependency cannot satisfy this guard.
-    const hostProvided = new Set([
-      "@opencode/plugin",
-      "@opencode/plugin/gui",
-      "@opencode/plugin/tui",
-      "@opentui/solid",
-      "solid-js",
-    ])
+    // OpenTUI and Solid are supplied by the V2 host; @opencode/plugin is a
+    // regular dependency because every part imports it directly.
+    const hostProvided = new Set(["@opentui/solid", "solid-js"])
     const packageName = (spec: string): string => {
       const parts = spec.split("/")
       return spec.startsWith("@") ? `${parts[0]}/${parts[1]}` : parts[0]!

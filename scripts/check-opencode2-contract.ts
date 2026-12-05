@@ -19,19 +19,9 @@ import fs from "fs"
 import os from "os"
 import path from "path"
 import { $ } from "bun"
-import {
-  api,
-  basicAuth,
-  createSandbox,
-  createSession,
-  startServe,
-  tail,
-  waitFor,
-  type ServeHandle,
-} from "./lib/harness.js"
+import { api, basicAuth, createSandbox, startServe, type ServeHandle } from "./lib/harness.js"
 import { installFilePermissionProbe, probeFilePermissions } from "./lib/v2-file-permission-probe.js"
 import { probeV2ModelReadiness } from "./lib/v2-model-readiness-probe.js"
-import type { MemoryStatus } from "../src/v2/status-rpc.js"
 
 const MIN_VERSION = process.env.OPENCODE2_MIN_VERSION?.trim() || "2.4.4"
 
@@ -346,7 +336,7 @@ async function main(): Promise<void> {
       }
     }
 
-    // Exercise the package as consumers receive it, with only the V2 peer.
+    // Exercise the package as consumers receive it, with declared dependencies.
     const pack = await runQuiet(["npm", "pack", "--ignore-scripts", "--json", "--pack-destination", testRoot], root)
     if (pack.code !== 0) {
       note(false, `npm pack failed: ${pack.stderr.slice(-1000)}`)
@@ -361,7 +351,7 @@ async function main(): Promise<void> {
       note(Boolean(tarball && fs.existsSync(tarball)), "packed artifact exists")
       if (tarball && fs.existsSync(tarball)) {
         // `--install-strategy=nested` mirrors an isolated plugin cache: a
-        // transitive/peer dependency cannot hoist to the root and silently
+        // transitive dependency cannot hoist to the root and silently
         // satisfy a missing runtime dependency. The published 0.9.5 loaded
         // here only because @opencode/plugin's own zod hoisted; nested makes
         // that masking impossible.
@@ -370,15 +360,7 @@ async function main(): Promise<void> {
         const v2Install = path.join(testRoot, "v2-consumer")
         fs.mkdirSync(v2Install)
         const v2 = await runQuiet(
-          [
-            "npm",
-            "install",
-            "--ignore-scripts",
-            "--no-save",
-            "--install-strategy=nested",
-            tarball,
-            "@opencode/plugin@2.4.4",
-          ],
+          ["npm", "install", "--ignore-scripts", "--no-save", "--install-strategy=nested", tarball],
           v2Install,
         )
         note(v2.code === 0, `packed artifact installs for V2${v2.code === 0 ? "" : `: ${v2.stderr.slice(-1000)}`}`)
@@ -394,7 +376,7 @@ async function main(): Promise<void> {
           )
           note(
             loaded.code === 0,
-            `packed V2 artifact loads with the V2 peer${loaded.code === 0 ? "" : `: ${(loaded.stderr || loaded.stdout).slice(-1000)}`}`,
+            `packed V2 artifact loads from its declared dependencies${loaded.code === 0 ? "" : `: ${(loaded.stderr || loaded.stdout).slice(-1000)}`}`,
           )
         }
         fs.rmSync(v2Install, { recursive: true, force: true })

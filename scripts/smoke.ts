@@ -85,16 +85,7 @@ async function main(): Promise<number> {
     JSON.stringify({ name: "smoke-consumer", private: true, type: "module" }, null, 2),
   )
   const install = await run(
-    [
-      "npm",
-      "install",
-      "--dry-run=false",
-      "--ignore-scripts",
-      "--no-save",
-      "--install-strategy=nested",
-      tarball,
-      "@opencode/plugin@2.4.4",
-    ],
+    ["npm", "install", "--dry-run=false", "--ignore-scripts", "--no-save", "--install-strategy=nested", tarball],
     consumer,
   )
   if (install.code !== 0) fail(`npm install of packed artifact failed: ${install.stderr.slice(-1000)}`, tempDirs)
