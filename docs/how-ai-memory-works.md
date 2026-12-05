@@ -147,7 +147,7 @@ no citation; the agent cites a recap when it actually read and used one.
 Simply opening an item in the human-facing Library does not count as a model
 citation.
 
-OpenCode 1.x removes citation markup before storing the reply. OpenCode 2
+OpenCode 2
 can keep it for native display; the plugin strips the markup when history
 is sent back to a model.
 

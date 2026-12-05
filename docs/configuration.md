@@ -33,26 +33,13 @@ Options go inside the plugin object's `options` field:
 }
 ```
 
-### OpenCode 1.x
-
-Options are the second element of a `[package, options]` pair:
-
-```json
-{
-  "$schema": "https://opencode.ai/config.json",
-  "plugin": [["opencode-codex-memory@0.14.0", { "min_rollout_idle_hours": 2 }]]
-}
-```
-
 The examples below that contain only options belong **inside that options
 object**, not at the top level of OpenCode's config.
 
 ### Apply and verify changes
 
-On **OpenCode 2**, save the global config; the server watches it. On current
-versions you can also run `opencode reload` against the server you use.
-The supported 2.4.4 host reloads on save but has no `reload` command.
-On **OpenCode 1.x**, restart OpenCode (or the process serving your IDE).
+Save the global config; the server watches it. OpenCode 2.4.4 reloads on save
+but has no `reload` command. Run `opencode reload` only on hosts that offer it.
 
 Ask the agent to run `memory_inspect`. It reports effective values after
 parsing, numeric clamping, and fallback, plus warnings about malformed or
@@ -80,9 +67,7 @@ with `provider/model` IDs available in your OpenCode setup:
 
 If unset, consolidation uses your configured OpenCode `model` when available.
 On OpenCode 2, extraction uses the host's default for text generation; configure
-its provider globally so the shared service can resolve it. On OpenCode 1.x,
-extraction uses an explicitly configured `small_model`, then the helper's
-default. Set `extract_model` to keep the same cheaper model when switching hosts.
+its provider globally so the shared service can resolve it.
 
 ### Backup models
 
@@ -107,10 +92,6 @@ example because its quota is used up:
 
 `memory_inspect` lists each fallback under `recent_events` and skipped models
 under `provider_capacity_backoff`.
-
-OpenCode 1.x uses only the first model of each list, without fallback, so
-one configuration works on both hosts. OpenCode 1.x retries quota errors
-itself for about a minute per attempt, which would make fallback too slow.
 
 ### Service tier
 
@@ -204,7 +185,7 @@ OpenCode `external_directory` permission. Agents that cannot obtain that
 permission cannot use this mode. Dedicated tools avoid that extra step, which
 is why this plugin enables them by default even though Codex defaults them off.
 
-`memory_inspect`, `memory_mode`, `memory_retry`, and (on OpenCode 1.x)
-`memory_reset` remain available with dedicated tools disabled. Setting
+`memory_inspect`, `memory_mode`, and `memory_retry` remain available with
+dedicated tools disabled; reset lives in the panel. Setting
 `use_memories: false` hides the retrieval and note tools regardless of
 `dedicated_tools`.

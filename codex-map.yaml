@@ -177,7 +177,7 @@ mappings:
       accounting. DELIBERATE ADAPTATION: Codex freezes version in thread-extension
       runtime state; on OpenCode 2 the version lives in host session metadata
       (fork-inherited), with memory_session_versions kept as the synchronous
-      SQLite mirror and the V1 fallback. Selection happens at first memory
+      SQLite mirror. Selection happens at first memory
       use/turn, not host session creation. Status peeks never create a stamp.
       Reset preserves stamps and modes.
   - ours: tools/memory.ts
@@ -290,7 +290,7 @@ mappings:
   - ours: src/pipeline.ts
     theirs: codex-rs/memories/write/src/start.rs
     note: >
-      Shared OpenCode 1/2 orchestration runs phase 1 then phase 2 independently
+      Shared OpenCode 2 orchestration runs phase 1 then phase 2 independently
       per write version. Failures do not reject the sibling writer. Local
       guards, throttles and abort scopes are keyed by versioned root/DB path.
       Host startup/idle triggers and provider quota adaptations remain as
@@ -385,8 +385,7 @@ mappings:
       covers cross-project sessions; errors propagate so the job retries
       instead of finalizing a false no-output) and GET /experimental/session
       (Session.listGlobal, roots=true) for global discovery via the host
-      client's hey-api transport (V1 SDK has no experimental namespace;
-      fail-safe: failures skip, never finalize). opencode.db is never read;
+      client's transport (fail-safe: failures skip, never finalize). opencode.db is never read;
       the only SQLite is the plugin's own memory.db (D5).
       Codex now extracts from legacy and paginated threads alike; the port was
       already history-mode agnostic because these APIs expose the session
@@ -473,7 +472,7 @@ mappings:
       DELIBERATE DIVERGENCE: post-success storage-byte OTEL histogram added
       upstream is not emitted (no plugin telemetry backend). OpenCode helper
       permissions restrict each job to its own memory root even in dual mode;
-      V1 uses session external_directory rules, V2 uses session deny-first rules.
+      Helper sessions use session deny-first rules.
       DELIBERATE DIVERGENCE (OpenCode 2.0.18 FileAccess.resolve): in-tree targets
       are asserted as session-relative resources, so V2 helper rules also allow
       the posix-relative form of that one memory root, including helpers at or
@@ -733,8 +732,8 @@ mappings:
       echoes and treats empty fields as no-op. opencode enforces json_schema via
       a forced StructuredOutput tool call (toolChoice: required), so the
       otherwise tool-less memorize-extract agent allows that one
-      side-effect-free tool (opencode.json; tests/agents.test.ts enforces the
-      exception). Model config lookup is timeout-bounded and only successful
+      side-effect-free output path; V2 extraction is tool-less and uses
+      generate.text, so the forced-tool exception is V1-only and removed. Model config lookup is timeout-bounded and only successful
       responses are cached, so transient host failures cannot pin missing model
        config until reload. parseExtraction accepts one complete recap object
        from text when structured output is unavailable, restoring a missing
@@ -892,9 +891,7 @@ mappings:
       like MemoriesToml. version defaults to v1; dual_write defaults to false;
       (7) extract_model/consolidation_model stay strings like codex but accept
       a comma-separated fallback chain (trimmed, deduplicated; blank warns and
-      falls back to the opencode default) — see the src/llm.ts note. OpenCode 2
-      only (applyPluginOptions modelFallback); OpenCode 1.x silently keeps the
-      first entry because the host retries quota errors ~70s per attempt.
+      falls back to the opencode default) — see the src/llm.ts note.
       (8) consolidation_service_tier (codex #57568, audited 2026-10-31) is
       implemented on OpenCode 2.4.4+ by setting serviceTier on the memorization
       helper's context hook; providers ignore tiers they do not support.

@@ -18,7 +18,7 @@ model providers; there is no separate memory service or MCP server.
 
 The plugin works with its default settings; no extra memory configuration is needed.
 
-### 1. Add the plugin for your OpenCode version
+### 1. Add the plugin for OpenCode 2
 
 Run `opencode --version` if you are unsure which version you use. If your 2.x
 executable is named `opencode2`, use that name in the commands below. Add the entry
@@ -37,26 +37,9 @@ service-tier options, so OpenCode 2.4.4 is the minimum supported host.
 }
 ```
 
-**OpenCode 1.x** (1.18 or newer)
-
-```json
-{
-  "$schema": "https://opencode.ai/config.json",
-  "plugin": ["opencode-codex-memory@0.14.0"]
-}
-```
-
-The examples pin a specific [npm release](https://www.npmjs.com/package/opencode-codex-memory).
-On current OpenCode 2, use `opencode-codex-memory@latest` instead if you want
-[automatic plugin updates](./docs/troubleshooting.md#updating-the-plugin).
-
-<a id="2-restart-opencode-and-check-status"></a>
-
-### 2. Check that memory is available
-
-On OpenCode 2, saving the config reloads it. On OpenCode 1.x, restart the
-process that runs OpenCode, including the server if you connect through an
-IDE. See [apply and verify changes](./docs/configuration.md#apply-and-verify-changes)
+Saving the config reloads it. OpenCode watches the global config file, including
+the server when you connect through an IDE. See
+[apply and verify changes](./docs/configuration.md#apply-and-verify-changes)
 if the plugin doesn't appear.
 
 Start a conversation and ask **“Check my memory status.”** The agent can run
@@ -66,7 +49,7 @@ in the OpenCode 2 terminal UI and in OpenCode Desktop 2.4.2 or later. Find a
 saved note or revisit a conversation recap. Memory V1 includes a handbook and
 learned skills; Memory V2 keeps learned guidance in its summary. The current
 conversation’s learning switch stays in reach; diagnostics live in **Activity**.
-Both memory versions work on both supported OpenCode generations.
+Both memory versions work on OpenCode 2.
 
 **Desktop · Memory V1**
 

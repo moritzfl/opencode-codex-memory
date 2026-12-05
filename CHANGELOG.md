@@ -7,11 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- OpenCode 1.x host support is removed. The package now requires OpenCode
+  2.4.4 or newer and exports only the OpenCode 2 plugin shape. Memory V1 and
+  Memory V2 remain supported learning formats.
+- The V1 SDK dependency, `server()` entry, config-hook agent bundle, V1 TUI
+  wrapper, V1 contract/harness scripts and V1-only tests were removed.
+
 ### Added
 
 - OpenCode 2 session routing state (memory version, learning mode, pollution)
   now lives in host session metadata and follows forks. SQLite remains the
-  synchronous mirror for the V1 host and the write pipeline.
+  synchronous mirror for the write pipeline.
 - `consolidation_service_tier` forwards a provider service tier for the
   consolidation request.
 - V2 extraction receives the session's current git branch from the host VCS

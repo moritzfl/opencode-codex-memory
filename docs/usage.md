@@ -46,7 +46,7 @@ the handbook do not appear in a date-filtered search.
 
 ## Save or correct a note
 
-On OpenCode 2, open **Library → New note**, enter up to 4,000 characters, and
+Open **Library → New note**, enter up to 4,000 characters, and
 save. Or say “Remember that I deploy this project with `make release`.” With
 the default tools enabled, the agent saves a note using `memory_add_note`.
 Either way, you can find it immediately, even before your first session has
@@ -80,7 +80,7 @@ appear here too.
   Desktop can load its GUI. The panel appears in sessions on Desktop’s own
   server. **Inspect memory** from Home opens the global view.
 - **Terminal:** A compact **Memory** indicator appears in the sidebar.
-- **ACP, browser, and OpenCode 1.x:** Ask the agent to use the
+- **ACP and browser:** Ask the agent to use the
   [memory tools](#tools-the-agent-can-use).
 
 The panel opens to **Library**. In a conversation, **Learn from this
@@ -202,16 +202,16 @@ For data removal, see [Editing, deleting, and resetting](storage-and-privacy.md#
 
 You normally describe what you want rather than calling tools yourself.
 
-| Tool              | Purpose                                                                                                                    |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `memory_read`     | Read a file in the selected memory workspace                                                                               |
-| `memory_search`   | Search memory text, including time-scoped session recall                                                                   |
-| `memory_list`     | List files and directories in memory                                                                                       |
-| `memory_add_note` | Record something you explicitly asked to remember                                                                          |
-| `memory_inspect`  | Inspect status, failures, recovery steps, and the latest retry outcome without changing memory                             |
-| `memory_mode`     | Set a session's learning eligibility (`enabled`, `disabled`, or `polluted`)                                                |
-| `memory_retry`    | Retry failed `extraction` or `consolidation` with current background models and return the outcome                         |
-| `memory_reset`    | Clear learned memory in both versions after you approve it (OpenCode 1.x; on OpenCode 2 use **Reset memory** in the panel) |
+| Tool              | Purpose                                                                                            |
+| ----------------- | -------------------------------------------------------------------------------------------------- |
+| `memory_read`     | Read a file in the selected memory workspace                                                       |
+| `memory_search`   | Search memory text, including time-scoped session recall                                           |
+| `memory_list`     | List files and directories in memory                                                               |
+| `memory_add_note` | Record something you explicitly asked to remember                                                  |
+| `memory_inspect`  | Inspect status, failures, recovery steps, and the latest retry outcome without changing memory     |
+| `memory_mode`     | Set a session's learning eligibility (`enabled`, `disabled`, or `polluted`)                        |
+| `memory_retry`    | Retry failed `extraction` or `consolidation` with current background models and return the outcome |
+| `memory_reset`    | Clear learned memory in both versions after you approve it (use **Reset memory** in the panel)     |
 
 The first four depend on `use_memories` and `dedicated_tools`; the maintenance
 tools remain available. See [File-based access](configuration.md#file-based-access)

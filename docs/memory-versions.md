@@ -10,7 +10,7 @@ behavior to OpenCode, with adaptations for OpenCode's plugin APIs.
 ## Which version do I need?
 
 **Memory V1 is this plugin's default; Memory V2 is opt-in.** Both work on
-OpenCode 1.x and 2.x. Choose based on how you want memory to behave.
+OpenCode 2. Choose based on how you want memory to behave.
 
 Both versions learn from past sessions in the background, inject a small
 summary, and keep their data locally. Their difference is how they turn
@@ -184,7 +184,7 @@ for an inactive store resumes when its writer is enabled again.
 - Disabled/polluted session flags apply to both writers.
 - Deleting a session removes its extracted records from both stores and queues
   forgetting; consolidated text is updated on a later pass.
-- **Reset memory** in the OpenCode 2 panel (`memory_reset` on OpenCode 1.x)
+- **Reset memory** in the OpenCode 2 panel
   clears **both** memory workspaces and their learned state. Session modes
   and per-session memory-version selections are preserved.
 

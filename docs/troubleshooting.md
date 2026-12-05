@@ -84,7 +84,7 @@ plugin context nor a registered service supplies a global session list,
 learning can be limited to conversations seen by this process. Existing
 memory can still be recalled.
 
-On **OpenCode 1.x**, restart OpenCode and confirm that you are using a
+Restart OpenCode and confirm that you are using a
 [supported version](../README.md#install). Check `memory_inspect` for any
 remaining discovery errors.
 
@@ -110,7 +110,7 @@ but does not advance an exact pin. See [OpenCode's plugin update rules](https://
 An optional helper command is available at
 [`commands/update-plugins.md`](commands/update-plugins.md). Copy it to
 `~/.config/opencode/commands/update-plugins.md` on OpenCode 2, or
-`~/.config/opencode/command/update-plugins.md` on OpenCode 1.x, then run
+`~/.config/opencode/command/update-plugins.md`, then run
 `/update-plugins`. It checks all pinned npm plugins and asks before editing.
 This command is a separate convenience file, not installed with the plugin.
 

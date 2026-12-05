@@ -38,7 +38,7 @@ its summary. An older skill file can still be read from **All** in the library.
 metadata mirror, jobs, and memory-version routing. On OpenCode 2 the host
 session metadata is authoritative for a conversation's memory version,
 learning mode, and pollution state; the SQLite rows are kept in sync for the
-V1 host and the write pipeline. Do not remove `memory.db` just because you
+synchronous pipeline paths. Do not remove `memory.db` just because you
 selected `version: "v2"`. The plugin accesses OpenCode's conversations through
 the host API, not by opening OpenCode's own conversation database.
 
@@ -126,7 +126,7 @@ stores. If a writer had used the record, a later pass updates the derived
 guidance. Explicit notes are separate files and survive deletion of the chat.
 
 To start over, use **Settings → Reset memory** in the OpenCode 2
-[memory panel](usage.md#reset-memory). On OpenCode 1.x, ask the agent to run
+[memory panel](usage.md#reset-memory). Ask the agent to run
 **`memory_reset`** and approve the prompt. Reset clears learned state and
 **both memory workspaces**, including explicit notes and the internal
 baselines. It preserves session learning modes and memory-version selections.

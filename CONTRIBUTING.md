@@ -60,14 +60,12 @@ bun test
 bun run typecheck
 bun run format:check
 bun run build && bun run smoke
-OPENCODE_BIN=/path/to/opencode-1.x bun run contract
-bun run contract:v2 # requires opencode2 on PATH
+bun run contract # requires opencode2 on PATH
 ```
 
-GitHub Actions runs formatting, typecheck, tests, build, smoke and isolated
-host contracts on every PR to `main`. Windows CI also runs `npm pack --dry-run`
-to exercise the build and smoke test under native Windows. Both host generations
-run at their floor and against the version pinned by their SDK dependency.
+GitHub Actions runs formatting, typecheck, tests, build, smoke and the isolated
+OpenCode 2 contract on every PR to `main`. Windows CI also runs
+`npm pack --dry-run` to exercise the build and smoke test under native Windows.
 The OpenCode 2 contract boots the installed tarball and checks Desktop entry
 discovery on hosts that support it. The weekly job checks the latest release
 within each major in place of the SDK-matched version. Credentialed `live:*`
@@ -102,12 +100,11 @@ bun run live:e2e       # full write pipeline (Phase 1 + 2 + closed loop)
   platform adaptations — never byte-copy them from upstream. Read the mapping
   `note:` in `codex-map.yaml` first; `tests/prompts.test.ts` guards the
   citation/tool/placeholder contracts.
-- Every agent shipped in `opencode.json` must start its permissions with
-  `"*": "deny"`. The consolidator may use only the file tools it needs; the
-  OpenCode 1.x extractor may use only `StructuredOutput`. OpenCode 2
-  extraction is a tool-less generation call. Shell, network, delegation, IDE,
-  and MCP tools remain denied. See `tests/agents.test.ts` and `tests/v2-agents.test.ts`.
-- For host SDK updates, run both contract checks. For panel changes, check
+- Every memory agent must start its permissions with `"*": "deny"`. The
+  consolidator may use only the file tools it needs; extraction is a tool-less
+  generation call. Shell, network, delegation, IDE, and MCP tools remain
+  denied. See `tests/v2-agents.test.ts`.
+- For host SDK updates, run the OpenCode 2 contract. For panel changes, check
   Desktop and terminal with both memory versions. Include a V1 conversation
   under a V2 default and a normal V2 workspace with no handbook or skills.
 
@@ -117,9 +114,8 @@ bun run live:e2e       # full write pipeline (Phase 1 + 2 + closed loop)
   behavior. Task guides in `docs/` hold configuration, storage, integrations,
   and troubleshooting; `ARCHITECTURE.md` holds implementation details.
 - Use **Memory V1/V2** for the learning implementations. Explain their
-  trade-offs where users choose between them. Mention **OpenCode 1.x/2.x**
-  where setup or an available control differs, without requiring users to
-  understand the host APIs.
+  trade-offs where users choose between them. The supported host is
+  **OpenCode 2.4.4+**; do not add host-generation branches.
 - Keep full setup examples copyable for the labeled OpenCode version. Label
   options-only snippets and link to where they belong in the config.
 - Keep operational instructions in one guide and link to them from the
