@@ -8,7 +8,7 @@ import { buildV2Tools } from "../src/v2/tools.js"
 import { resetPluginOptions } from "../src/options.js"
 import { applyPluginOptions } from "../src/index.js"
 import { MemoryStore } from "../src/store.js"
-import { buildV1ClientShim, rememberV2Session, resetV2ShimStateForTest, setV2Context } from "../src/v2/shim.js"
+import { buildPipelineClient, rememberV2Session, resetV2ShimStateForTest, setV2Context } from "../src/v2/shim.js"
 import { setV2ServiceDependenciesForTest } from "../src/v2/service.js"
 import { readMemoryStatus } from "../src/v2/status.js"
 import { resetAgentHealth } from "../src/agent-health.js"
@@ -192,7 +192,7 @@ describe("adapted tool execution", () => {
         return { version: "2.0.12", pid: process.pid }
       },
     })
-    const shim = buildV1ClientShim() as any
+    const shim = buildPipelineClient() as any
     rememberV2Session("ses_observed", "/project")
     expect((await shim._client.get({ url: "/experimental/session" })).data).toHaveLength(1)
     const inspect = buildV2Tools().find((tool) => tool.name === "memory_inspect")!

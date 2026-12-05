@@ -4,15 +4,14 @@
  * cast in this file so grepping for `as any` in pipeline code stays clean and
  * each cast can be dropped when `types.gen.d.ts` catches up.
  *
- * Current gaps (as of @opencode-ai/plugin ~1.18.10):
+ * Current gaps in the pipeline client types:
  * - session.create body: metadata + title typing
- * - session.prompt body: `format` (json_schema) and `variant` omitted from PromptInput
+ * - session.prompt body: `format` (json_schema) and `variant`
  * - AssistantMessage.info.structured: structured extraction result
- * - client._client.get: experimental routes (no experimental.* namespace on V1)
- * - mcp.status: present on host client, weakly typed in plugin package
- * - provider.list model.variants omitted from V1 OpenAPI types
+ * - _client.get: experimental routes
+ * - mcp.status: weakly typed
+ * - provider.list model.variants
  */
-
 
 export type HostClient = any
 
@@ -22,7 +21,7 @@ export type HostHttpGet = (opts: {
   signal?: AbortSignal
 }) => Promise<{ error?: unknown; data?: unknown }>
 
-/** Hey-api transport on PluginInput.client for routes the V1 surface lags on. */
+/** Hey-api transport on the pipeline client for experimental routes. */
 export function pluginHttpGet(client: HostClient | null | undefined): HostHttpGet | null {
   const http = (client as { _client?: { get?: unknown } } | null | undefined)?._client
   if (!http || typeof http.get !== "function") return null
@@ -90,7 +89,7 @@ export interface SessionCreateBody {
   permission?: { permission: string; pattern: string; action: "allow" | "deny" }[]
 }
 
-/** GET /provider. V1 SDK types omit model.variants; parse the payload loosely. */
+/** GET /provider. Pipeline types omit model.variants; parse the payload loosely. */
 export async function hostProviderList(
   client: HostClient | null | undefined,
   opts?: { signal?: AbortSignal },
@@ -165,7 +164,7 @@ export async function hostMcpStatus(
   return (await mcp.status({ signal })) as { error?: unknown; data?: unknown }
 }
 
-/** V2-only branch lookup; the V1 client has no VCS surface. */
+/** Branch lookup for the pipeline client when the host exposes VCS. */
 export async function hostVcsBranch(
   client: HostClient | null | undefined,
   directory: string | null | undefined,

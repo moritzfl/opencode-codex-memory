@@ -142,21 +142,6 @@ export function liveProviderConfig(live: LiveEnv): Record<string, unknown> {
   }
 }
 
-/** OpenCode 1.x `provider` block (`npm` + `options`). Key is not inlined. */
-export function liveProviderV1Config(live: LiveEnv): Record<string, unknown> {
-  return {
-    live: {
-      npm: "@ai-sdk/openai-compatible",
-      name: "Live",
-      options: {
-        baseURL: live.baseUrl,
-        apiKey: "{env:OPENCODE_LIVE_API_KEY}",
-      },
-      models: liveModels(live, false),
-    },
-  }
-}
-
 export function resolveHostModels(): HostModels {
   const live = resolveLiveEnv()
   if (live) return { model: live.model, smallModel: live.smallModel }
@@ -232,7 +217,6 @@ export function createSandbox(opts: CreateSandboxOpts = {}): Sandbox {
     config.agents = { title: { model: models.smallModel } }
   }
   if (live) {
-    config.provider = liveProviderV1Config(live)
     config.providers = liveProviderConfig(live)
     // Permission grants belong to the interactive agent only. Global grants
     // can override the memory helpers' deny-first file-tool sandbox on V2.
@@ -355,15 +339,6 @@ function capture(sessionID, system) {
 }
 export default {
   ...plugin,
-  async server(input, options) {
-    const hooks = await plugin.server(input, options)
-    const transform = hooks["experimental.chat.system.transform"]
-    hooks["experimental.chat.system.transform"] = async (input, output) => {
-      await transform(input, output)
-      capture(input.sessionID, output.system)
-    }
-    return hooks
-  },
   async setup(ctx) {
     const cleanup = await plugin.setup(ctx)
     if (typeof ctx?.session?.hook === "function" && typeof ctx?.location?.directory === "string") {

@@ -1,6 +1,5 @@
 /**
- * opencode2 entry point (re-exported through the package main for
- * single-entry dual-host support: V1 reads server(), V2 reads id+setup()).
+ * OpenCode 2 server entry point.
  */
 import { Plugin } from "@opencode/plugin"
 import { setup } from "./plugin.js"

@@ -146,28 +146,18 @@ function startQuotaExhaustedUpstream() {
   return { hits, url: `${server.url.href}v1`, stop: () => server.stop(true) }
 }
 
-/** Adds the exhausted provider to the sandbox config for both host generations. */
+/** Adds the exhausted provider to the OpenCode 2 sandbox config. */
 function addExhaustedProvider(sandbox: Sandbox, baseURL: string): void {
   const file = path.join(sandbox.configHome, "opencode", "opencode.json")
   const config = JSON.parse(fs.readFileSync(file, "utf8"))
-  const models = (v2: boolean) =>
-    Object.fromEntries(EXHAUSTED_MODELS.map((id) => [id, v2 ? { name: id, modelID: id } : { name: id }]))
-  config.provider = {
-    ...config.provider,
-    exhausted: {
-      npm: "@ai-sdk/openai-compatible",
-      name: "Exhausted",
-      options: { baseURL, apiKey: "test-only" },
-      models: models(false),
-    },
-  }
+  const models = Object.fromEntries(EXHAUSTED_MODELS.map((id) => [id, { name: id, modelID: id }]))
   config.providers = {
     ...config.providers,
     exhausted: {
       name: "Exhausted",
       package: "@opencode/ai/providers/openai-compatible",
       settings: { baseURL, apiKey: "test-only" },
-      models: models(true),
+      models,
     },
   }
   fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n")
@@ -238,9 +228,8 @@ async function main() {
   log("e2e", `bin ${bin} @ ${opencodeVersion(bin)}`)
   log("e2e", `models model=${models.model} small=${models.smallModel}`)
 
-  // Backup models are OpenCode 2 only (1.x keeps the first model of a chain),
-  // and cost V2 one instant request per exhausted model, so always test them.
-  const quota = semverGte(opencodeVersion(bin), "2.0.0") ? startQuotaExhaustedUpstream() : null
+  // Backup models cost one instant request per exhausted model, so always test them.
+  const quota = startQuotaExhaustedUpstream()
   // Separate exhausted models per phase: quota backoff is per model, so a
   // shared one would make consolidation skip it instead of failing over.
   const extractModel = quota ? `exhausted/${EXHAUSTED_MODELS[0]}, ${models.model}` : models.model!
@@ -690,8 +679,8 @@ async function main() {
         "cutover",
         "new session reads V2 namespace",
       )
-      // OpenCode 1 strips citations before returning the reply. OpenCode 2 keeps
-      // the block, but session.wait does not wait for plugin event subscribers.
+      // OpenCode 2 keeps the citation block, but session.wait does not wait for
+      // plugin event subscribers.
       const citedIds = new Set(serve.v2 ? extractCitedSessionIds(reply) : usageBefore.keys())
       if (![...citedIds].some((id) => usageBefore.has(id))) {
         throw new Error("cutover reply did not cite a stored V2 recap")

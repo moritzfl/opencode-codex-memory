@@ -8,7 +8,7 @@
  *      default 2.4.4)
  *   2. Live OpenAPI (/openapi.json via the background service): every
  *      operation the shim + setup depend on is present
- *   3. Built plugin dual-exports V1 server() and V2 setup()
+ *   3. Built plugin exports the OpenCode 2 plugin shape
  *   4. V2 memorize agent satisfies the deny-first allowlist shape
  *   5. V2 tool registration yields the expected tools (reset stays panel-only)
  *   6. Packed artifact loads in isolated consumers and boots on the real V2 host
@@ -281,18 +281,15 @@ async function main(): Promise<void> {
     const entry = path.resolve(root, pkg.main)
     if (!fs.existsSync(entry)) failSetup(`main entry ${pkg.main} missing — run build first`)
     const mod = await import(entry + `?t=${Date.now()}`)
-    note(typeof mod.default?.server === "function", "default export keeps V1 server()")
-    note(typeof mod.default?.setup === "function", "default export adds V2 setup()")
+    note(typeof mod.default?.setup === "function", "default export is the V2 plugin")
+    note(mod.default?.server === undefined, "default export has no V1 server()")
     note(mod.default?.id === "opencode-codex-memory", "plugin id unchanged")
 
     const tuiEntry = path.resolve(root, pkg.exports?.["./tui"]?.import ?? "./dist/src/tui.js")
     if (!fs.existsSync(tuiEntry)) failSetup(`tui entry missing — run build first`)
-    const tuiSrc = fs.readFileSync(tuiEntry, "utf8")
-    note(!tuiSrc.includes("@opencode/plugin"), "./tui JS does not import the V2 TUI SDK")
     const tuimod = await import(tuiEntry + `?t=${Date.now()}`)
-    note(typeof tuimod.default?.tui === "function", "./tui entry exports tui() for OpenCode 1.18.29+")
-    note(typeof tuimod.default?.setup === "function", "./tui entry exports setup() for OpenCode 2")
-    note(typeof tuimod.default?.server !== "function", "./tui entry has no server() (1.18.30 forbids both)")
+    note(typeof tuimod.default?.setup === "function", "./tui entry exports setup()")
+    note(tuimod.default?.server === undefined && tuimod.default?.tui === undefined, "./tui entry has no V1 entrypoint")
 
     const v2entry = path.resolve(root, pkg.exports?.["./v2"]?.import ?? "./dist/src/v2/index.js")
     if (!fs.existsSync(v2entry)) failSetup(`v2 entry missing — run build first`)
@@ -349,8 +346,7 @@ async function main(): Promise<void> {
       }
     }
 
-    // Exercise the package as consumers receive it. The V1 install omits all
-    // V2 peers, proving the lazy entrypoint does not import them eagerly.
+    // Exercise the package as consumers receive it, with only the V2 peer.
     const pack = await runQuiet(["npm", "pack", "--ignore-scripts", "--json", "--pack-destination", testRoot], root)
     if (pack.code !== 0) {
       note(false, `npm pack failed: ${pack.stderr.slice(-1000)}`)
@@ -371,160 +367,6 @@ async function main(): Promise<void> {
         // that masking impossible.
         // Keep both consumers under the finally-cleaned root, including when
         // spawning npm or a probe throws.
-        const v1Install = path.join(testRoot, "v1-consumer")
-        fs.mkdirSync(v1Install)
-        const v1 = await runQuiet(
-          ["npm", "install", "--ignore-scripts", "--no-save", "--install-strategy=nested", tarball, "@types/node"],
-          v1Install,
-        )
-        note(v1.code === 0, `packed artifact installs for V1${v1.code === 0 ? "" : `: ${v1.stderr.slice(-1000)}`}`)
-        if (v1.code === 0) {
-          const loaded = await runQuiet(
-            [
-              process.execPath,
-              "--input-type=module",
-              "-e",
-              "import('opencode-codex-memory').then((m) => { if (typeof m.default?.server !== 'function') process.exit(1) }).then(() => import('opencode-codex-memory/tui')).then(async (m) => { if (typeof m.default?.tui !== 'function' || typeof m.default?.setup !== 'function' || typeof m.default?.server === 'function') process.exit(1); await m.default.tui() })",
-            ],
-            v1Install,
-          )
-          note(loaded.code === 0, "packed V1 artifact loads server+tui without V2 peers")
-          const consumer = path.join(v1Install, "consumer.mts")
-          fs.writeFileSync(
-            consumer,
-            [
-              'import plugin from "opencode-codex-memory"',
-              'import { memory_read } from "opencode-codex-memory/tools/memory"',
-              'import { memory_mode } from "opencode-codex-memory/tools/control"',
-              "const server = plugin.server",
-              "const toolArgs = [memory_read.args, memory_mode.args]",
-            ].join("\n"),
-          )
-          const typecheck = await runQuiet(
-            [
-              path.join(root, "node_modules", ".bin", "tsc"),
-              "--noEmit",
-              "--types",
-              "node",
-              "--skipLibCheck",
-              "false",
-              "--module",
-              "NodeNext",
-              "--moduleResolution",
-              "NodeNext",
-              "--target",
-              "ES2022",
-              consumer,
-            ],
-            v1Install,
-          )
-          const typecheckOutput = typecheck.stderr || typecheck.stdout
-          note(
-            typecheck.code === 0,
-            `packed V1 server and tool declarations typecheck without V2 peers${typecheck.code === 0 ? "" : `: ${typecheckOutput.slice(-1000)}`}`,
-          )
-
-          // The actual cache does not install the V2 SDK peer. Boot that exact
-          // package on V2: importing /v2 with a manually installed peer cannot
-          // prove the host loader invokes the dual entrypoint's lazy setup.
-          const packedSandbox = createSandbox({ bare: true })
-          let packedServe: ServeHandle | undefined
-          try {
-            const configPath = path.join(packedSandbox.configHome, "opencode", "opencode.json")
-            const config = JSON.parse(fs.readFileSync(configPath, "utf8"))
-            config.plugins = [
-              {
-                package: path.join(v1Install, "node_modules", "opencode-codex-memory"),
-                options: { test: true, generate_memories: false },
-              },
-            ]
-            fs.writeFileSync(configPath, JSON.stringify(config))
-            packedServe = await startServe(packedSandbox, { bin: "opencode2" })
-            // RPC itself does not activate a location's plugins on every host.
-            await createSession(packedServe, packedSandbox, "packed-plugin-contract")
-            await waitFor(
-              "packed plugin activation",
-              async () => {
-                const plugins = await api(packedServe!, packedSandbox, "GET", "/api/plugin", undefined, {
-                  "location[directory]": packedSandbox.project,
-                })
-                const plugin = (
-                  plugins.json as {
-                    data?: { id: string; state: { status: string }; features?: { tui?: boolean; gui?: boolean } }[]
-                  }
-                )?.data?.find((plugin) => plugin.id === "opencode-codex-memory" || plugin.state.status === "failed")
-                if (plugin?.state.status === "failed")
-                  throw new Error(`packed plugin failed: ${JSON.stringify(plugin)}`)
-                if (plugin?.state.status === "active") {
-                  note(plugin.features?.tui === true, "packed local TUI entry discovered by V2")
-                  if (versionGte(version, "2.4.2"))
-                    note(plugin.features?.gui === true, "packed local GUI entry discovered by V2")
-                }
-                return plugin?.state.status === "active"
-              },
-              { timeoutMs: 30_000, intervalMs: 200 },
-            )
-            const status = await api(
-              packedServe,
-              packedSandbox,
-              "POST",
-              "/api/rpc/opencode-codex-memory/status",
-              {
-                input: {},
-              },
-              { "location[directory]": packedSandbox.project },
-            )
-            const state = (status.json as { output?: Partial<MemoryStatus> })?.output
-            note(
-              status.status === 200 && state?.activity === "read_only" && state.memoryRoot === packedSandbox.memories,
-              `packed plugin boots on V2 without SDK peers and serves isolated status${status.status === 200 ? "" : `: ${status.text.slice(-1000)}\n${tail(packedServe.logPath, 20)}`}`,
-            )
-            note(
-              state?.v2Ready === false &&
-                state.v2SummaryBytes === null &&
-                state.v2NotReadyReason?.includes("ENOENT") === true,
-              "packed V2 RPC reports missing-summary readiness diagnostics",
-            )
-            const v2Root = path.join(packedSandbox.opencodeData, "memories_v2")
-            fs.mkdirSync(v2Root, { recursive: true })
-            const summary = "v1\n\n## User Profile\n\n## User preferences\n\n## General Tips\n\n## What's in Memory\n"
-            for (const [label, content, reason] of [
-              ["valid", summary, "insufficient consolidated threads: 0 < 20"],
-              ["oversized", summary.padEnd(10_000, "x"), "insufficient consolidated threads: 0 < 20"],
-            ] as const) {
-              fs.writeFileSync(path.join(v2Root, "memory_summary.md"), content)
-              const result = await api(
-                packedServe,
-                packedSandbox,
-                "POST",
-                "/api/rpc/opencode-codex-memory/status",
-                {
-                  input: {},
-                },
-                { "location[directory]": packedSandbox.project },
-              )
-              const output = (result.json as { output?: Partial<MemoryStatus> })?.output
-              note(
-                result.status === 200 &&
-                  output?.v2Ready === false &&
-                  output.v2SummaryBytes === Buffer.byteLength(content) &&
-                  output.v2NotReadyReason === reason &&
-                  output.v2InjectedSummaryBytes != null &&
-                  output.v2InjectedSummaryBytes < 10000,
-                `packed V2 RPC reports ${label}-summary readiness diagnostics${result.status === 200 ? "" : `: ${result.text.slice(-1000)}`}`,
-              )
-            }
-            note(
-              !fs.existsSync(path.join(packedSandbox.opencodeData, "memory_v2.db")),
-              "packed V2 readiness does not create an inactive database",
-            )
-          } finally {
-            await packedServe?.stop()
-            packedSandbox.cleanup()
-          }
-        }
-        fs.rmSync(v1Install, { recursive: true, force: true })
-
         const v2Install = path.join(testRoot, "v2-consumer")
         fs.mkdirSync(v2Install)
         const v2 = await runQuiet(

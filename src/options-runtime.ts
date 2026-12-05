@@ -1,12 +1,6 @@
 import { closeDb } from "./db.js"
 import { dataRoot, resolveHomePath, setConfiguredHome } from "./paths.js"
-import {
-  pluginOptions,
-  recordConfigWarning,
-  clearConfigWarnings,
-  resetPluginOptions,
-  modelList,
-} from "./options.js"
+import { pluginOptions, recordConfigWarning, clearConfigWarnings, resetPluginOptions, modelList } from "./options.js"
 
 const KNOWN_OPTION_KEYS = new Set([
   "generate_memories",
@@ -51,14 +45,10 @@ function finiteNumber(key: string, value: unknown, fallback: number): number {
   return value
 }
 
-/**
- * `modelFallback`: keep comma-separated model chains (OpenCode 2 only).
- * OpenCode 1.x retries quota errors for about 70s per attempt before the
- * plugin sees them, so V1 uses only the first model.
- */
-export function applyPluginOptions(opts: Record<string, unknown>, { modelFallback = false } = {}): void {
+/** Parse plugin options. OpenCode 2 is the only host. */
+export function applyPluginOptions(opts: Record<string, unknown>): void {
   // Fresh pass per apply so memory_inspect never shows warnings for keys the
-  // caller has since fixed. server() clears too, for boots without options.
+  // caller has since fixed. A fresh setup clears too, for boots without options.
   const previousDb = dataRoot()
   clearConfigWarnings()
   resetPluginOptions()
@@ -96,8 +86,7 @@ export function applyPluginOptions(opts: Record<string, unknown>, { modelFallbac
       )
       continue
     }
-    // A shared V1/V2 config is valid: V1 quietly runs the first model only.
-    pluginOptions[key] = modelFallback ? models.join(", ") : models[0]
+    pluginOptions[key] = models.join(", ")
   }
   if ("consolidation_service_tier" in raw) {
     if (typeof raw.consolidation_service_tier === "string" && raw.consolidation_service_tier.trim()) {

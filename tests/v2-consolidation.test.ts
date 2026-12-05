@@ -13,7 +13,7 @@ import { runPhase2 } from "../src/phase2.js"
 import { isProviderCapacityBlocked, resetRateLimitForTest } from "../src/ratelimit.js"
 import { MemoryStore } from "../src/store.js"
 import { ensureLayout } from "../src/workspace.js"
-import { buildV1ClientShim, resetV2ShimStateForTest, setV2Context } from "../src/v2/shim.js"
+import { buildPipelineClient, resetV2ShimStateForTest, setV2Context } from "../src/v2/shim.js"
 import { setV2ServiceDependenciesForTest } from "../src/v2/service.js"
 
 let root: string
@@ -77,7 +77,7 @@ describe("V2 host consolidation outcome", () => {
               ],
             },
           } as any)
-          setPluginInput({ client: buildV1ClientShim() } as any)
+          setPluginInput({ client: buildPipelineClient() } as any)
           ensureLayout()
           const summary = "v1\n\n## User Profile\n\n## User preferences\n\n## General Tips\n\n## What's in Memory\n"
           fs.writeFileSync(path.join(memoryRoot(), "memory_summary.md"), summary)
@@ -131,7 +131,7 @@ describe("V2 host consolidation outcome", () => {
             ],
           },
         } as any)
-        setPluginInput({ client: buildV1ClientShim() } as any)
+        setPluginInput({ client: buildPipelineClient() } as any)
         ensureLayout()
         const summary = "v1\n\n## User Profile\n\n## User preferences\n\n## General Tips\n\n## What's in Memory\n"
         fs.writeFileSync(path.join(memoryRoot(), "memory_summary.md"), summary)

@@ -20,7 +20,7 @@ export interface ToolDefinition {
   execute: (args: any, ctx: any) => Promise<any>
 }
 
-/** OpenCode 2-only tool definition; no V1 SDK tool helper. */
+/** OpenCode 2-only tool definition; no legacy SDK tool helper. */
 export function tool(definition: {
   description: string
   args: z.ZodRawShape

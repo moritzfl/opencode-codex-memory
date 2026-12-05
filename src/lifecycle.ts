@@ -36,7 +36,7 @@ export function beginPluginShutdown(): void {
 }
 
 /**
- * Test / re-boot seam: a fresh server() call clears the previous dispose.
+ * Test / re-boot seam: a fresh plugin setup clears the previous dispose.
  * Abort any live consolidator controller before dropping the reference so a
  * glitched boot order cannot orphan a still-running phase-2 prompt.
  */

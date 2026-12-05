@@ -5,7 +5,7 @@ import { pluginOptions, type MemoryVersion } from "./options.js"
  * OpenCode 2 stores plugin-owned session annotations in the host session
  * metadata. Memory routing state lives there so it survives plugin reloads and
  * follows session forks; the SQLite rows remain a synchronous mirror for the
- * V1 host and for the phase-1/phase-2 code paths that cannot await.
+ * synchronous pipeline paths that cannot await.
  */
 export const SESSION_METADATA_KEY = "ocm"
 

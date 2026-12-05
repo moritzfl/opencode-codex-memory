@@ -108,7 +108,7 @@ function adaptTool(name: string, v1: ToolDefinition, ask?: Ask, onNoteSaved?: ()
           metadata = { retry: result, extraction_queue: queue }
         }
       }
-      // V2 validates metadata as JSON before persisting Tool.Success. V1 tool
+      // V2 validates metadata as JSON before persisting Tool.Success. Tool
       // metadata can contain undefined optional fields (search path/since/until).
       // Use JSON serialization semantics here so successful calls can settle.
       return {
@@ -132,7 +132,7 @@ const ALL_MEMORY_TOOLS: [string, ToolDefinition][] = [
 const CONTROL_ONLY = new Set(["memory_inspect", "memory_mode", "memory_retry"])
 
 /**
- * Same gating as the V1 entry: the read/search/list/add-note tools require
+ * The read/search/list/add-note tools require
  * BOTH use_memories and dedicated_tools (codex MemoriesExtension); the
  * control tools are always available. Destructive reset lives in the panel.
  */

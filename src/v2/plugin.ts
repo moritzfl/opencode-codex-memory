@@ -1,17 +1,16 @@
 /**
  * opencode2 plugin setup.
  *
- * The V1 pipeline (phase1/phase2/capture/llm/…) runs unchanged on top of the
- * V1-client shim (./shim.ts). This module only translates V2 host surfaces
- * into the same calls the V1 hooks made:
+ * The shared pipeline (phase1/phase2/capture/llm/…) runs unchanged on top of
+ * the pipeline client shim (./shim.ts). This module translates OpenCode 2 host
+ * surfaces into the calls the pipeline expects:
  *
- * - prompt hook        → turn-start stamp + phase-1 pump (was chat.message)
- * - context hook       → memory injection (was system.transform) + citation
- *                        record/strip (was text.complete/messages.transform)
+ * - prompt hook        → turn-start stamp + phase-1 pump
+ * - context hook       → memory injection + citation record/strip
  * - tool.execute.before→ external-context pollution mark (unchanged name)
- * - execution.succeeded→ phase-1 pump (was session.status idle/session.idle)
- * - agent.transform    → memorize sub-agent provisioning (was config hook)
- * - tool.transform     → memory tool registration (was returned tool map)
+ * - execution.succeeded→ phase-1 pump
+ * - agent.transform    → memorize sub-agent provisioning
+ * - tool.transform     → memory tool registration
  *
  * Known V2 adaptations (see ARCHITECTURE.md): global session reads prefer the
  * host context and fall back to the registered public service for isolated
@@ -37,7 +36,7 @@ import { externalContextClassifier } from "../host-client.js"
 import { resetAgentHealth } from "../agent-health.js"
 import { applyPluginOptions } from "../options-runtime.js"
 import { handleSessionDeleted } from "../session-actions.js"
-import { setV2Context, buildV1ClientShim, rememberV2Session, localMcpStatus, type V2Context } from "./shim.js"
+import { setV2Context, buildPipelineClient, rememberV2Session, localMcpStatus, type V2Context } from "./shim.js"
 import { ensureV2Agents, MEMORIZE_AGENT_ID } from "./agents.js"
 import { buildV2Tools } from "./tools.js"
 import {
@@ -280,10 +279,10 @@ export async function setup(ctx: V2Context): Promise<(() => void | Promise<void>
     resetPluginLifecycle()
     resetInjectionStats()
     resetAgentHealth()
-    applyPluginOptions(ctx.options ?? {}, { modelFallback: true })
+    applyPluginOptions(ctx.options ?? {})
     activeConfig = config
     setV2Context(ctx)
-    setPluginInput({ client: buildV1ClientShim() } as any)
+    setPluginInput({ client: buildPipelineClient() } as any)
     setSubSessionDirectory(ctx.location.directory)
     setSessionStateHost(sessionStateHost(ctx))
   }
@@ -541,7 +540,7 @@ async function attach(ctx: V2Context): Promise<() => void> {
   statusListeners.add(publishStatus)
   const unsubscribeRetry = onMemoryRetryChanged(publishStatus)
 
-  // Event loop: execution.succeeded pumps phase 1 the way V1's idle events did.
+  // Event loop: execution.succeeded pumps phase 1 after a completed turn.
   const eventAbort = new AbortController()
   void (async () => {
     while (!eventAbort.signal.aborted && !isPluginShuttingDown()) {

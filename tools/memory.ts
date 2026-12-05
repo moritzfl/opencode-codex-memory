@@ -428,7 +428,7 @@ export const memory_search: ToolDefinition = tool({
       const root = assertMemoryRootSafe()
       if (!fs.existsSync(root)) return { output: "Memory workspace is empty." }
 
-      const queries = (args.queries ?? [] as string[]).map((q: string) => q.trim())
+      const queries = (args.queries ?? ([] as string[])).map((q: string) => q.trim())
       if (queries.length > 64 || queries.reduce((sum: number, q: string) => sum + Buffer.byteLength(q), 0) > 8192)
         return { output: "memory_search error: at most 64 queries and 8192 query bytes are supported." }
       if (args.queries && (queries.length === 0 || queries.some((q: string) => q.length === 0))) {

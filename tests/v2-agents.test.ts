@@ -5,7 +5,7 @@ import {
   buildMemorizeExtractAgent,
   consolidationPermissions,
   ensureV2Agents,
-  toV1AgentDefinition,
+  toHealthAgentDefinition,
   MEMORIZE_SYSTEM,
   MEMORIZE_EXTRACT_SYSTEM,
 } from "../src/v2/agents.js"
@@ -248,8 +248,8 @@ describe("ensureV2Agents", () => {
     expect(getAgentHealth().generationEnabled).toBe(false)
   })
 
-  it("V1-health conversion maps edit to edit+write", () => {
-    const v1 = toV1AgentDefinition(buildMemorizeAgent()) as any
+  it("health conversion maps edit to edit+write", () => {
+    const v1 = toHealthAgentDefinition(buildMemorizeAgent()) as any
     expect(v1.mode).toBe("subagent")
     expect(v1.permission["*"]).toBe("deny")
     expect(v1.permission.edit).toBe("allow")

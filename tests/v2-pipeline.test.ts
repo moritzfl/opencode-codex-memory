@@ -10,7 +10,7 @@ import { DEFAULT_PHASE2_OPTIONS, runPhase2 } from "../src/phase2.js"
 import { resetPluginLifecycle } from "../src/lifecycle.js"
 import { setPluginInput } from "../src/llm.js"
 import { MemoryStore } from "../src/store.js"
-import { setV2Context, buildV1ClientShim, resetV2ShimStateForTest } from "../src/v2/shim.js"
+import { setV2Context, buildPipelineClient, resetV2ShimStateForTest } from "../src/v2/shim.js"
 import { setV2ServiceDependenciesForTest } from "../src/v2/service.js"
 import { captureWorkspaceDiff } from "../src/git-baseline.js"
 
@@ -131,7 +131,7 @@ describe("v2 fake-context write pipeline", () => {
         mcp: { list: async () => ({ data: [] }) },
       }
       setV2Context(ctx)
-      setPluginInput({ client: buildV1ClientShim() } as any)
+      setPluginInput({ client: buildPipelineClient() } as any)
       setV2ServiceDependenciesForTest({
         service: { discover: async () => ({ url: "http://127.0.0.1:4096" }), headers: () => undefined },
         make: () => ({

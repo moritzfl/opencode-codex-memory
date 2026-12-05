@@ -1,17 +1,15 @@
 /**
  * opencode2 agent provisioning.
  *
- * V1 ships memorize/memorize-extract via the config hook (opencode.json
- * `agent` map). V2 has no config hook, but agent.transform's update() creates
- * a missing agent in the active plugin location, so setup() ensures them here
+ * OpenCode 2 provisions memorize/memorize-extract at runtime. agent.transform's
+ * update() creates a missing agent in the active plugin location, so setup()
+ * ensures them here
  * instead. Helper sessions must run in that same location because V2 agent
  * registration is location-scoped.
  *
- * Both agents ship for parity, with the V1 prompts verbatim. `memorize` does
- * consolidation work; `memorize-extract` is hidden and unused — extraction
- * runs through generate.text (inherently tool-less, no session, no agent),
- * and V1 skips injecting unused agents for the same reason. Keeping the
- * hidden definition preserves the health snapshot both agents report into.
+ * `memorize` does consolidation work; `memorize-extract` is hidden and unused
+ * because extraction runs through generate.text (tool-less, no session, no
+ * agent). Keeping the hidden definition preserves the health snapshot.
  */
 import path from "path"
 import { allMemoryRoots, memoryRoot } from "../paths.js"
@@ -48,7 +46,7 @@ export function buildMemorizeAgent(): V2AgentDefinition {
     permissions: [
       { action: "*", resource: "*", effect: "deny" },
       // Absolute grants cover a memory root outside the session (same role as
-      // external_directory in the V1 definition). The helper session adds the
+      // external_directory in the health shape). The helper session adds the
       // session-relative form; see consolidationPermissions.
       ...writeMemoryVersions().flatMap((version) => workspacePermissions(memoryRoot(version))),
     ],
@@ -108,7 +106,7 @@ function sessionRelativePermissions(root: string, sessionDir?: string): V2AgentD
 
 /**
  * Hidden extraction definition. Unused at runtime (extraction goes through
- * generate.text), kept for parity with the V1 bundle and the health
+ * generate.text), kept for the health shape and the compatibility
  * snapshot. deny-all: V2 has no StructuredOutput-capture concept, and the
  * sessionless generate path needs no tools at all.
  */
@@ -128,10 +126,10 @@ interface AgentEditorLike {
 }
 
 /**
- * V2 agent definition converted back to the V1 permission-map shape so the
+ * V2 agent definition converted to the health permission-map shape so the
  * shared agent-health snapshot (surfaced by memory_inspect) keeps working.
  */
-export function toV1AgentDefinition(def: V2AgentDefinition, agentId?: string): Record<string, unknown> {
+export function toHealthAgentDefinition(def: V2AgentDefinition, agentId?: string): Record<string, unknown> {
   const permission: Record<string, unknown> = {}
   for (const rule of def.permissions) {
     if (rule.action === "*") {
@@ -139,7 +137,7 @@ export function toV1AgentDefinition(def: V2AgentDefinition, agentId?: string): R
       continue
     }
     if (rule.action === "external_directory") {
-      // V1 health expects only root/*; its V1 sandbox already includes root.
+      // Health expects only root/*; the helper grant already includes root.
       if (allMemoryRoots().includes(rule.resource)) continue
       const cur = (permission.external_directory ?? {}) as Record<string, unknown>
       cur[rule.resource] = rule.effect
@@ -147,7 +145,7 @@ export function toV1AgentDefinition(def: V2AgentDefinition, agentId?: string): R
       continue
     }
     if (rule.action === "edit") {
-      // V1 names write/patch separately from edit.
+      // The health shape names write/patch separately from edit.
       permission.edit = rule.effect
       permission.write = rule.effect
       continue
@@ -155,18 +153,18 @@ export function toV1AgentDefinition(def: V2AgentDefinition, agentId?: string): R
     permission[rule.action] = rule.effect
   }
   if (agentId === MEMORIZE_EXTRACT_AGENT_ID) {
-    // The V1 bundle allows the synthetic StructuredOutput capture tool so
+    // The legacy bundle allowed the synthetic StructuredOutput capture tool so
     // json_schema extraction works; V2 needs no tools for the sessionless
-    // generate path, but health validates the V1 bundle semantics.
+    // generate path, but health still validates the legacy bundle semantics.
     permission.StructuredOutput = "allow"
   }
   return { mode: def.mode, prompt: def.system, description: def.description, permission }
 }
 
-export function shippedV1AgentForHealth(): Record<string, unknown> {
+export function shippedAgentHealth(): Record<string, unknown> {
   return {
-    [MEMORIZE_AGENT_ID]: toV1AgentDefinition(buildMemorizeAgent(), MEMORIZE_AGENT_ID),
-    [MEMORIZE_EXTRACT_AGENT_ID]: toV1AgentDefinition(buildMemorizeExtractAgent(), MEMORIZE_EXTRACT_AGENT_ID),
+    [MEMORIZE_AGENT_ID]: toHealthAgentDefinition(buildMemorizeAgent(), MEMORIZE_AGENT_ID),
+    [MEMORIZE_EXTRACT_AGENT_ID]: toHealthAgentDefinition(buildMemorizeExtractAgent(), MEMORIZE_EXTRACT_AGENT_ID),
   }
 }
 
@@ -186,7 +184,7 @@ export async function ensureV2Agents(ctx: {
     [MEMORIZE_EXTRACT_AGENT_ID, buildMemorizeExtractAgent()],
   ]
   if (!pluginOptions.generate_memories) {
-    recordAgentConfig({ agent: {} }, false, shippedV1AgentForHealth())
+    recordAgentConfig({ agent: {} }, false, shippedAgentHealth())
     return
   }
   const effective: Record<string, unknown> = {}
@@ -208,7 +206,7 @@ export async function ensureV2Agents(ctx: {
           mode: cur.mode,
           prompt: cur.system,
           description: cur.description,
-          permission: v2PermissionsToV1Map(cur.permissions),
+          permission: permissionsToHealthMap(cur.permissions),
         }
       }
     } else {
@@ -228,10 +226,10 @@ export async function ensureV2Agents(ctx: {
       }
     })
     for (const [id, def] of missing) {
-      effective[id] = toV1AgentDefinition(def, id)
+      effective[id] = toHealthAgentDefinition(def, id)
     }
   }
-  recordAgentConfig({ agent: effective }, true, shippedV1AgentForHealth())
+  recordAgentConfig({ agent: effective }, true, shippedAgentHealth())
 }
 
 function isShippedIncomplete(id: string, existing: Record<string, unknown>, shipped: V2AgentDefinition): boolean {
@@ -251,7 +249,7 @@ function isShippedIncomplete(id: string, existing: Record<string, unknown>, ship
   )
 }
 
-function v2PermissionsToV1Map(permissions: unknown): Record<string, unknown> {
+function permissionsToHealthMap(permissions: unknown): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   if (!Array.isArray(permissions)) return out
   for (const rule of permissions as { action?: unknown; resource?: unknown; effect?: unknown }[]) {

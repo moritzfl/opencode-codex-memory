@@ -1,9 +1,9 @@
 /**
- * opencode2 host-compatibility shim.
+ * Pipeline client shim.
  *
- * V2 intentionally reuses the V1 pipeline (phase1/phase2/capture/llm/store/…
- * run byte-identical) by presenting a V1-shaped client façade backed by the
- * V2 plugin context. Only genuinely missing V2 surfaces are adapted:
+ * The shared pipeline (phase1/phase2/capture/llm/store/…) runs unchanged by
+ * using a small client façade backed by the OpenCode 2 plugin context. Adapted
+ * surfaces:
  *
  * - session list/discovery → ctx.session.list when the host exposes it,
  *   else the authenticated public client for the registered local service.
@@ -12,16 +12,14 @@
  * - session.prompt agent/system/model/format/variant → V2 create-time
  *   agent/model (via switchAgent/switchModel) + generate.text for the
  *   json_schema extraction path (V2 prompts carry text only).
- * - session.messages → public message.list with V1-shaped row adaptation.
- * - session.delete → public session.remove, with a released-set fallback so
- *   the V1 shutdown/liveness logic keeps working across hosts.
- * - config.get → public service config documents adapted for the V1 resolver;
+ * - session.messages → public message.list adapted to pipeline rows.
+ * - session.delete → public session.remove, with a released-set fallback for
+ *   pipeline shutdown/liveness.
+ * - config.get → public service config documents adapted for the pipeline resolver;
  *   callers fall back to session defaults if the service is unavailable.
- * - provider.list → model.list adapted to the V1 catalog shape for
+ * - provider.list → model.list adapted to the pipeline catalog shape for
  *   reasoning-variant mapping.
- * - mcp.status → mcp.list adapted to the V1 status map.
- *
- * Nothing in this file changes V1 behavior: V1 hosts never load it.
+ * - mcp.status → mcp.list adapted to the pipeline status map.
  */
 import type { Plugin } from "@opencode/plugin"
 import { memoryRoot } from "../paths.js"
@@ -179,7 +177,7 @@ function joinTextParts(content: unknown): string {
 }
 
 /**
- * V2 public transcript messages → V1 session.messages rows
+ * Public transcript messages → pipeline session.messages rows
  * ({info:{role}, parts:[...]}) consumed by capture.ts extractText.
  */
 export function adaptV2Messages(msgs: unknown): Array<{ info?: { role?: string }; parts?: unknown[] }> {
@@ -237,7 +235,7 @@ export function adaptV2Messages(msgs: unknown): Array<{ info?: { role?: string }
   return rows
 }
 
-/** V2 model.list (legacy catalog.model.list) → V1 provider-list shape. */
+/** model.list → pipeline provider-list shape. */
 export function adaptProviderCatalog(v2: unknown): unknown {
   const items = und(v2)
   const list: any[] = Array.isArray(items) ? items : ((items as any)?.data ?? [])
@@ -266,7 +264,7 @@ export function adaptProviderCatalog(v2: unknown): unknown {
   return { all: [...providers.entries()].map(([id, models]) => ({ id, models })) }
 }
 
-/** V2 mcp.list → V1 mcp.status map shape. */
+/** mcp.list → pipeline mcp.status map shape. */
 export function adaptMcpStatus(v2: unknown): unknown {
   const items = und(v2)
   const list: any[] = Array.isArray(items) ? items : []
@@ -379,7 +377,7 @@ function completedPromptResponse(rows: any[], promptID: unknown): { data: unknow
   const assistant = messages.findLast((m) => m?.type === "assistant")
   if (!assistant) throw new Error("no assistant reply after consolidation wait")
   if (assistant.error) {
-    // V1 runPrompt recognizes info.error, including its quota status code.
+    // runPrompt recognizes info.error, including its quota status code.
     const error = assistant.error
     return {
       data: {
@@ -418,7 +416,7 @@ function adaptV2SessionRow(row: unknown): unknown {
 }
 
 // ---------------------------------------------------------------------------
-// The façade: V1-shaped client over the V2 context
+// The façade: pipeline client over the OpenCode 2 context
 // ---------------------------------------------------------------------------
 
 /** Race a promise against a (possibly long-lived) signal without leaking listeners. */
@@ -449,7 +447,7 @@ async function v2promptWithWait(
   const c = helperOwners.get(sessionID) ?? ctx()
   const text = body.parts.map((p) => p.text ?? "").join("\n")
   // Structured-output extraction: V2 prompts carry text only, so run the
-  // turn through generate.text (inherently tool-less, like the V1
+  // turn through generate.text (inherently tool-less, like the pipeline
   // memorize-extract sandbox) with the system prompt prepended. The caller
   // falls back to JSON text parsing (hostStructuredOutput finds nothing).
   if (body.format) {
@@ -516,7 +514,7 @@ async function v2promptWithWait(
   }
   // Agentic turn (consolidation): the agent/model must be set at CREATE time
   // in V2, so switch the fresh helper session first, then prompt + wait to
-  // preserve V1's "prompt resolves after the turn" semantics.
+  // preserve the pipeline's "prompt resolves after the turn" semantics.
   if (body.agent) {
     await (c.session as any).switchAgent({ sessionID, agent: body.agent })
   }
@@ -551,8 +549,8 @@ async function v2promptWithWait(
   return completedPromptResponse(await loadV2Messages(sessionID, c, signal), und(posted)?.id)
 }
 
-/** Build the V1-shaped client. Passed to setPluginInput() by V2 setup(). */
-export function buildV1ClientShim(): unknown {
+/** Build the pipeline client. Passed to setPluginInput() by setup(). */
+export function buildPipelineClient(): unknown {
   async function serviceOrThrow(): Promise<V2ServiceClient> {
     const client = await ownServiceClient()
     if (!client) {
@@ -812,7 +810,7 @@ export function buildV1ClientShim(): unknown {
           await serviceRequest(client, () => client.session.interrupt({ sessionID: opts.path.id }))
         }
       } catch {
-        // Best-effort, mirrors V1.
+        // Best-effort.
       }
       return {}
     },

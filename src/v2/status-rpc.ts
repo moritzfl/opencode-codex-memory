@@ -297,7 +297,7 @@ export const MemoryStatusRpc = {
         additionalProperties: false,
       },
     },
-    /** Same wipe as the V1 memory_reset tool; the panel's confirm step is the approval. */
+    /** Same wipe as the legacy memory_reset tool; the panel's confirm step is the approval. */
     resetMemory: {
       input: {
         type: "object",

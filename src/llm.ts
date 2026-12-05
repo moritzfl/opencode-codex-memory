@@ -60,7 +60,7 @@ export function getPluginInput(): PipelineInput | null {
 
 /**
  * V2 agent definitions are location-scoped. The V2 setup supplies the active
- * location so helper sessions resolve the same agent; V1 leaves this unset
+ * location so helper sessions resolve the same agent; OpenCode 2 supplies
  * and continues using the dedicated memory workspace as its session root.
  */
 export function setSubSessionDirectory(directory?: string): void {
@@ -113,7 +113,7 @@ export function isMemorySubSession(sessionId: string): boolean {
 /**
  * Host directory for memory sub-sessions. Must exist: OpenCode resolves it in
  * SystemPrompt.environment and fails the turn with UnknownError/ENOENT when
- * missing. V1 uses the memory workspace; V2 supplies the active project
+ * missing. OpenCode 2 supplies the active project
  * location so its location-scoped `memorize` agent is available, with the
  * memory workspace as the safe fallback.
  */

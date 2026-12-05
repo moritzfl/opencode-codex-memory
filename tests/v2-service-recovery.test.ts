@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "bun:test"
 import { OpenCode } from "@opencode/client"
-import { buildV1ClientShim } from "../src/v2/shim.js"
+import { buildPipelineClient } from "../src/v2/shim.js"
 import {
   fetchServiceStatus,
   serviceHeaders,
@@ -41,7 +41,7 @@ it("recovers real public-client discovery after local service restart and creden
     probe: (ep, signal) => fetchServiceStatus(ep, serviceHeaders(ep), signal),
   })
   try {
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const list = () => client._client.get({ url: "/experimental/session" })
     expect((await list()).data[0].id).toBe("ses_live")
     // Bind replacement before closing the first listener, ensuring a new port.

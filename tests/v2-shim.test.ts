@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "bun:test"
 import {
   setV2Context,
-  buildV1ClientShim,
+  buildPipelineClient,
   resetV2ShimStateForTest,
   rememberV2Session,
   adaptV2Messages,
@@ -161,7 +161,7 @@ beforeEach(() => {
 })
 
 describe("adaptV2Messages", () => {
-  it("maps user/assistant rows to V1 capture shape", () => {
+  it("maps user/assistant rows to pipeline capture shape", () => {
     const rows = adaptV2Messages([
       { id: "u1", time: { created: 1 }, text: "hello", type: "user" },
       ASSISTANT_TOOL_MSG,
@@ -240,7 +240,7 @@ describe("catalog/mcp adapters", () => {
         ],
       }
       setV2Context(ctx)
-      setPluginInput({ client: buildV1ClientShim() } as any)
+      setPluginInput({ client: buildPipelineClient() } as any)
       try {
         await withMemoryVersion("v1", () =>
           extractViaSubagent("ses_source", "transcript", {
@@ -261,7 +261,7 @@ describe("catalog/mcp adapters", () => {
 
   it("retains the legacy model catalog on older hosts", async () => {
     setV2Context(fakeCtx().ctx)
-    const response = await (buildV1ClientShim() as any).provider.list()
+    const response = await (buildPipelineClient() as any).provider.list()
     expect(catalogVariantKeys(response.data, "acme", "m1")).toEqual(["low", "high"])
   })
 
@@ -280,7 +280,7 @@ describe("catalog/mcp adapters", () => {
   })
 })
 
-describe("V1 client shim", () => {
+describe("pipeline client", () => {
   it("uses context generation when the registered floor host predates the client's generation route", async () => {
     const { ctx, calls } = fakeCtx()
     setV2Context(ctx)
@@ -296,7 +296,7 @@ describe("V1 client shim", () => {
       }),
       probe: async () => ({ version: "2.0.3", pid: process.pid }),
     })
-    const reply = await (buildV1ClientShim() as any).session.prompt({
+    const reply = await (buildPipelineClient() as any).session.prompt({
       path: { id: EXTRACT_STUB_SESSION_ID },
       body: {
         agent: "memorize-extract",
@@ -310,7 +310,7 @@ describe("V1 client shim", () => {
   it("restricts concurrent consolidators to their own versioned workspace", async () => {
     const { ctx, calls } = fakeCtx()
     setV2Context(ctx)
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     await Promise.all(
       (["v1", "v2"] as const).map((version) =>
         withMemoryVersion(version, () =>
@@ -333,7 +333,7 @@ describe("V1 client shim", () => {
   it("grants the session-relative memory root for a helper directory that contains it", async () => {
     const { ctx, calls } = fakeCtx()
     setV2Context(ctx)
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const root = memoryRoot()
     const sessionDir = path.dirname(root)
     await client.session.create({
@@ -494,7 +494,7 @@ describe("V1 client shim", () => {
       return { data: [{ id: "ses_ctx", title: "from-ctx", directory: "/p", time: { updated: 9 }, parentID: null }] }
     }
     setV2Context(ctx as any)
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const res = await client._client.get({ url: "/experimental/session", query: { limit: 10, directory: "" } })
     expect(res.data.map((row: { id: string }) => row.id)).toEqual(["ses_ctx"])
     expect(listed[0]).toEqual({ limit: 10, order: "desc", parentID: null })
@@ -535,7 +535,7 @@ describe("V1 client shim", () => {
       { id: "ses_b", title: "b", directory: "/p", time: { created: 1, updated: 3 }, parentID: null },
       { id: "ses_a", title: "codex-memory-x", directory: "/p", time: { created: 1, updated: 2 }, parentID: null },
     ]
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const res = await client._client.get({
       url: "/experimental/session",
       query: { roots: true, limit: 10, directory: "" },
@@ -573,7 +573,7 @@ describe("V1 client shim", () => {
         },
       }),
     })
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const list = () => client._client.get({ url: "/experimental/session" })
     expect((await list()).data).toHaveLength(1)
     port = 4097
@@ -626,7 +626,7 @@ describe("V1 client shim", () => {
       { data: [{ id: "ses_1", time: { created: 1, updated: 3 }, parentID: null }], cursor: { next: "cursor-1" } },
       { data: [{ id: "ses_2", time: { created: 1, updated: 2 }, parentID: null }], cursor: { next: null } },
     ]
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const res = await client._client.get({ url: "/experimental/session", query: { limit: 2, directory: "" } })
     expect(res.data.map((row: any) => row.id)).toEqual(["ses_1", "ses_2"])
     expect(serviceListInputs).toEqual([
@@ -646,7 +646,7 @@ describe("V1 client shim", () => {
       },
       { id: "ses_new", title: "ordinary", location: { directory: "/other" }, time: { updated: 3 }, parentID: null },
     ]
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const res = await client._client.get({
       url: "/experimental/session",
       query: { roots: true, limit: 10, cursor: 2, search: "codex-memory-", directory: "" },
@@ -658,7 +658,7 @@ describe("V1 client shim", () => {
   it("routes structured extraction through generate.text", async () => {
     const { ctx, calls } = fakeCtx()
     setV2Context(ctx as any)
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const res = await client.session.prompt({
       path: { id: "ses_x" },
       body: {
@@ -704,7 +704,7 @@ describe("V1 client shim", () => {
       })
     } else ctx.generate.text = generate
     setV2Context(ctx)
-    const response = await (buildV1ClientShim() as any).session.prompt({
+    const response = await (buildPipelineClient() as any).session.prompt({
       path: { id: EXTRACT_STUB_SESSION_ID },
       body: {
         agent: "memorize-extract",
@@ -723,7 +723,7 @@ describe("V1 client shim", () => {
   it("never sends a variant-only Model.Ref when the host default model is used", async () => {
     const { ctx, calls } = fakeCtx()
     setV2Context(ctx as any)
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     await client.session.prompt({
       path: { id: "ses_extract" },
       body: {
@@ -741,7 +741,7 @@ describe("V1 client shim", () => {
     async (version) => {
       const { ctx, calls } = fakeCtx()
       setV2Context(ctx)
-      setPluginInput({ client: buildV1ClientShim() } as any)
+      setPluginInput({ client: buildPipelineClient() } as any)
       const previousRoot = process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT
       const root = fs.mkdtempSync(path.join(os.tmpdir(), "ocm-v2-extract-schema-"))
       process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT = root
@@ -793,7 +793,7 @@ describe("V1 client shim", () => {
     const previousRoot = process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT
     process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT = root
     setV2Context(ctx)
-    setPluginInput({ client: buildV1ClientShim() } as any)
+    setPluginInput({ client: buildPipelineClient() } as any)
     try {
       const result = await withMemoryVersion("v1", () =>
         extractViaSubagent("ses_recap", "A historical conversation with braces.", { model: "acme/m1, acme/m2" }),
@@ -811,9 +811,9 @@ describe("V1 client shim", () => {
     }
   })
 
-  it("adapts public config documents for the V1 model resolver", async () => {
+  it("adapts public config documents for the model resolver", async () => {
     setV2Context(fakeCtx().ctx as any)
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     await expect(client.config.get()).resolves.toEqual({ data: { model: "acme/m1" } })
   })
 
@@ -823,7 +823,7 @@ describe("V1 client shim", () => {
       { type: "document", info: { model: { providerID: "high", model: "model" } } },
     ]
     setV2Context(fakeCtx().ctx as any)
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     await expect(client.config.get()).resolves.toEqual({ data: { model: "high/model", temperature: 0.2 } })
   })
 
@@ -832,7 +832,7 @@ describe("V1 client shim", () => {
       { data: [{ id: "m1", time: { created: 1 }, text: "one", type: "user" }], cursor: { next: "m-cursor" } },
       { data: [{ id: "m2", time: { created: 2 }, text: "two", type: "user" }], cursor: { next: null } },
     ]
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const res = await client.session.messages({ path: { id: "ses_long" } })
     expect(res.data.map((row: any) => row.parts[0].text)).toEqual(["one", "two"])
     expect(messageListInputs).toEqual([
@@ -851,7 +851,7 @@ describe("V1 client shim", () => {
       controller.abort()
       return { data: [], cursor: { next: "another" } }
     }
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const result = await client.session.messages({ path: { id: "ses_read" }, signal: controller.signal })
     expect(result.error).toBeDefined()
     expect(calls).toBe(1)
@@ -859,7 +859,7 @@ describe("V1 client shim", () => {
 
   it("rejects an unavailable or malformed transcript instead of returning empty", async () => {
     messagePageResponses = [{ data: { not: "an array" } }]
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const malformed = await client.session.messages({ path: { id: "ses_bad" } })
     expect(malformed.error?.message).toMatch(/invalid message list/i)
   })
@@ -895,7 +895,7 @@ describe("V1 client shim", () => {
           },
         }) as any,
     })
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const controller = new AbortController()
     const resultP = client.session.prompt({
       path: { id: "ses_extract" },
@@ -927,7 +927,7 @@ describe("V1 client shim", () => {
       await new Promise(() => {})
     }
     setV2Context(ctx as any)
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const controller = new AbortController()
     const resultP = client.session.prompt({
       path: { id: "ses_extract" },
@@ -960,7 +960,7 @@ describe("V1 client shim", () => {
       }, 0)
     }
     setV2Context(ctx as any)
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const controller = new AbortController()
     const resultP = client.session.prompt({
       path: { id: "ses_cancel" },
@@ -977,7 +977,7 @@ describe("V1 client shim", () => {
   it("routes agentic prompts through switch + prompt + wait", async () => {
     const { ctx, calls } = fakeCtx()
     setV2Context(ctx as any)
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     messagePageResponses = [
       {
         data: [
@@ -1037,7 +1037,7 @@ describe("V1 client shim", () => {
   ])("rejects %s after a successful wait", async (_name, rows) => {
     setV2Context(fakeCtx().ctx)
     messagePageResponses = [{ data: rows }]
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const result = await client.session.prompt({ path: { id: "ses_y" }, body: { agent: "memorize", parts: [] } })
     expect(result.error).toBeDefined()
     expect(result.data).toBeUndefined()
@@ -1054,7 +1054,7 @@ describe("V1 client shim", () => {
         ],
       },
     ]
-    const result = await (buildV1ClientShim() as any).session.prompt({
+    const result = await (buildPipelineClient() as any).session.prompt({
       path: { id: "ses_y" },
       body: { agent: "memorize", parts: [] },
     })
@@ -1070,7 +1070,7 @@ describe("V1 client shim", () => {
     serviceRemove = async () => {
       throw new Error("must not remove a synthetic session")
     }
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const create = () => client.session.create({ body: { title: "codex-memory-extract-test" } })
     expect((await create()).data.id).toBe(EXTRACT_STUB_SESSION_ID)
     const path = { id: EXTRACT_STUB_SESSION_ID }
@@ -1085,7 +1085,7 @@ describe("V1 client shim", () => {
   it("maps NotFound gets to 404", async () => {
     const { ctx } = fakeCtx()
     setV2Context(ctx as any)
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const gone = await client.session.get({ path: { id: "ses_gone" } })
     expect(gone.response?.status).toBe(404)
     const live = await client.session.get({ path: { id: "ses_live" } })
@@ -1095,7 +1095,7 @@ describe("V1 client shim", () => {
   it("does not treat remove 200 as delete while get still returns the session", async () => {
     const { ctx } = fakeCtx()
     setV2Context(ctx as any)
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const still = await client.session.delete({ path: { id: "ses_live" } })
     expect(still.error?.message).toMatch(/still exists/i)
     const live = await client.session.get({ path: { id: "ses_live" } })
@@ -1105,7 +1105,7 @@ describe("V1 client shim", () => {
   it("marks a helper released only after remove plus a confirmed 404", async () => {
     const { ctx } = fakeCtx()
     setV2Context(ctx as any)
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     await expect(client.session.delete({ path: { id: "ses_gone" } })).resolves.toEqual({})
     const after = await client.session.get({ path: { id: "ses_gone" } })
     expect(after.response?.status).toBe(404)
@@ -1117,7 +1117,7 @@ describe("V1 client shim", () => {
       throw Object.assign(new Error("UnexpectedStatus"), { cause: { status: 429 } })
     }
     setV2Context(ctx as any)
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const res = await client.session.prompt({
       path: { id: "ses_x" },
       body: {
@@ -1146,7 +1146,7 @@ describe("V1 client shim", () => {
       })
     }
     setV2Context(ctx)
-    setPluginInput({ client: buildV1ClientShim() } as any)
+    setPluginInput({ client: buildPipelineClient() } as any)
     try {
       const result = await withMemoryVersion("v1", () =>
         extractViaSubagent("ses_fallback", "transcript", {
@@ -1171,7 +1171,7 @@ describe("V1 client shim", () => {
       calls.push({ name: "service.remove", args: null })
     }
     setV2Context(ctx as any)
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     await expect(client.session.delete({ path: { id: "ses_gone" } })).resolves.toEqual({})
     const order = calls
       .map((call) => call.name)
@@ -1189,7 +1189,7 @@ describe("V1 client shim", () => {
       throw new Error("local wait failed")
     }
     setV2Context(ctx)
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const {
       data: { id },
     } = await client.session.create({ body: { title: "codex-memory-consolidate" } })
@@ -1217,7 +1217,7 @@ describe("V1 client shim", () => {
       throw new Error("service unavailable")
     }
     setV2Context(ctx as any)
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const stillThere = await client.session.delete({ path: { id: "ses_fallback" } })
     expect(stillThere.error?.message).toMatch(/still exists|service unavailable/i)
     expect(calls.some((call) => call.name === "interrupt")).toBe(true)
@@ -1240,7 +1240,7 @@ describe("V1 client shim", () => {
       throw new Error("service unavailable")
     }
     setV2Context(ctx as any)
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     await expect(client.session.delete({ path: { id: "ses_gone" } })).resolves.toEqual({})
     expect(calls.some((call) => call.name === "interrupt")).toBe(true)
     expect(calls.some((call) => call.name === "wait")).toBe(true)
@@ -1249,7 +1249,7 @@ describe("V1 client shim", () => {
   })
 
   it("adapts context() into messages rows", async () => {
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const res = await client.session.messages({ path: { id: "ses_live" } })
     expect(res.data).toEqual([{ info: { role: "user" }, parts: [{ type: "text", text: "hi" }] }])
   })
@@ -1265,7 +1265,7 @@ describe("V1 client shim", () => {
       service: { discover: async () => undefined, headers: () => undefined },
       make: () => ({ session: {} }),
     })
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const res = await client.session.messages({ path: { id: "ses_compacted" } })
     expect(res.data).toEqual([
       {
@@ -1285,7 +1285,7 @@ describe("V1 client shim", () => {
     })
     rememberV2Session("ses_local", "/proj", "local chat")
     rememberV2Session("ses_other", "/other", "codex-memory-consolidate")
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const res = await client._client.get({
       url: "/experimental/session",
       query: { roots: true, limit: 10, directory: "" },
@@ -1308,7 +1308,7 @@ describe("V1 client shim", () => {
       service: { discover: async () => undefined, headers: () => undefined },
       make: () => ({ session: {} }),
     })
-    const client = buildV1ClientShim() as any
+    const client = buildPipelineClient() as any
     const live = await client.session.get({ path: { id: "ses_live" } })
     expect(live.data?.id).toBe("ses_live")
     const gone = await client.session.get({ path: { id: "ses_gone" } })
