@@ -1,6 +1,7 @@
 import { SCAN_LIMIT } from "./store.js"
 import type { MemoryStore } from "./store.js"
 import { getPluginInput } from "./llm.js"
+import { hydrateSessionState } from "./session-state.js"
 import { recordDiscoveryStatus } from "./diagnostics.js"
 import {
   hostListSessionsGlobal,
@@ -84,6 +85,9 @@ export async function listRecentSessions(limit: number = SCAN_LIMIT, fresh = fal
     // cannot invert eligibility order.
     all.sort((a, b) => b.updated_at - a.updated_at)
     const out = all.slice(0, limit)
+    // V2 keeps routing state in host session metadata. Load it before the
+    // synchronous eligibility filter reads the SQLite mirror.
+    await Promise.all(out.map((session) => hydrateSessionState(session.id)))
     discoveryCache = { at: now, limit, rows: out }
     recordDiscoveryStatus({ ok: true, count: out.length })
     return out
@@ -223,7 +227,9 @@ export async function selectEligibleSessions(
   fresh = false,
 ): Promise<SessionRow[]> {
   const now = Date.now()
-  return filterEligibleSessions(await listRecentSessions(SCAN_LIMIT, fresh), store, opts, now)
+  const sessions = await listRecentSessions(SCAN_LIMIT, fresh)
+  await Promise.all(sessions.map((session) => hydrateSessionState(session.id)))
+  return filterEligibleSessions(sessions, store, opts, now)
 }
 
 export function filterEligibleSessions(

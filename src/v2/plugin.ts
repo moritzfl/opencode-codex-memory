@@ -13,10 +13,11 @@
  * - agent.transform    → memorize sub-agent provisioning (was config hook)
  * - tool.transform     → memory tool registration (was returned tool map)
  *
- * Known V2 adaptations (see ARCHITECTURE.md): global session reads use the
- * registered public service; finalized citations are accounted from durable
- * text events and stripped from model-bound context; config documents are
- * adapted for the shared model resolver.
+ * Known V2 adaptations (see ARCHITECTURE.md): global session reads prefer the
+ * host context and fall back to the registered public service for isolated
+ * servers; routing state lives in host session metadata; finalized citations
+ * are accounted from durable text events and stripped from model-bound
+ * context; config documents are adapted for the shared model resolver.
  */
 import { ensureMemoryLayout, buildMemorySystemPrompt, invalidateCache } from "../source.js"
 import { stripCitations, extractCitedSessionIds, hasCitationMarkup } from "../citation.js"
@@ -36,8 +37,16 @@ import { externalContextClassifier } from "../host-client.js"
 import { resetAgentHealth } from "../agent-health.js"
 import { applyPluginOptions, handleSessionDeleted } from "../index.js"
 import { setV2Context, buildV1ClientShim, rememberV2Session, localMcpStatus, type V2Context } from "./shim.js"
-import { ensureV2Agents } from "./agents.js"
+import { ensureV2Agents, MEMORIZE_AGENT_ID } from "./agents.js"
 import { buildV2Tools } from "./tools.js"
+import {
+  flushSessionState,
+  hydrateSessionState,
+  resetSessionStateForTest,
+  SESSION_METADATA_KEY,
+  setSessionStateHost,
+  type SessionStateHost,
+} from "../session-state.js"
 import { performMemoryReset } from "../../tools/control.js"
 import { guardMemorySearchTools } from "./search-sandbox.js"
 import { isMemoryRetryPhase, MemoryStatusRpc } from "./status-rpc.js"
@@ -138,6 +147,7 @@ export function resetV2ModuleStateForTest(): void {
   liveInstances.length = 0
   activeConfig = undefined
   draining = undefined
+  resetSessionStateForTest()
   for (const loop of eventLoops) loop.abort()
   eventLoops.clear()
 }
@@ -207,8 +217,9 @@ export function markV2TurnSeen(sessionId: string): boolean {
   return first === undefined
 }
 
-function stampAndPump(sid: string, directory?: string | null): void {
+async function stampAndPump(sid: string, directory?: string | null): Promise<void> {
   rememberV2Session(sid, directory ?? null)
+  await hydrateSessionState(sid)
   try {
     sessionMemoryVersion(sid)
     getStore().stampMemoryModeIfAbsent(sid, pluginOptions.generate_memories ? "enabled" : "disabled")
@@ -238,6 +249,27 @@ async function triggerPhase2(): Promise<string> {
   }
 }
 
+function sessionStateHost(ctx: V2Context): SessionStateHost {
+  return {
+    get: async (sessionID) => {
+      try {
+        const result = (await ctx.session.get({ sessionID } as any)) as any
+        const info = result?.data ?? result
+        return info?.metadata ?? null
+      } catch {
+        return null
+      }
+    },
+    update: async (sessionID, state) => {
+      if (typeof ctx.session.update !== "function") return
+      const result = (await ctx.session.get({ sessionID } as any)) as any
+      const info = result?.data ?? result
+      const metadata = { ...(info?.metadata ?? {}), [SESSION_METADATA_KEY]: state }
+      await ctx.session.update({ sessionID, metadata } as any)
+    },
+  }
+}
+
 export async function setup(ctx: V2Context): Promise<(() => void | Promise<void>) | void> {
   if (draining) await draining
   // Reserve synchronously: setups can overlap before either finishes registering.
@@ -251,6 +283,7 @@ export async function setup(ctx: V2Context): Promise<(() => void | Promise<void>
     setV2Context(ctx)
     setPluginInput({ client: buildV1ClientShim() } as any)
     setSubSessionDirectory(ctx.location.directory)
+    setSessionStateHost(sessionStateHost(ctx))
   }
   liveInstances.push(ctx)
   try {
@@ -271,15 +304,23 @@ async function attach(ctx: V2Context): Promise<() => void> {
 
   const statusRegistration = await ctx.rpc.register(MemoryStatusRpc, {
     listMemory: async (input, call) => listMemory(input as Parameters<typeof listMemory>[0], call?.signal),
-    readMemoryItem: async (input) => readMemoryItem(input as Parameters<typeof readMemoryItem>[0]),
+    readMemoryItem: async (input) => {
+      const value = input as Parameters<typeof readMemoryItem>[0]
+      if (typeof value?.sessionID === "string") await hydrateSessionState(value.sessionID)
+      return readMemoryItem(value)
+    },
     saveNote: async (input) => {
-      const item = savePanelNote(input as Parameters<typeof savePanelNote>[0])
+      const value = input as Parameters<typeof savePanelNote>[0]
+      if (typeof value?.sessionID === "string") await hydrateSessionState(value.sessionID)
+      const item = savePanelNote(value)
+      await flushSessionState(value?.sessionID)
       notifyLibraryChanged()
       return item
     },
     status: async (input: unknown) => {
       const sessionID = (input as { sessionID?: unknown } | undefined)?.sessionID
       const minimum = (input as { minConsolidatedThreads?: number } | undefined)?.minConsolidatedThreads
+      if (typeof sessionID === "string") await hydrateSessionState(sessionID)
       const status = readMemoryStatus(typeof sessionID === "string" ? sessionID : null, minimum)
       const canRetryExtraction = status.notices?.some(({ retryPhase }) => retryPhase === "extraction")
       return {
@@ -398,20 +439,21 @@ async function attach(ctx: V2Context): Promise<() => void> {
       editor.add(t)
   })
 
-  await ctx.session.hook("prompt", (ev: any) => {
+  await ctx.session.hook("prompt", async (ev: any) => {
     try {
       const sid = ev?.sessionID
       if (!sid || isMemorySubSession(sid)) return
       if (!markV2TurnSeen(sid)) return
-      stampAndPump(sid, ctx.location?.directory)
+      await stampAndPump(sid, ctx.location?.directory)
     } catch (err) {
       console.error("[opencode-codex-memory] v2 prompt hook error:", err)
     }
   })
 
-  const handleModelBoundSession = (ev: any, inject: boolean): void => {
+  const handleModelBoundSession = async (ev: any, inject: boolean): Promise<void> => {
     const sid = ev?.sessionID
     if (!sid || isMemorySubSession(sid)) return
+    await hydrateSessionState(sid)
     try {
       stripAndReconcileCitations(sid, ev.messages)
     } catch (e) {
@@ -430,36 +472,44 @@ async function attach(ctx: V2Context): Promise<() => void> {
     notifyStatusChanged()
   }
 
-  await ctx.session.hook("context", (ev: any) => {
+  await ctx.session.hook("context", async (ev: any) => {
     try {
-      handleModelBoundSession(ev, true)
+      await handleModelBoundSession(ev, true)
     } catch (err) {
       console.error("[opencode-codex-memory] v2 context hook error:", err)
     }
   })
 
-  await ctx.session.hook("compaction", (ev: any) => {
+  await ctx.session.hook("compaction", async (ev: any) => {
     try {
-      handleModelBoundSession(ev, false)
+      await handleModelBoundSession(ev, false)
     } catch (err) {
       console.error("[opencode-codex-memory] v2 compaction hook error:", err)
     }
   })
 
-  await ctx.session.hook("generate", (ev: any) => {
+  await ctx.session.hook("generate", async (ev: any) => {
     try {
-      handleModelBoundSession(ev, false)
+      await handleModelBoundSession(ev, false)
     } catch (err) {
       console.error("[opencode-codex-memory] v2 generate hook error:", err)
     }
   })
 
   // Title requests replay history too; citation markup is noise there.
-  await ctx.session.hook("title", (ev: any) => {
+  await ctx.session.hook("title", async (ev: any) => {
     try {
-      handleModelBoundSession(ev, false)
+      await handleModelBoundSession(ev, false)
     } catch (err) {
       console.error("[opencode-codex-memory] v2 title hook error:", err)
+    }
+  })
+
+  await ctx.session.hook("fork", async (ev: any) => {
+    try {
+      if (ev?.sessionID) await hydrateSessionState(ev.sessionID)
+    } catch (err) {
+      console.error("v2 fork hook error:", err)
     }
   })
 
@@ -506,6 +556,7 @@ async function attach(ctx: V2Context): Promise<() => void> {
               const messageId = typeof data.assistantMessageID === "string" ? data.assistantMessageID : ""
               if (sid && messageId && !isMemorySubSession(sid) && typeof data.text === "string") {
                 try {
+                  await hydrateSessionState(sid)
                   recordV2Citations(sid, messageId, data.text)
                 } catch (err) {
                   console.error("[opencode-codex-memory] durable citation accounting failed:", err)
@@ -516,6 +567,7 @@ async function attach(ctx: V2Context): Promise<() => void> {
               const sid = sessionIdFromV2Event(data)
               if (sid && !isMemorySubSession(sid)) {
                 rememberV2Session(sid, ctx.location?.directory)
+                await hydrateSessionState(sid)
                 trackBackgroundTask(triggerPhase1(sid))
               }
             }
@@ -566,9 +618,11 @@ function releaseLocation(ctx: V2Context): Promise<void> | void {
       setV2Context(survivor)
       setSubSessionDirectory(survivor.location.directory)
     }
+    setSessionStateHost(sessionStateHost(survivor))
     return
   }
   beginPluginShutdown()
+  setSessionStateHost(null)
   draining = Promise.allSettled([abortActiveSubSessions(), waitForV2BackgroundTasks()]).then(() => {
     setSubSessionDirectory()
     setV2Context(null)

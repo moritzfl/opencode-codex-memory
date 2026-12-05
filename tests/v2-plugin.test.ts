@@ -17,6 +17,8 @@ import { openDb } from "../src/db.js"
 import { withMemoryVersion } from "../src/memory-version.js"
 import { resetDiscoveryCacheForTest } from "../src/capture.js"
 import { memoryRetryStatus } from "../src/retry.js"
+import { hydrateSessionState, SESSION_METADATA_KEY } from "../src/session-state.js"
+import { sessionMemoryVersion } from "../src/session-version.js"
 
 const TEST_ROOT = path.join(os.tmpdir(), `ocm-v2plugin-${process.pid}`)
 
@@ -31,6 +33,8 @@ function fakeCtx(options: Record<string, unknown> = {}, events: any[] = []) {
   const hooks: Record<string, ((ev: any) => unknown)[]> = {}
   const agentUpdates: string[] = []
   const rpcHandlers: Record<string, () => Promise<unknown>> = {}
+  const sessionMetadata = new Map<string, Record<string, unknown>>()
+  const sessionUpdates: any[] = []
   const ctx: any = {
     location: { directory: TEST_ROOT },
     options,
@@ -71,7 +75,15 @@ function fakeCtx(options: Record<string, unknown> = {}, events: any[] = []) {
         ;(hooks[name] ??= []).push(cb)
       },
       create: async () => ({ data: { id: "ses_helper" } }),
-      get: async () => ({ id: "ses_helper", parentID: null }),
+      get: async (input?: { sessionID?: string }) => ({
+        id: input?.sessionID ?? "ses_helper",
+        parentID: null,
+        metadata: sessionMetadata.get(input?.sessionID ?? "ses_helper"),
+      }),
+      update: async (input: { sessionID: string; metadata?: Record<string, unknown> }) => {
+        sessionUpdates.push(input)
+        if (input.metadata) sessionMetadata.set(input.sessionID, input.metadata)
+      },
       context: async () => [],
       prompt: async () => ({ id: "msg_1" }),
       wait: async () => {},
@@ -88,7 +100,16 @@ function fakeCtx(options: Record<string, unknown> = {}, events: any[] = []) {
       },
     },
   }
-  return { ctx, added, hooks, agentUpdates, rpcHandlers, toolReloads: () => toolReloads }
+  return {
+    ctx,
+    added,
+    hooks,
+    agentUpdates,
+    rpcHandlers,
+    sessionMetadata,
+    sessionUpdates,
+    toolReloads: () => toolReloads,
+  }
 }
 
 function useFixtureTranscript() {
@@ -1119,6 +1140,7 @@ describe("v2 setup", () => {
       "compaction",
       "context",
       "execute.before",
+      "fork",
       "generate",
       "prompt",
       "title",
@@ -1134,6 +1156,24 @@ describe("v2 setup", () => {
     await f.hooks.prompt[0]({ sessionID: "ses_new1", prompt: { text: "hi" } })
     await waitForV2BackgroundTasks()
     expect(new MemoryStore().getMemoryMode("ses_new1")).toBe("disabled")
+  })
+
+  it("hydrates V2 routing state from host session metadata", async () => {
+    const f = fakeCtx({ generate_memories: false })
+    f.sessionMetadata.set("ses_meta", {
+      [SESSION_METADATA_KEY]: { version: "v2", mode: "disabled", polluted: false },
+    })
+    const cleanup = await setup(f.ctx)
+    try {
+      await f.hooks.prompt[0]({ sessionID: "ses_meta", prompt: { text: "hi" } })
+      await hydrateSessionState("ses_meta")
+      await waitForV2BackgroundTasks()
+      expect(sessionMemoryVersion("ses_meta")).toBe("v2")
+      expect(new MemoryStore().getMemoryMode("ses_meta")).toBe("disabled")
+      expect(f.sessionUpdates.some((input) => input.sessionID === "ses_meta")).toBe(false)
+    } finally {
+      await cleanup?.()
+    }
   })
 
   it.each([

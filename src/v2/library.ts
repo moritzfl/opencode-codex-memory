@@ -6,6 +6,7 @@ import { safeResolveUnderRoot, withRegularFileNoFollow } from "../path-guard.js"
 import { memoryRoot } from "../paths.js"
 import { isPluginShuttingDown } from "../lifecycle.js"
 import { peekSessionMemoryVersion, withSessionMemoryVersion } from "../session-version.js"
+import { hydrateSessionState } from "../session-state.js"
 import {
   collectionLabels,
   itemLabels,
@@ -193,6 +194,7 @@ export async function listMemory(
   input: LibraryScope & { collection?: Collection; query?: string; offset?: number },
   signal?: AbortSignal,
 ): Promise<LibraryListing> {
+  if (input.sessionID) await hydrateSessionState(input.sessionID)
   const version = libraryVersion(input)
   const root = memoryRoot(version)
   const collection = input.collection ?? "all"

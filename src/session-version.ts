@@ -1,23 +1,15 @@
-import { openSessionMetaDb } from "./db.js"
 import { pluginOptions, type MemoryVersion } from "./options.js"
 import { withMemoryVersion } from "./memory-version.js"
+import { ensureSessionVersion, peekSessionVersion } from "./session-state.js"
 
 /** Freeze injection, retrieval, notes and citation accounting to one namespace.
- * Codex keeps this in thread extension state. Persist our stamp because plugin
- * reloads and host reconnects do not end an OpenCode conversation.
+ * Codex keeps this in thread extension state. OpenCode 2 persists it as host
+ * session metadata (with the SQLite row as a sync mirror); the V1 host uses the
+ * SQLite row directly.
  */
 export function sessionMemoryVersion(sessionId?: string): MemoryVersion {
   if (!sessionId) return pluginOptions.version
-  const db = openSessionMetaDb()
-  db.prepare("INSERT OR IGNORE INTO memory_session_versions (session_id, version) VALUES (?, ?)").run(
-    sessionId,
-    pluginOptions.version,
-  )
-  return (
-    db.prepare("SELECT version FROM memory_session_versions WHERE session_id = ?").get(sessionId) as {
-      version: MemoryVersion
-    }
-  ).version
+  return ensureSessionVersion(sessionId)
 }
 
 export function withSessionMemoryVersion<T>(sessionId: string | undefined, run: () => T): T {
@@ -27,8 +19,5 @@ export function withSessionMemoryVersion<T>(sessionId: string | undefined, run: 
 /** Status reporting must not freeze a session before its first real use. */
 export function peekSessionMemoryVersion(sessionId?: string | null): MemoryVersion {
   if (!sessionId) return pluginOptions.version
-  const row = openSessionMetaDb()
-    .prepare("SELECT version FROM memory_session_versions WHERE session_id = ?")
-    .get(sessionId) as { version: MemoryVersion } | null
-  return row?.version ?? pluginOptions.version
+  return peekSessionVersion(sessionId)
 }
