@@ -64,7 +64,7 @@ jobs:
             major: 1
             check: contract
           - package: "@opencode/cli"
-            floor: 2.0.3
+            floor: 2.4.4
             sdk: "@opencode/plugin"
             bin: opencode2
             major: 2

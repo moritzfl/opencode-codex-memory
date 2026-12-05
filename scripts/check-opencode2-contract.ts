@@ -5,7 +5,7 @@
  *
  * Checks:
  *   1. OpenCode 2 binary present; version ≥ floor (OPENCODE2_MIN_VERSION,
- *      default 2.0.3)
+ *      default 2.4.4)
  *   2. Live OpenAPI (/openapi.json via the background service): every
  *      operation the shim + setup depend on is present
  *   3. Built plugin dual-exports V1 server() and V2 setup()
@@ -33,7 +33,7 @@ import { installFilePermissionProbe, probeFilePermissions } from "./lib/v2-file-
 import { probeV2ModelReadiness } from "./lib/v2-model-readiness-probe.js"
 import type { MemoryStatus } from "../src/v2/status-rpc.js"
 
-const MIN_VERSION = process.env.OPENCODE2_MIN_VERSION?.trim() || "2.0.3"
+const MIN_VERSION = process.env.OPENCODE2_MIN_VERSION?.trim() || "2.4.4"
 
 let failed = 0
 function log(kind: string, msg: string): void {
@@ -79,7 +79,7 @@ function versionGte(a: string, b: string): boolean {
   return av.beta >= bv.beta
 }
 
-/** Live 2.0.5 ids first; 2.0.3 `v2.*` aliases still accepted. */
+/** Live operation ids; 2.4.4 is the minimum supported host. */
 const REQUIRED_OPS: { name: string; ids: string[] }[] = [
   { name: "session.create", ids: ["session.create", "v2.session.create"] },
   { name: "session.get", ids: ["session.get", "v2.session.get"] },
@@ -89,7 +89,9 @@ const REQUIRED_OPS: { name: string; ids: string[] }[] = [
   { name: "session.switchAgent", ids: ["session.switchAgent", "v2.session.switchAgent"] },
   { name: "session.switchModel", ids: ["session.switchModel", "v2.session.switchModel"] },
   { name: "session.interrupt", ids: ["session.interrupt", "v2.session.interrupt"] },
+  { name: "session.update", ids: ["session.update", "v2.session.update"] },
   { name: "session.list", ids: ["session.list", "v2.session.list"] },
+  { name: "vcs.get", ids: ["vcs.get", "v2.vcs.get"] },
   { name: "session.remove", ids: ["session.remove", "v2.session.remove"] },
   { name: "session.message.list", ids: ["session.message.list", "v2.message.list", "message.list"] },
   { name: "config.get", ids: ["config.get", "v2.config.get"] },
@@ -533,7 +535,7 @@ async function main(): Promise<void> {
             "--no-save",
             "--install-strategy=nested",
             tarball,
-            "@opencode/plugin@2.0.3",
+            "@opencode/plugin@2.4.4",
           ],
           v2Install,
         )

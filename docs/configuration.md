@@ -8,6 +8,9 @@ and off.
 
 ## Where to put options
 
+OpenCode 2.4.4 or newer is required. Earlier 2.x releases lack host session
+metadata, VCS branch lookup, and provider service-tier options.
+
 Edit the plugin entry in your global `~/.config/opencode/opencode.jsonc` or
 `opencode.json`. These examples change the idle threshold to two hours.
 Merge the change into your existing entry rather than adding the plugin twice.
@@ -48,7 +51,7 @@ object**, not at the top level of OpenCode's config.
 
 On **OpenCode 2**, save the global config; the server watches it. On current
 versions you can also run `opencode reload` against the server you use.
-The supported 2.0.3 host reloads on save but has no `reload` command.
+The supported 2.4.4 host reloads on save but has no `reload` command.
 On **OpenCode 1.x**, restart OpenCode (or the process serving your IDE).
 
 Ask the agent to run `memory_inspect`. It reports effective values after
@@ -108,6 +111,21 @@ under `provider_capacity_backoff`.
 OpenCode 1.x uses only the first model of each list, without fallback, so
 one configuration works on both hosts. OpenCode 1.x retries quota errors
 itself for about a minute per attempt, which would make fallback too slow.
+
+### Service tier
+
+On OpenCode 2.4.4 or newer, `consolidation_service_tier` forwards a provider
+service tier for the consolidation request only. The value is provider-specific
+(for example `priority` or `flex`); the provider ignores tiers it does not
+support. Leave it unset to use the host or provider default.
+
+```json
+{
+  "consolidation_service_tier": "priority"
+}
+```
+
+This mirrors Codex's `consolidation_service_tier`; extraction is unaffected.
 
 The plugin requests low reasoning effort for extraction and medium for
 consolidation when supported. Full fallback rules are in the

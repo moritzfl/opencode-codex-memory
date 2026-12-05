@@ -47,8 +47,10 @@ codex_ref_date: 2026-12-01
 # under development/off, fresh-profile v2 selection, citation recording,
 # templates, git-baseline, memory migrations, memory version and
 # memory_usage. Earlier audits: bounded/versioned git baselines (#57240)
-# ported; consolidation_service_tier (#57568), telemetry, ProviderAuthContext
-# (#60064) and PermissionProfile memory-root binding (#59507) need no port. Codex defaults fresh profiles to v2 since 2026-10-22 (a390571745,
+# ported; telemetry, ProviderAuthContext
+# (#60064) and PermissionProfile memory-root binding (#59507) need no port.
+# Service tier (#57568) is ported through OpenCode 2 provider request options.
+# Codex defaults fresh profiles to v2 since 2026-10-22 (a390571745,
 # #56211); the plugin keeps v1 as default and exchange mirrors Codex's
 # unset-version directory signal (see the codex-interop note).
 
@@ -134,7 +136,8 @@ mappings:
       rollouts with session_meta/rollout_path).
       {{ skill_step }} (source.ts, tool/file wording) states that skills/ are
       memory runbooks read as files, never via OpenCode's native `skill` tool
-      (codex has none; a `skill` call by a memory skill name fails).
+      (Codex has no native tool that loads memory skills; a `skill` call by a
+      memory skill name fails).
       Injects a SINGLE global memory_summary.md regardless of project.
   - ours: src/templates/read_path_v2.md
     theirs: codex-rs/ext/memories/templates/memories/read_path_v2.md
@@ -172,10 +175,11 @@ mappings:
     note: >
       Preserve one read version for injection, retrieval, notes and citation
       accounting. DELIBERATE ADAPTATION: Codex freezes version in thread-extension
-      runtime state; OpenCode plugin reloads do not end conversations, so stamps
-      persist in memory_session_versions on the shared memory.db catalog.
-      Selection happens at first memory use/turn, not host session creation.
-      Status peeks never create a stamp. Reset preserves stamps and modes.
+      runtime state; on OpenCode 2 the version lives in host session metadata
+      (fork-inherited), with memory_session_versions kept as the synchronous
+      SQLite mirror and the V1 fallback. Selection happens at first memory
+      use/turn, not host session creation. Status peeks never create a stamp.
+      Reset preserves stamps and modes.
   - ours: tools/memory.ts
     theirs: codex-rs/ext/memories/src/tools/search.rs
     note: >
@@ -426,7 +430,9 @@ mappings:
     theirs: codex-rs/memories/write/templates/memories/stage_one_input_v2.md
     note: >
       Platform-shaped: session_id/session_cwd/session_git_branch/transcript
-      instead of rollout_path/cwd/git_branch/contents. Opt-in; default v1.
+      instead of rollout_path/cwd/git_branch/contents. The branch comes from
+      OpenCode 2's VCS API when available; unknown is the fallback. Opt-in;
+      default v1.
 
   # --- Write path: phase 2 (consolidation) ---
   - ours: src/phase2.ts
@@ -485,8 +491,9 @@ mappings:
       not invalidate artifacts; injection is capped under 10k UTF-8 bytes.
       DIVERGENCES: raw_memories.md entries are truncated at 10k chars each
       (codex: unbounded; guards the consolidation prompt against giant
-      extractions); rollout summary headers add usage_count and drop
-      rollout_path/git_branch (metadata the port does not have); ensureLayout
+      extractions); rollout summary headers add usage_count and include
+      git_branch when the host VCS reports one; rollout_path remains absent
+      (metadata the port does not have); ensureLayout
       pre-seeds placeholder MEMORY.md + empty memory_summary.md (codex: the
       consolidator INITs them; outcome-equivalent, first diff shows M not A).
       skills/ is v1-only: codex startup_tests asserts a V2 root has none, so
@@ -837,6 +844,8 @@ mappings:
   # the drift script existence-checks every theirs value):
   #   src/lifecycle.ts — dispose/reload abort for consolidator + sub-sessions
   #   src/host-client.ts — OpenAPI type-lag cast adapters
+  #   src/session-state.ts — host session-metadata adapter + SQLite mirror
+  #   src/v2/service-tier.ts — provider service-tier request option
   #   src/reasoning-variant.ts — nearest OpenCode effort when Codex low/medium is absent
   #   src/diagnostics.ts — inspect ring buffer (codex has OTEL metrics instead)
   #   src/retry.ts, src/recovery-{info,status}.ts — explicit retry and guidance across OpenCode clients
@@ -886,9 +895,9 @@ mappings:
       falls back to the opencode default) — see the src/llm.ts note. OpenCode 2
       only (applyPluginOptions modelFallback); OpenCode 1.x silently keeps the
       first entry because the host retries quota errors ~70s per attempt.
-      (8) consolidation_service_tier (codex #57568, audited 2026-10-31) is not
-      implemented: OpenCode exposes no service-tier request field to plugins,
-      so consolidation uses the host/session default.
+      (8) consolidation_service_tier (codex #57568, audited 2026-10-31) is
+      implemented on OpenCode 2.4.4+ by setting serviceTier on the memorization
+      helper's context hook; providers ignore tiers they do not support.
       DELIBERATE DIVERGENCE (codex #56211, audited 2026-10-25): codex
       core/src/config/mod.rs defaults fresh profiles (memories enabled, no
       memories/ dir, dual_write not false) to v2; the plugin keeps v1 opt-in.

@@ -14,7 +14,7 @@ macOS, Linux, and Windows.
 
 ```text
 ~/.local/share/opencode/
-├── memory.db                    # Memory V1 jobs/extracts + shared session metadata
+├── memory.db                    # Memory V1 jobs/extracts + session metadata mirror
 ├── memories/                    # Memory V1 workspace
 │   ├── memory_summary.md        # compact summary supplied to the agent
 │   ├── MEMORY.md                # searchable handbook
@@ -34,10 +34,13 @@ internal `.git/` baseline, and explicit notes under `extensions/ad_hoc/notes/`.
 Memory V2 normally has no `skills/` or `MEMORY.md`; learned guidance lives in
 its summary. An older skill file can still be read from **All** in the library.
 
-**Memory V2 still needs `memory.db`** because it holds shared session modes
-and memory-version selections. Do not remove it just because you selected
-`version: "v2"`. The plugin accesses OpenCode's conversations through the
-host API, not by opening OpenCode's own database.
+**Memory V2 still needs `memory.db`** because it holds the shared session
+metadata mirror, jobs, and memory-version routing. On OpenCode 2 the host
+session metadata is authoritative for a conversation's memory version,
+learning mode, and pollution state; the SQLite rows are kept in sync for the
+V1 host and the write pipeline. Do not remove `memory.db` just because you
+selected `version: "v2"`. The plugin accesses OpenCode's conversations through
+the host API, not by opening OpenCode's own conversation database.
 
 Ask the agent to run `memory_inspect` to see the actual `home`, `memory_root`,
 `jobs_db`, and `session_meta_db` paths for your setup. A conversation opened

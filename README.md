@@ -25,7 +25,10 @@ executable is named `opencode2`, use that name in the commands below. Add the en
 to your existing global `~/.config/opencode/opencode.jsonc` or `opencode.json`
 (under `$XDG_CONFIG_HOME/opencode` if set). Keep your other settings and plugins.
 
-**OpenCode 2.x** (2.0.3 or newer)
+**OpenCode 2.x** (2.4.4 or newer)
+
+This release uses host session metadata, VCS branch hints, and provider
+service-tier options, so OpenCode 2.4.4 is the minimum supported host.
 
 ```jsonc
 {

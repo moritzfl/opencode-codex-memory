@@ -308,7 +308,7 @@ describe("v2 setup", () => {
       expect(deps?.zod).toBeUndefined()
     }
     expect(pkg.dependencies?.["@opencode/plugin"]).toBeUndefined()
-    expect(pkg.peerDependencies?.["@opencode/plugin"]).toBe(">=2.0.3")
+    expect(pkg.peerDependencies?.["@opencode/plugin"]).toBe(">=2.4.4")
     expect(pkg.peerDependenciesMeta?.["@opencode/plugin"]?.optional).toBe(true)
     expect(pkg.exports?.["."]?.import).toBe("./dist/src/index.js")
     expect(pkg.exports?.["./server"]?.import).toBe("./dist/src/index.js")

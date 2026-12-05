@@ -7,6 +7,9 @@ and recovery actions. On any supported host, ask the agent to run
 **`memory_inspect`**. Both checks are read-only. To see the files that are
 already available to the conversation, use **Library**.
 
+OpenCode 2.4.4 or newer is required; older 2.x hosts lack the session metadata,
+VCS branch, and provider request surfaces this release uses.
+
 ## Memory has not appeared yet
 
 An empty store immediately after installation is normal. By default,

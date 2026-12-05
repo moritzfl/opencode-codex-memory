@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- OpenCode 2 session routing state (memory version, learning mode, pollution)
+  now lives in host session metadata and follows forks. SQLite remains the
+  synchronous mirror for the V1 host and the write pipeline.
+- `consolidation_service_tier` forwards a provider service tier for the
+  consolidation request.
+- V2 extraction receives the session's current git branch from the host VCS
+  API, and rollout summaries include `git_branch` when available.
+
+### Changed
+
+- OpenCode 2 now requires 2.4.4 or newer for host session metadata, VCS branch
+  lookup, and provider request options.
+
 ## [0.14.0] - 2026-12-04
 
 ### Added
