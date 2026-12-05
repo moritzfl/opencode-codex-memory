@@ -1,4 +1,3 @@
-import fs from "fs"
 import path from "path"
 import { memoryRoot } from "./paths.js"
 import { writeMemoryVersions } from "./memory-version.js"
@@ -41,11 +40,6 @@ let snapshot: AgentHealthSnapshot = {
     memorize: initialEntry(),
     "memorize-extract": initialEntry(),
   },
-}
-
-export function loadBundledAgentDefinitions(): Record<string, unknown> {
-  const raw = fs.readFileSync(path.join(import.meta.dirname, "..", "opencode.json"), "utf8")
-  return (JSON.parse(raw) as { agent?: Record<string, unknown> }).agent ?? {}
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

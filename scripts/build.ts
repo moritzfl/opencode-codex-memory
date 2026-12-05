@@ -12,4 +12,3 @@ await $`node ${tsc}`
 await $`${process.execPath} scripts/build-tui.ts`
 await $`${process.execPath} scripts/build-gui.ts`
 await cp("src/templates", "dist/src/templates", { recursive: true })
-await cp("opencode.json", "dist/opencode.json")
