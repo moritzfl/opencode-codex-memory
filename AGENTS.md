@@ -24,7 +24,9 @@ Before changing anything in the memory pipeline:
 2. Run `CODEX_REPO=/path/to/codex ./scripts/check-codex-drift.sh`.
 3. If it reports drift, read the upstream diff and either port it intentionally or
    record a deliberate divergence in that mapping's `note:`.
-4. Bump `codex_ref` / `codex_ref_date` once re-audited.
+4. Bump `codex_ref` / `codex_ref_date` once re-audited. Replace the map's audit
+   note with at most three lines on memory-relevant findings from this check.
+   Keep lasting decisions in mapping notes and older audits in Git history.
 
 Do not put alignment _status_ in prose (it rots). Facts live in `codex-map.yaml`;
 this file only points at the procedure.

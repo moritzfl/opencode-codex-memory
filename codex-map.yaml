@@ -8,7 +8,9 @@
 #   1. Point CODEX_REPO at a codex checkout.
 #   2. Run scripts/check-codex-drift.sh
 #   3. Port intentional upstream changes; record deliberate divergences in `note`.
-#   4. Bump `codex_ref` / `codex_ref_date` to the commit you audited against.
+#   4. Bump `codex_ref` / `codex_ref_date` and replace the audit note below.
+#      Keep at most three lines on memory-relevant findings from that audit.
+#      Keep lasting decisions in mapping notes and audit history in Git.
 #
 # Design invariant (do not break without codex breaking it first):
 #   Memory is GLOBAL. Project/cwd separation exists ONLY as a soft routing hint
@@ -18,46 +20,8 @@
 # codex commit this map was last verified against.
 codex_ref: 42c3109a4ca523391f6e78d705031068bfab1b23
 codex_ref_date: 2026-12-10
-# Since 624fdeece: native question evidence already covers the request_user_input
-# namespace change (#65952); isomorphic-git does not honor Git replacement refs
-# (#66686). MCP argument/error caps (#66519) apply to Codex durable history.
-# Environment readiness, Guardian, permissions, and provider changes are host
-# concerns. No memory migrations, defaults, or prompt templates changed.
-# Since d18dddd984: memory tool changes simplify Rust executor lifetimes
-# (#64159); the memory writer change is Bazel test wiring (#63773).
-# The configurable context spill limit applies to Codex MCP hooks (#63922).
-# No memory port required.
-# Since 553c7f8e: rollout events gained metadata but remain excluded from
-# extraction. Removed SQLite listing helpers were unused by the port, which
-# discovers sessions via the host API. New output budgets apply to Codex
-# environment-startup errors, not memory transcripts. No memory port required.
-# Since db724032: concurrent reasoning summaries are stable/on (#62903);
-# the TUI defaults to automatic summaries for OpenAI providers (#62904).
-# Memory extraction still excludes reasoning items. No port required.
-# Since 5cba3aec: Git-root discovery for the worktree metadata probe, thread
-# context IDs and visibility of the unchanged 64 KiB persisted MCP result cap
-# are host plumbing. No local memory algorithm/template/migration changed.
-# Previous audit:
-# Re-audited watched diffs (35 commits, 20 watched files): no port required.
-# Memory dir changes are host plumbing — stage-one overlaps a git worktree
-# probe and attaches it to Responses request metadata only (#61939), thread-
-# scoped model info lookup (#61421). MCP admission check before handoff
-# (#62066) runs after the pollution mark, so invocation-time marking still
-# matches. Thread-list included_thread_ids (memory query passes None,
-# #61446), rollout snippet matcher (#62076), provider output normalization
-# (#62095), assistant-text/response-processing refactors (#61577), hook
-# lifecycle (#61562), new default-off feature flags and output-truncation
-# audio accounting stay host-only. Unchanged: gpt-6-luna / gpt-6.1-terra
-# memory model defaults, MemoryTool stable/off, ExternalAgentMemoryImport
-# under development/off, fresh-profile v2 selection, citation recording,
-# templates, git-baseline, memory migrations, memory version and
-# memory_usage. Earlier audits: bounded/versioned git baselines (#57240)
-# ported; telemetry, ProviderAuthContext
-# (#60064) and PermissionProfile memory-root binding (#59507) need no port.
-# Service tier (#57568) is ported through OpenCode 2 provider request options.
-# Codex defaults fresh profiles to v2 since 2026-10-22 (a390571745,
-# #56211); the plugin keeps v1 as default and exchange mirrors Codex's
-# unset-version directory signal (see the codex-interop note).
+# Latest audit: No port needed. Native questions already preserve the evidence
+# covered by #65952; isomorphic-git already ignores replacement refs (#66686).
 
 # Upstream directories/files to watch for ANY change since codex_ref.
 # The drift script diffs these path prefixes between codex_ref..HEAD.
