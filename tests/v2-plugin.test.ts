@@ -196,6 +196,16 @@ describe("v2 setup", () => {
       expect(all.items.map((item: any) => item.kind)).toEqual(["handbook", "note", "skill", "recap"])
       expect(all.items[2]).toMatchObject({ title: "Validate exports", excerpt: "Check the timezone." })
       expect(all.items[3]).toMatchObject({ title: "Old recap", sessionID: "ses_old" })
+      write(
+        "rollout_summaries/current.md",
+        "session_id: ses_new\nupdated_at: today\ncwd: /repo\ngit_branch: review\nusage_count: 0\n\n# Current recap\nNew evidence.",
+      )
+      expect((await rpc.listMemory({ query: "Current recap" })).items[0]).toMatchObject({ excerpt: "New evidence." })
+      expect(await rpc.readMemoryItem({ path: "rollout_summaries/current.md" })).toEqual({
+        text: "# Current recap\nNew evidence.",
+        pages: 1,
+      })
+      fs.unlinkSync(path.join(root, "rollout_summaries/current.md"))
       expect((await rpc.listMemory({ collection: "note" })).items[0]).toMatchObject({
         path: note.path,
         sessionID: "ses_user",
@@ -1213,6 +1223,40 @@ describe("v2 setup", () => {
       expect(sessionMemoryVersion("ses_meta")).toBe("v2")
       expect(new MemoryStore().getMemoryMode("ses_meta")).toBe("disabled")
       expect(f.sessionUpdates.some((input) => input.sessionID === "ses_meta")).toBe(false)
+    } finally {
+      await cleanup?.()
+    }
+  })
+
+  it("uses routing metadata from the global list without reading or updating each session", async () => {
+    const f = fakeCtx({ generate_memories: false })
+    let reads = 0
+    const now = Date.now()
+    Object.assign(f.ctx.session, {
+      list: async () => ({
+        data: [
+          { id: "ses_clean", time: { updated: now } },
+          {
+            id: "ses_inherited",
+            time: { updated: now },
+            metadata: { [SESSION_METADATA_KEY]: { mode: "polluted", polluted: true } },
+          },
+        ],
+      }),
+      get: async () => {
+        reads++
+        throw new Error("Per-session request was unnecessary")
+      },
+    })
+    const cleanup = await setup(f.ctx)
+    try {
+      const { selectEligibleSessions } = await import("../src/capture.js")
+      const store = new MemoryStore()
+      const eligible = await selectEligibleSessions(store, { maxAgeDays: 1, minIdleHours: 0 }, true)
+      expect(eligible.map(({ id }) => id)).toEqual(["ses_clean"])
+      expect(store.isPolluted("ses_inherited")).toBe(true)
+      expect(reads).toBe(0)
+      expect(f.sessionUpdates).toEqual([])
     } finally {
       await cleanup?.()
     }

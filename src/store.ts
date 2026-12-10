@@ -4,7 +4,7 @@ import type { Database } from "bun:sqlite"
 import { openDb, openSessionMetaDb } from "./db.js"
 import { memoryDbPath } from "./paths.js"
 import { currentMemoryVersion, MEMORY_VERSIONS, withMemoryVersion } from "./memory-version.js"
-import { noteSessionState } from "./session-state.js"
+import { syncSessionState } from "./session-state.js"
 import { isProviderCapacityError } from "./ratelimit.js"
 
 export const DEFAULT_RETRY_REMAINING = 3
@@ -918,7 +918,7 @@ export class MemoryStore {
       )
       .run(sessionId, mode, now(), approvedRestore ? 1 : 0)
     if (!updated.changes) throw new Error("Restoring learning for this session requires approval.")
-    noteSessionState(sessionId, { mode, polluted: this.isPolluted(sessionId) })
+    syncSessionState(sessionId)
   }
 
   /**
@@ -934,7 +934,7 @@ export class MemoryStore {
          VALUES (?, ?, 0, ?)`,
       )
       .run(sessionId, mode, now())
-    if (inserted.changes > 0) noteSessionState(sessionId, { mode, polluted: false })
+    if (inserted.changes > 0) syncSessionState(sessionId)
   }
 
   getMemoryMode(sessionId: string): "enabled" | "disabled" | "polluted" | null {
@@ -952,7 +952,7 @@ export class MemoryStore {
          ON CONFLICT(session_id) DO UPDATE SET polluted=1, memory_mode='polluted', updated_at=excluded.updated_at`,
       )
       .run(sessionId, now())
-    noteSessionState(sessionId, { mode: "polluted", polluted: true })
+    syncSessionState(sessionId)
     // codex mark_thread_memory_mode_polluted: a consumed output must be
     // forgotten on the next pass, not after a pending phase-2 retry backoff.
     // Session meta is shared, so every writer that consumed it re-queues.

@@ -25,7 +25,7 @@ import { getAgentHealth } from "../src/agent-health.js"
 import { activeProviderCapacityBackoffs } from "../src/ratelimit.js"
 import { readMigrationStatus, memoryPipelineSnapshots } from "../src/migration.js"
 import { peekSessionMemoryVersion } from "../src/session-version.js"
-import { flushSessionState } from "../src/session-state.js"
+import { flushSessionState, hydrateSessionState } from "../src/session-state.js"
 import { withMemoryVersion, writeMemoryVersions } from "../src/memory-version.js"
 import {
   MEMORY_RETRY_PHASES,
@@ -107,7 +107,7 @@ function renderEffectiveConfig(): string[] {
     `  session_meta_db: ${sessionMetaDbPath()}`,
     `  dedicated_tools: ${o.dedicated_tools}`,
     `  disable_on_external_context: ${o.disable_on_external_context}`,
-    `  extract_model: ${o.extract_model ?? "(unset — opencode small_model, else agent/provider default)"}`,
+    `  extract_model: ${o.extract_model ?? "(unset — OpenCode default model)"}`,
     `  consolidation_model: ${o.consolidation_model ?? "(unset — opencode model, else agent/provider default)"}`,
     `  consolidation_service_tier: ${o.consolidation_service_tier ?? "(unset — host/provider default)"}`,
     `  max_raw_memories_for_consolidation: ${o.max_raw_memories_for_consolidation}`,
@@ -207,7 +207,7 @@ function listMemoriesDir(): string[] {
 function renderAgentHealth(): string[] {
   const health = getAgentHealth()
   const lines = [
-    `agent_config: ${health.observed ? "observed" : "not observed (config hook has not run)"}`,
+    `agent_config: ${health.observed ? "observed" : "not observed (agent provisioning has not run)"}`,
     `agent_generation_enabled: ${health.generationEnabled ?? "unknown"}`,
   ]
   for (const name of ["memorize", "memorize-extract"] as const) {
@@ -563,6 +563,7 @@ export const memory_mode: ToolDefinition = tool({
     let store: MemoryStore
     let polluted: boolean
     try {
+      await hydrateSessionState(sid)
       store = new MemoryStore()
       polluted = store.isPolluted(sid)
     } catch (err) {

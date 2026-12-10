@@ -1,7 +1,7 @@
 import { SCAN_LIMIT } from "./store.js"
 import type { MemoryStore } from "./store.js"
 import { getPluginInput } from "./llm.js"
-import { hydrateSessionState } from "./session-state.js"
+import { importListedSessionState } from "./session-state.js"
 import { recordDiscoveryStatus } from "./diagnostics.js"
 import {
   hostListSessionsGlobal,
@@ -25,6 +25,7 @@ interface ApiSession {
   parentID?: string
   title?: string
   time?: { updated?: number }
+  metadata?: Record<string, unknown> | null
 }
 
 /**
@@ -79,15 +80,13 @@ export async function listRecentSessions(limit: number = SCAN_LIMIT, fresh = fal
       // (roots=true drops children server-side; keep both belts).
       if (!s?.id || s.parentID) continue
       if (s.title && s.title.startsWith("codex-memory-")) continue
+      if (s.metadata) importListedSessionState(s.id, s.metadata)
       all.push({ id: s.id, updated_at: s.time?.updated ?? 0, directory: s.directory ?? null })
     }
     // Server already orders by time_updated DESC; re-sort so a lagging host
     // cannot invert eligibility order.
     all.sort((a, b) => b.updated_at - a.updated_at)
     const out = all.slice(0, limit)
-    // V2 keeps routing state in host session metadata. Load it before the
-    // synchronous eligibility filter reads the SQLite mirror.
-    await Promise.all(out.map((session) => hydrateSessionState(session.id)))
     discoveryCache = { at: now, limit, rows: out }
     recordDiscoveryStatus({ ok: true, count: out.length })
     return out
@@ -227,9 +226,7 @@ export async function selectEligibleSessions(
   fresh = false,
 ): Promise<SessionRow[]> {
   const now = Date.now()
-  const sessions = await listRecentSessions(SCAN_LIMIT, fresh)
-  await Promise.all(sessions.map((session) => hydrateSessionState(session.id)))
-  return filterEligibleSessions(sessions, store, opts, now)
+  return filterEligibleSessions(await listRecentSessions(SCAN_LIMIT, fresh), store, opts, now)
 }
 
 export function filterEligibleSessions(

@@ -1,7 +1,7 @@
 /**
  * opencode2 tool registration.
  *
- ** The memory tool logic lives in tools/*.ts and is registered verbatim.
+ * The memory tool logic lives in tools/*.ts.
  * Each definition carries {description, input (Zod StandardSchema), execute}.
  * Map only the result shape: string | {output, metadata} -> {content, metadata}
  * Inspect additionally reports the V2 host discovery scope and fallback reason.
@@ -15,6 +15,7 @@ import { inspectExtractionQueue, requestV2MemoryRetry } from "./memory-work.js"
 import { extractionQueueText, type MemoryNotice, type MemoryRetry, type MemoryRetryPhase } from "../recovery-info.js"
 import { isMemoryWorkInFlight } from "../pipeline.js"
 import { memoryRetryStatus } from "../retry.js"
+import { flushSessionState, hydrateSessionState } from "../session-state.js"
 
 type CallContext = {
   sessionID: string
@@ -40,14 +41,14 @@ interface V2ToolDefinition {
   execute: (input: any, ctx: CallContext) => Promise<{ content: string | unknown[]; metadata?: unknown }>
 }
 
-function adaptTool(name: string, v1: ToolDefinition, ask?: Ask, onNoteSaved?: () => void): V2ToolDefinition {
+function adaptTool(name: string, tool: ToolDefinition, ask?: Ask, onNoteSaved?: () => void): V2ToolDefinition {
   return {
     name,
-    description: v1.description,
-    input: v1.input,
+    description: tool.description,
+    input: tool.input,
     options: { codemode: false },
     async execute(input: any, tctx: CallContext) {
-      const v1ctx = {
+      const toolContext = {
         sessionID: tctx.sessionID,
         messageID: tctx.messageID,
         agent: tctx.agent,
@@ -62,17 +63,21 @@ function adaptTool(name: string, v1: ToolDefinition, ask?: Ask, onNoteSaved?: ()
           )
         },
       }
-      const res = await v1.execute(input, v1ctx)
+      if (name !== "memory_mode" && name !== "memory_retry") await hydrateSessionState(tctx.sessionID)
+      const res = await tool.execute(input, toolContext)
       if (typeof res === "string") return { content: res }
       let content = res.output ?? ""
       let metadata = res.metadata
-      if (name === "memory_add_note" && typeof metadata?.file === "string") onNoteSaved?.()
+      if (name === "memory_add_note" && typeof metadata?.file === "string") {
+        await flushSessionState(tctx.sessionID)
+        onNoteSaved?.()
+      }
       if (name === "memory_inspect") {
         const info = metadata as
           { recovery?: { notices: MemoryNotice[]; retryable_phases: MemoryRetryPhase[] } } | undefined
         const recovery = info?.recovery
         const queue = recovery?.notices.some((notice) => notice.phase === "extraction")
-          ? await inspectExtractionQueue(v1ctx.sessionID)
+          ? await inspectExtractionQueue(toolContext.sessionID)
           : undefined
         const discovery = getV2DiscoveryStatus()
         if (queue && recovery) {
@@ -103,7 +108,7 @@ function adaptTool(name: string, v1: ToolDefinition, ask?: Ask, onNoteSaved?: ()
       if (name === "memory_retry" && pluginOptions.generate_memories) {
         const result = (metadata as { retry?: MemoryRetry } | undefined)?.retry
         if (result?.phase === "extraction") {
-          const queue = await inspectExtractionQueue(v1ctx.sessionID)
+          const queue = await inspectExtractionQueue(toolContext.sessionID)
           content += `\nRemaining extraction retries: ${extractionQueueText(queue)}`
           metadata = { retry: result, extraction_queue: queue }
         }
@@ -138,7 +143,7 @@ const CONTROL_ONLY = new Set(["memory_inspect", "memory_mode", "memory_retry"])
  */
 export function buildV2Tools(ask?: Ask, onNoteSaved?: () => void): V2ToolDefinition[] {
   const full = pluginOptions.use_memories && pluginOptions.dedicated_tools
-  return ALL_MEMORY_TOOLS.filter(([name]) => full || CONTROL_ONLY.has(name)).map(([name, v1]) =>
-    adaptTool(name, v1, ask, onNoteSaved),
+  return ALL_MEMORY_TOOLS.filter(([name]) => full || CONTROL_ONLY.has(name)).map(([name, tool]) =>
+    adaptTool(name, tool, ask, onNoteSaved),
   )
 }

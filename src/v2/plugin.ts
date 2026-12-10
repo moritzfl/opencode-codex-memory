@@ -40,7 +40,9 @@ import { setV2Context, buildPipelineClient, rememberV2Session, localMcpStatus, t
 import { ensureV2Agents } from "./agents.js"
 import { buildV2Tools } from "./tools.js"
 import {
+  drainSessionStateWrites,
   flushSessionState,
+  forgetSessionState,
   hydrateSessionState,
   resetSessionStateForTest,
   SESSION_METADATA_KEY,
@@ -164,7 +166,7 @@ function recordV2Citations(sessionId: string, assistantMessageId: string, text: 
     withSessionMemoryVersion(sessionId, () => getStore().recordUsageOnce(sessionId, assistantMessageId, ids))
 }
 
-function stripAndReconcileCitations(sessionId: string, messages: any[] | undefined): void {
+function stripAndReconcileCitations(sessionId: string | null, messages: any[] | undefined): void {
   for (const msg of messages ?? []) {
     // Model-bound LLM.Message uses role; persisted/legacy rows use type.
     if ((msg?.role ?? msg?.type) !== "assistant" || !Array.isArray(msg.content)) continue
@@ -175,7 +177,7 @@ function stripAndReconcileCitations(sessionId: string, messages: any[] | undefin
       try {
         // Context fragments may have no durable id. Inventing one would count
         // the same citation again after text.ended (and after compaction).
-        if (typeof msg.id === "string") recordV2Citations(sessionId, msg.id, part.text)
+        if (sessionId && typeof msg.id === "string") recordV2Citations(sessionId, msg.id, part.text)
       } catch (e) {
         console.error("[opencode-codex-memory] citation recording failed:", e)
       }
@@ -219,11 +221,12 @@ export function markV2TurnSeen(sessionId: string): boolean {
 }
 
 async function stampAndPump(sid: string, directory?: string | null): Promise<void> {
-  rememberV2Session(sid, directory ?? null)
   await hydrateSessionState(sid)
+  rememberV2Session(sid, directory)
   try {
     sessionMemoryVersion(sid)
     getStore().stampMemoryModeIfAbsent(sid, pluginOptions.generate_memories ? "enabled" : "disabled")
+    await flushSessionState(sid)
   } catch (e) {
     console.error("[opencode-codex-memory] stampMemoryModeIfAbsent failed:", e)
   }
@@ -253,20 +256,18 @@ async function triggerPhase2(): Promise<string> {
 function sessionStateHost(ctx: V2Context): SessionStateHost {
   return {
     get: async (sessionID) => {
-      try {
-        const result = (await ctx.session.get({ sessionID } as any)) as any
-        const info = result?.data ?? result
-        return info?.metadata ?? null
-      } catch {
-        return null
-      }
+      const info = await ctx.session.get({ sessionID })
+      return { metadata: info.metadata, forkedFrom: info.fork?.sessionID }
     },
     update: async (sessionID, state) => {
-      if (typeof ctx.session.update !== "function") return
-      const result = (await ctx.session.get({ sessionID } as any)) as any
-      const info = result?.data ?? result
-      const metadata = { ...(info?.metadata ?? {}), [SESSION_METADATA_KEY]: state }
-      await ctx.session.update({ sessionID, metadata } as any)
+      const { metadata } = await ctx.session.get({ sessionID })
+      const current = metadata?.[SESSION_METADATA_KEY]
+      const previous = current && typeof current === "object" && !Array.isArray(current) ? current : {}
+      if (Object.entries(state).every(([key, value]) => previous[key] === value)) return
+      await ctx.session.update({
+        sessionID,
+        metadata: { ...metadata, [SESSION_METADATA_KEY]: { ...previous, ...state } },
+      })
     },
   }
 }
@@ -282,7 +283,7 @@ export async function setup(ctx: V2Context): Promise<(() => void | Promise<void>
     applyPluginOptions(ctx.options ?? {})
     activeConfig = config
     setV2Context(ctx)
-    setPluginInput({ client: buildPipelineClient() } as any)
+    setPluginInput({ client: buildPipelineClient() })
     setSubSessionDirectory(ctx.location.directory)
     setSessionStateHost(sessionStateHost(ctx))
   }
@@ -372,6 +373,7 @@ async function attach(ctx: V2Context): Promise<() => void> {
     setSessionMode: async (input: unknown) => {
       const { sessionID, mode } = (input ?? {}) as { sessionID?: unknown; mode?: unknown }
       if (typeof sessionID !== "string" || (mode !== "enabled" && mode !== "disabled")) return { ok: false }
+      await hydrateSessionState(sessionID)
       getStore().setMemoryMode(sessionID, mode, mode === "enabled")
       await flushSessionState(sessionID)
       notifyStatusChanged()
@@ -442,21 +444,25 @@ async function attach(ctx: V2Context): Promise<() => void> {
   })
 
   await ctx.session.hook("prompt", async (ev: any) => {
+    const sid = ev?.sessionID
+    if (!sid || isMemorySubSession(sid) || !markV2TurnSeen(sid)) return
     try {
-      const sid = ev?.sessionID
-      if (!sid || isMemorySubSession(sid)) return
-      if (!markV2TurnSeen(sid)) return
       await stampAndPump(sid, ctx.location?.directory)
     } catch (err) {
+      seenTurnSessions.delete(sid)
       console.error("[opencode-codex-memory] v2 prompt hook error:", err)
     }
   })
 
   const handleModelBoundSession = async (ev: any, inject: boolean): Promise<void> => {
-    applyConsolidationServiceTier(ev, pluginOptions.consolidation_service_tier)
     const sid = ev?.sessionID
     if (!sid || isMemorySubSession(sid)) return
-    await hydrateSessionState(sid)
+    try {
+      await hydrateSessionState(sid)
+    } catch (error) {
+      stripAndReconcileCitations(null, ev.messages)
+      throw error
+    }
     try {
       stripAndReconcileCitations(sid, ev.messages)
     } catch (e) {
@@ -475,8 +481,9 @@ async function attach(ctx: V2Context): Promise<() => void> {
     notifyStatusChanged()
   }
 
-  await ctx.session.hook("context", async (ev: any) => {
+  await ctx.session.hook("context", async (ev) => {
     try {
+      if (isMemorySubSession(ev.sessionID)) applyConsolidationServiceTier(ev, pluginOptions.consolidation_service_tier)
       await handleModelBoundSession(ev, true)
     } catch (err) {
       console.error("[opencode-codex-memory] v2 context hook error:", err)
@@ -508,11 +515,12 @@ async function attach(ctx: V2Context): Promise<() => void> {
     }
   })
 
-  await ctx.session.hook("fork", async (ev: any) => {
+  await ctx.session.hook("fork", async ({ sessionID }) => {
     try {
-      if (ev?.sessionID) await hydrateSessionState(ev.sessionID)
+      await hydrateSessionState(sessionID, true)
+      await flushSessionState(sessionID)
     } catch (err) {
-      console.error("v2 fork hook error:", err)
+      console.error("[opencode-codex-memory] v2 fork hook error:", err)
     }
   })
 
@@ -521,6 +529,7 @@ async function attach(ctx: V2Context): Promise<() => void> {
       if (!pluginOptions.disable_on_external_context || !ev?.sessionID) return
       if (!(await classifyExternalContextTool(ev.tool))) return
       getStore().markPolluted(ev.sessionID)
+      await flushSessionState(ev.sessionID)
     } catch (err) {
       console.error("[opencode-codex-memory] v2 tool hook error:", err)
     }
@@ -557,7 +566,13 @@ async function attach(ctx: V2Context): Promise<() => void> {
             if (e.type === "session.text.ended") {
               const sid = typeof data.sessionID === "string" ? data.sessionID : ""
               const messageId = typeof data.assistantMessageID === "string" ? data.assistantMessageID : ""
-              if (sid && messageId && !isMemorySubSession(sid) && typeof data.text === "string") {
+              if (
+                sid &&
+                messageId &&
+                !isMemorySubSession(sid) &&
+                typeof data.text === "string" &&
+                hasCitationMarkup(data.text)
+              ) {
                 try {
                   await hydrateSessionState(sid)
                   recordV2Citations(sid, messageId, data.text)
@@ -569,8 +584,8 @@ async function attach(ctx: V2Context): Promise<() => void> {
             if (e.type === "session.execution.succeeded" || e.type === "session.execution.ended") {
               const sid = sessionIdFromV2Event(data)
               if (sid && !isMemorySubSession(sid)) {
-                rememberV2Session(sid, ctx.location?.directory)
                 await hydrateSessionState(sid)
+                rememberV2Session(sid, ctx.location?.directory)
                 trackBackgroundTask(triggerPhase1(sid))
               }
             }
@@ -578,6 +593,7 @@ async function attach(ctx: V2Context): Promise<() => void> {
               const sid = sessionIdFromV2Event(data)
               if (sid) {
                 try {
+                  forgetSessionState(sid)
                   handleSessionDeleted(sid, undefined, () => {
                     if (pluginOptions.generate_memories) trackBackgroundTask(triggerPhase2().then(() => {}))
                   })
@@ -620,20 +636,22 @@ function releaseLocation(ctx: V2Context): Promise<void> | void {
     if (index === 0) {
       setV2Context(survivor)
       setSubSessionDirectory(survivor.location.directory)
+      setSessionStateHost(sessionStateHost(survivor))
     }
-    setSessionStateHost(sessionStateHost(survivor))
     return
   }
   beginPluginShutdown()
-  setSessionStateHost(null)
-  draining = Promise.allSettled([abortActiveSubSessions(), waitForV2BackgroundTasks()]).then(() => {
-    setSubSessionDirectory()
-    setV2Context(null)
-    clearMemoryRetryResult()
-    clearRetryQueue()
-    activeConfig = undefined
-    draining = undefined
-    invalidateCache()
-  })
+  draining = Promise.allSettled([abortActiveSubSessions(), waitForV2BackgroundTasks(), drainSessionStateWrites()]).then(
+    () => {
+      setSessionStateHost(null)
+      setSubSessionDirectory()
+      setV2Context(null)
+      clearMemoryRetryResult()
+      clearRetryQueue()
+      activeConfig = undefined
+      draining = undefined
+      invalidateCache()
+    },
+  )
   return draining
 }
