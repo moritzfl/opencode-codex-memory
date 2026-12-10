@@ -16,8 +16,13 @@
 #   read-path, or job-level partitioning. See consolidation.md mapping note.
 
 # codex commit this map was last verified against.
-codex_ref: 624fdeeceef695398d120bbcac02eb5e67d6ce7b
-codex_ref_date: 2026-12-01
+codex_ref: 42c3109a4ca523391f6e78d705031068bfab1b23
+codex_ref_date: 2026-12-10
+# Since 624fdeece: native question evidence already covers the request_user_input
+# namespace change (#65952); isomorphic-git does not honor Git replacement refs
+# (#66686). MCP argument/error caps (#66519) apply to Codex durable history.
+# Environment readiness, Guardian, permissions, and provider changes are host
+# concerns. No memory migrations, defaults, or prompt templates changed.
 # Since d18dddd984: memory tool changes simplify Rust executor lifetimes
 # (#64159); the memory writer change is Bazel test wiring (#63773).
 # The configurable context spill limit applies to Codex MCP hooks (#63922).
@@ -175,9 +180,9 @@ mappings:
     note: >
       Preserve one read version for injection, retrieval, notes and citation
       accounting. DELIBERATE ADAPTATION: Codex freezes version in thread-extension
-      runtime state; on OpenCode 2 the version lives in host session metadata
-      (fork-inherited), with memory_session_versions kept as the synchronous
-      SQLite mirror. Selection happens at first memory
+       runtime state; the plugin writes memory_session_versions and publishes
+       the stamp to host session metadata for forks. Existing SQLite rows
+       take precedence over a stale host copy. Selection happens at first memory
       use/turn, not host session creation. Status peeks never create a stamp.
       Reset preserves stamps and modes.
   - ours: tools/memory.ts
@@ -381,9 +386,9 @@ mappings:
       rollout .jsonl files directly); the port uses opencode's official API
       exclusively — session.messages for transcripts (session-scoped routing
       covers cross-project sessions; errors propagate so the job retries
-      instead of finalizing a false no-output) and GET /experimental/session
-      (Session.listGlobal, roots=true) for global discovery via the host
-      client's transport (fail-safe: failures skip, never finalize). opencode.db is never read;
+       instead of finalizing a false no-output) and OpenCode 2 session.list
+       for global discovery (fail-safe: failures skip, never finalize).
+       Routing metadata comes in the same list. opencode.db is never read;
       the only SQLite is the plugin's own memory.db (D5).
       Codex now extracts from legacy and paginated threads alike; the port was
       already history-mode agnostic because these APIs expose the session
@@ -402,7 +407,8 @@ mappings:
       RolloutItem. Human/final/other-agent/context/tool tiers, newest first per
       tier, restored source order with omission markers. OpenCode's native
       question tool already pairs input/output; answered replies are human
-      evidence with the question retained. Host transcripts expose neither
+       evidence with the question retained; independent of the upstream
+       request_user_input namespace. Host transcripts expose neither
       Codex MessagePhase::Commentary nor internal content-item provenance;
       unmarked assistant text stays final. UTF-8 byte bounds and head/tail
       truncation follow Codex, after redaction/citation stripping. V1 unchanged.
@@ -603,8 +609,10 @@ mappings:
       — including them failed phase 2. Codex's walker includes them and reads
       bytes directly. resetBaseline stages the captured extension blobs, so
       late additions, edits and deletions are visible on the next run.
-      Recovery on unusable metadata stays codex-shaped: any
-      open/HEAD failure re-inits, as ensure_git_baseline_repository does.
+       Recovery on unusable metadata stays codex-shaped: any
+       open/HEAD failure re-inits, as ensure_git_baseline_repository does.
+       isomorphic-git does not follow Git replacement refs; Codex disables
+       them explicitly (#66686).
   - ours: src/templates/consolidation.md
     theirs: codex-rs/memories/write/templates/memories/consolidation.md
     note: >
@@ -690,18 +698,12 @@ mappings:
       lib.rs prompt_blocks extension blocks (rendered only when
       <memory_root>/extensions exists). The rest of llm.ts (sub-agent session
       plumbing) is opencode-specific — see D3 in ARCHITECTURE.md.
-      D3-adjacent DIVERGENCES: stage-1 requests opencode's json_schema output
-      format (EXTRACTION_SCHEMA in src/llm.ts) — the platform equivalent of
-      codex's output_schema + output_schema_strict — and reads the result from
-      AssistantMessage.structured; validateExtraction rejects prompt-skeleton
-      echoes and treats empty fields as no-op. opencode enforces json_schema via
-      a forced StructuredOutput tool call (toolChoice: required), so the
-      otherwise tool-less memorize-extract agent allows that one
-      side-effect-free output path; V2 extraction is tool-less and uses
-      generate.text, so the forced-tool exception is V1-only and removed. Model config lookup is timeout-bounded and only successful
-      responses are cached, so transient host failures cannot pin missing model
-       config until reload. parseExtraction accepts one complete recap object
-       from text when structured output is unavailable, restoring a missing
+       D3-adjacent DIVERGENCES: tool-less generate.text only supports plain
+       text. Stage 1 requests a JSON object with the schema in the prompt.
+       validateExtraction rejects prompt-skeleton echoes and treats empty
+       fields as no-op. Consolidation's default-model lookup is timeout-bounded
+       and caches only successful responses. parseExtraction accepts one
+       complete recap object from text, restoring a missing
        final brace only when all required fields are complete. OpenCode 2 retries
        invalid extraction JSON once with a shorter response request, within the
        same attempt deadline, before trying the next model. Per-request
@@ -801,14 +803,14 @@ mappings:
       blocking independently configured opencode providers. Phase 2 still has
       no 30s timer — DB claim/cooldown only, like codex. Wire
       min_rate_limit_remaining_percent when the host exposes provider quota.
-      Classification: a 429 or quota/rate-limit wording counts as capacity,
+       Classification: HTTP 402/429 or provider quota/budget/rate-limit wording counts as capacity,
       except single-request size errors ("request too large", context length),
       which can never succeed on retry and consume retries normally.
   # Platform-only modules (no codex theirs path — do not map with theirs: null,
   # the drift script existence-checks every theirs value):
   #   src/lifecycle.ts — dispose/reload abort for consolidator + sub-sessions
-  #   src/host-client.ts — OpenAPI type-lag cast adapters
-  #   src/session-state.ts — host session-metadata adapter + SQLite mirror
+  #   src/host-client.ts — shared pipeline client and host adapters
+  #   src/session-state.ts — SQLite routing and host session metadata synchronization
   #   src/v2/service-tier.ts — provider service-tier request option
   #   src/reasoning-variant.ts — nearest OpenCode effort when Codex low/medium is absent
   #   src/diagnostics.ts — inspect ring buffer (codex has OTEL metrics instead)
@@ -842,11 +844,10 @@ mappings:
       DIVERGENCES: (1) dedicated_tools defaults to true here (codex: false) so the
       standalone plugin ships its memory tools out of the box; (2) codex's
       min_rate_limit_remaining_percent is not implemented — see src/ratelimit.ts
-      stub; (3) unset extract_model/consolidation_model fall back to opencode's
-      configured small_model/model respectively (mirroring codex's
-       gpt-6-luna/gpt-6.1-terra cheap-vs-capable split), then to the session default
-      — opencode's automatic small-model pick (provider.getSmallModel) is not
-      exposed to plugins, only the explicit config keys are;
+       stub; (3) unset extract_model lets generate.text pick the OpenCode
+       default. Unset consolidation_model uses the configured model when
+       available, then the helper session default. The legacy small_model
+       setting only affects the title agent on OpenCode 2;
       (4) the legacy alias no_memories_if_mcp_or_web_search is not accepted
       (fresh plugin, no legacy configs); (5) wrong-TYPED values on known keys
       warn via memory_inspect and fall back to the default (codex: serde
