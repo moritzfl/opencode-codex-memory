@@ -619,6 +619,8 @@ mappings:
       automatically); memory_inspect is a port addition (read-only status).
       memory_retry uses the same phase-specific retry as the panels and
       returns the outcome in clients without a panel, including ACP.
+      Recovery status distinguishes errors saved on individual jobs from
+      active backoff of the full configured model chain for a phase.
       Reset clears both workspaces and job state but preserves shared session
       modes and version selections (Codex clears both version roots). Reset
       leaves a phase-2 "done" row as a cooldown marker (codex writes none) so

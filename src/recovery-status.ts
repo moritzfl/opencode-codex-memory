@@ -1,5 +1,5 @@
 import { pluginOptions } from "./options.js"
-import { isProviderCapacityBlocked, isProviderCapacityError } from "./ratelimit.js"
+import { providerCapacityBlockedUntil, isProviderCapacityError } from "./ratelimit.js"
 import { redact } from "./redact.js"
 import type { MemoryNotice, MemoryRetryPhase } from "./recovery-info.js"
 import { SHUTDOWN_JOB_ERROR, type MemoryStore } from "./store.js"
@@ -13,8 +13,10 @@ type JobSnapshot = {
 /** Recovery advice is based on active writers, regardless of the current session's read version. */
 export function recoveryNotices(writers: JobSnapshot[], now: number): MemoryNotice[] {
   if (!pluginOptions.generate_memories) return []
-  const extractionBlocked = isProviderCapacityBlocked("phase1", pluginOptions.extract_model, now)
-  const consolidationBlocked = isProviderCapacityBlocked("phase2", pluginOptions.consolidation_model, now)
+  const providerBlocks = {
+    extraction: providerCapacityBlockedUntil("phase1", pluginOptions.extract_model, now),
+    consolidation: providerCapacityBlockedUntil("phase2", pluginOptions.consolidation_model, now),
+  } as const
   const notices: MemoryNotice[] = []
   const add = (entry: MemoryNotice) =>
     notices.push(entry.detail ? { ...entry, detail: redact(entry.detail).slice(0, 400) } : entry)
@@ -29,7 +31,7 @@ export function recoveryNotices(writers: JobSnapshot[], now: number): MemoryNoti
     failedAt?: number | null,
   ) => {
     const capacity = isProviderCapacityError(error)
-    const blocked = phase === "extraction" ? extractionBlocked : consolidationBlocked
+    const blockedUntil = providerBlocks[phase]
     add({
       kind: capacity ? "provider_capacity" : phase === "extraction" ? "extraction_retry" : "consolidation_failed",
       phase,
@@ -37,7 +39,8 @@ export function recoveryNotices(writers: JobSnapshot[], now: number): MemoryNoti
       ...(error ? { detail: error } : {}),
       ...(time !== undefined ? { retryAt: time } : {}),
       ...(failedAt != null ? { failedAt: failedAt * 1000 } : {}),
-      ...(!blocked && (!capacity || time === undefined) ? { retryPhase: phase } : {}),
+      ...(capacity && blockedUntil !== undefined ? { providerBlockedUntil: blockedUntil } : {}),
+      ...(!blockedUntil && (!capacity || phase === "extraction" || time === undefined) ? { retryPhase: phase } : {}),
     })
   }
 
@@ -54,7 +57,7 @@ export function recoveryNotices(writers: JobSnapshot[], now: number): MemoryNoti
         detail: exhausted.last_error,
         sessionID: exhausted.session_id,
         ...(exhausted.finished_at != null ? { failedAt: exhausted.finished_at * 1000 } : {}),
-        ...(!extractionBlocked ? { retryPhase: "extraction" } : {}),
+        ...(!providerBlocks.extraction ? { retryPhase: "extraction" } : {}),
       })
 
     const { backoff, due } = phase1.by_failure_class
@@ -68,22 +71,16 @@ export function recoveryNotices(writers: JobSnapshot[], now: number): MemoryNoti
         error?.finished_at,
       )
     }
-    const legacyCapacity = phase1.recent_errors.find((error) => error.failure_class === "provider_capacity")
-    if (legacyCapacity)
-      failure(
-        "extraction",
-        version,
-        legacyCapacity.last_error,
-        retryAt(legacyCapacity.retry_at),
-        legacyCapacity.finished_at,
-      )
+    const capacity = phase1.latest_capacity
+    if (capacity) failure("extraction", version, capacity.last_error, retryAt(capacity.retry_at), capacity.finished_at)
   }
-  if (extractionBlocked && !notices.some((entry) => entry.kind === "provider_capacity" && entry.phase === "extraction"))
-    add({ kind: "provider_capacity", phase: "extraction" })
-  if (
-    consolidationBlocked &&
-    !notices.some((entry) => entry.kind === "provider_capacity" && entry.phase === "consolidation")
-  )
-    add({ kind: "provider_capacity", phase: "consolidation" })
+  for (const phase of ["extraction", "consolidation"] as const) {
+    const until = providerBlocks[phase]
+    if (
+      until !== undefined &&
+      !notices.some((entry) => entry.phase === phase && entry.providerBlockedUntil !== undefined)
+    )
+      add({ kind: "provider_capacity", phase, providerBlockedUntil: until })
+  }
   return notices
 }

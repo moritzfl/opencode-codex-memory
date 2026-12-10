@@ -106,6 +106,14 @@ function pipelineRows(s: MemoryStatus, now: number): StatusRow[] {
     const extractionRetry = pipeline.phase1RetryAt != null && pipeline.phase1RetryAt > now
     const consolidationRetry = pipeline.phase2RetryAt != null && pipeline.phase2RetryAt > now
     const cooldown = pipeline.phase2CooldownUntil != null && pipeline.phase2CooldownUntil > now
+    const earlierProviderError = s.notices?.some(
+      (notice) =>
+        notice.kind === "provider_capacity" &&
+        notice.phase === "consolidation" &&
+        notice.version === pipeline.version &&
+        (notice.providerBlockedUntil ?? 0) <= now,
+    )
+    const consolidationTone: StatusRow["tone"] = pipeline.lastError && !earlierProviderError ? "warn" : "muted"
     const consolidation =
       pipeline.phase2Status === "pending" ? "Queued" : pipeline.phase2Status === "failed" ? "Retry due" : "Idle"
     return [
@@ -136,10 +144,16 @@ function pipelineRows(s: MemoryStatus, now: number): StatusRow[] {
                   : pipeline.phase2Status === "running"
                     ? "Interrupted · next activity"
                     : consolidation,
-        tone: pipeline.lastError ? "warn" : "muted",
+        tone: consolidationTone,
       },
       ...(pipeline.lastError
-        ? [{ label: `${version} last error`, value: pipeline.lastError, tone: "warn" as const }]
+        ? [
+            {
+              label: `${version} ${earlierProviderError ? "earlier provider error" : "last error"}`,
+              value: pipeline.lastError,
+              tone: consolidationTone,
+            },
+          ]
         : []),
     ]
   })

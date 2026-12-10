@@ -992,6 +992,7 @@ export class MemoryStore {
     stale_exhausted: number
     recent_errors: Stage1RecentError[]
     latest_exhausted: Stage1RecentError | null
+    latest_capacity: Stage1RecentError | null
     exhausted_session_ids: string[]
     latest_success_at: number | null
     next_retry_at: number | null
@@ -1042,7 +1043,7 @@ export class MemoryStore {
         continue
       }
       if (
-        (failure_class === "backoff" || failure_class === "provider_capacity") &&
+        failure_class === "backoff" &&
         row.retry_at != null &&
         row.retry_at > tNow &&
         (nextRetryAt === null || row.retry_at < nextRetryAt)
@@ -1063,6 +1064,7 @@ export class MemoryStore {
       recent_errors: live.slice(0, 5),
       // Due jobs can fill recent_errors; the panel still needs an affected session.
       latest_exhausted: exhausted[0] ?? null,
+      latest_capacity: live.find((error) => error.failure_class === "provider_capacity") ?? null,
       exhausted_session_ids: exhausted.map((error) => error.session_id),
       latest_success_at: rows.find((row) => row.status === "done")?.latest_finished_at ?? null,
       next_retry_at: nextRetryAt,
@@ -1104,11 +1106,9 @@ function classifyStage1Failure(
   row: { status: string; last_error: string; retry_at: number | null; retry_remaining: number },
   nowSec: number,
 ): Stage1FailureClass | null {
-  if (row.status === "failed" || row.retry_remaining <= 0) {
-    return isProviderCapacityError(row.last_error) ? "provider_capacity" : "other_exhausted"
-  }
+  if (isProviderCapacityError(row.last_error)) return "provider_capacity"
+  if (row.status === "failed" || row.retry_remaining <= 0) return "other_exhausted"
   if (row.retry_at != null && row.retry_at > nowSec) return "backoff"
   if (row.retry_at != null && row.retry_at <= nowSec) return "due"
-  if (isProviderCapacityError(row.last_error)) return "provider_capacity"
   return null
 }

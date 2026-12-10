@@ -455,11 +455,12 @@ describe("MemoryStore stage1", () => {
       store.markStage1Failed("perm", permToken, `boom ${i}`)
     }
     const snap = store.stage1JobSnapshot()
-    expect(snap.by_failure_class.backoff).toBeGreaterThanOrEqual(1)
+    expect(snap.by_failure_class.provider_capacity).toBe(1)
+    expect(snap.by_failure_class.backoff).toBe(0)
     expect(snap.by_failure_class.other_exhausted).toBe(1)
     expect(snap.by_failure_class.due).toBe(0)
     expect(snap.stale_exhausted).toBe(0)
-    expect(snap.recent_errors.some((e: { failure_class: string }) => e.failure_class === "backoff")).toBe(true)
+    expect(snap.latest_capacity).toMatchObject({ session_id: "quota", failure_class: "provider_capacity" })
     expect(snap.recent_errors.some((e: { session_id: string }) => e.session_id === "perm")).toBe(true)
   })
 

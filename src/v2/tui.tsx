@@ -172,8 +172,12 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
   const diagnostics = createMemo(() => {
     const snapshot = status()
     return snapshot?.notices === undefined || unavailable()
-      ? (snapshot?.warnings ?? [])
-      : messages().flatMap((message) => (message.details ?? []).filter((entry) => entry.detail).map(noticeDetail))
+      ? (snapshot?.warnings ?? []).map((text) => ({ text, historical: false }))
+      : messages().flatMap((message) =>
+          (message.details ?? [])
+            .filter((entry) => entry.detail)
+            .map((entry) => ({ text: noticeDetail(entry), historical: !!message.background })),
+        )
   })
 
   const call = async (id: string, method: Action, input: Record<string, unknown>, done?: string) => {
@@ -661,7 +665,13 @@ function MemoryDialog(context: TuiContext, sessionID?: string) {
               {diagnostics().length > 0 ? (
                 <box flexDirection="column" flexShrink={0}>
                   <Section title="Diagnostic details" />
-                  <For each={diagnostics()}>{(w) => <text fg={color.warn} wrapMode="word">{`! ${w}`}</text>}</For>
+                  <For each={diagnostics()}>
+                    {({ text, historical }) => (
+                      <text fg={historical ? color.muted : color.warn} wrapMode="word">
+                        {historical ? text : `! ${text}`}
+                      </text>
+                    )}
+                  </For>
                 </box>
               ) : (
                 <box />

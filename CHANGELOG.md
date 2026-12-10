@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Memory shows a provider warning only while every configured model for a
+  phase is in backoff. Earlier quota errors stay with the retry queue while
+  the activity headline returns to normal.
+
 ## [1.0.0] - 2026-12-10
 
 ### Breaking

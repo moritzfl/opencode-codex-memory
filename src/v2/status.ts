@@ -3,7 +3,7 @@ import { pluginOptions, getConfigWarnings } from "../options.js"
 import { getAgentHealth } from "../agent-health.js"
 import { isPhase2InFlight } from "../phase2.js"
 import { isPluginShuttingDown } from "../lifecycle.js"
-import { activeProviderCapacityBackoffs } from "../ratelimit.js"
+import { isProviderCapacityError } from "../ratelimit.js"
 import { codexInteropBlockReason } from "../codex-interop.js"
 import { redact } from "../redact.js"
 import { recoveryNotices } from "../recovery-status.js"
@@ -68,11 +68,13 @@ export function readMemoryStatus(sessionID?: string | null, minConsolidatedThrea
   const phase2 = store.phase2JobSnapshot()
   const session = sessionInjection(sessionID)
   const total = injectionTotals()
+  const recovery = recoveryNotices(activeWriters, now)
   const retryAt = nextRetry([
-    ...activeProviderCapacityBackoffs(now).map((backoff) => backoff.retry_at),
-    ...active.flatMap((pipeline) =>
-      [pipeline.phase1RetryAt, pipeline.phase2RetryAt].map((time) => (time === null ? null : time / 1000)),
-    ),
+    ...recovery.map((notice) => (notice.providerBlockedUntil ?? 0) / 1000),
+    ...activeWriters.flatMap(({ phase1, phase2 }) => [
+      phase1.next_retry_at,
+      isProviderCapacityError(phase2?.last_error) ? null : phase2?.retry_at,
+    ]),
   ])
   const warnings = [...getConfigWarnings()]
   const notices: MemoryNotice[] = []
@@ -93,15 +95,16 @@ export function readMemoryStatus(sessionID?: string | null, minConsolidatedThrea
       notice({ kind: "consolidator_setup", detail })
     }
   }
-  if (phase2?.last_error) warnings.push("Consolidation failed; see memory_inspect for details.")
+  if (phase2?.last_error && !isProviderCapacityError(phase2.last_error))
+    warnings.push("Consolidation failed; see memory_inspect for details.")
   for (const pipeline of active) {
     const { version, lastError } = pipeline
-    if (!lastError) continue
+    if (!lastError || isProviderCapacityError(lastError)) continue
     if (version !== sessionVersion) warnings.push(`${version}: consolidation failed; see memory_inspect.`)
   }
   for (const { version, phase1 } of activeWriters) {
     const prefix = `${version}: `
-    const { backoff, due, provider_capacity: capacity } = phase1.by_failure_class
+    const { backoff, due } = phase1.by_failure_class
     const waitingError = phase1.recent_errors.find((error) => error.failure_class === "backoff")
     if (backoff > 0) {
       warnings.push(
@@ -111,9 +114,8 @@ export function readMemoryStatus(sessionID?: string | null, minConsolidatedThrea
     if (due > 0) warnings.push(`${prefix}Some extraction jobs are due to retry.`)
     if (phase1.latest_exhausted && !historicalBacklog)
       warnings.push(`${prefix}Some extraction jobs exhausted their retries.`)
-    if (capacity > 0) warnings.push(`${prefix}Some extraction jobs hit provider capacity limits.`)
   }
-  notices.push(...recoveryNotices(activeWriters, now))
+  notices.push(...recovery)
   let codexImport = false
   if (options.codex_interop.import) {
     for (const version of writeVersions) {

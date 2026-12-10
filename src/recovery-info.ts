@@ -76,6 +76,8 @@ export interface MemoryNotice {
   retryAt?: number
   /** Time this failure was recorded, in Unix milliseconds. */
   failedAt?: number
+  /** All currently configured models for this phase are backed off until this time (Unix milliseconds). */
+  providerBlockedUntil?: number
   retryPhase?: MemoryRetryPhase
 }
 

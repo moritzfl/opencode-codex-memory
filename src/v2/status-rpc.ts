@@ -188,6 +188,7 @@ export const MemoryStatusRpc = {
                 sessionID: { type: "string" },
                 retryAt: { type: "number" },
                 failedAt: { type: "number" },
+                providerBlockedUntil: { type: "number" },
                 retryPhase: RETRY_PHASE_SCHEMA,
               },
               required: ["kind"],
@@ -410,6 +411,8 @@ export function isMemoryStatus(value: unknown): value is MemoryStatus {
           (notice.retryPhase === undefined || isMemoryRetryPhase(notice.retryPhase)) &&
           (notice.failedAt === undefined ||
             (typeof notice.failedAt === "number" && Number.isFinite(notice.failedAt))) &&
+          (notice.providerBlockedUntil === undefined ||
+            (typeof notice.providerBlockedUntil === "number" && Number.isFinite(notice.providerBlockedUntil))) &&
           (notice.retryAt === undefined || (typeof notice.retryAt === "number" && Number.isFinite(notice.retryAt))),
       ))
   )

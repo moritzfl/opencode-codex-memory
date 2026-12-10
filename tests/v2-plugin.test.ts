@@ -12,11 +12,12 @@ import { resetAgentHealth } from "../src/agent-health.js"
 import { MemoryStore, PHASE2_COOLDOWN_MS } from "../src/store.js"
 import { parseMemoryStatus } from "../src/v2/status-rpc.js"
 import { memoryMessages, noticeDetail, retryActionLabel } from "../src/v2/panel-messages.js"
-import { isMemoryRunning } from "../src/v2/panel-status.js"
+import { diagnosticRows, isMemoryRunning } from "../src/v2/panel-status.js"
 import { openDb } from "../src/db.js"
 import { withMemoryVersion } from "../src/memory-version.js"
 import { resetDiscoveryCacheForTest } from "../src/capture.js"
 import { memoryRetryStatus } from "../src/retry.js"
+import { noteProviderCapacityExhausted, PROVIDER_CAPACITY_BACKOFF_MS, resetRateLimitForTest } from "../src/ratelimit.js"
 import { hydrateSessionState, SESSION_METADATA_KEY } from "../src/session-state.js"
 import { sessionMemoryVersion } from "../src/session-version.js"
 
@@ -623,8 +624,8 @@ describe("v2 setup", () => {
     }
   })
 
-  it("treats an exhausted API budget as provider capacity, not an extraction failure", async () => {
-    const f = fakeCtx()
+  it("shows a provider block only while the whole configured extraction chain is backed off", async () => {
+    const f = fakeCtx({ extract_model: "test/limited", consolidation_model: "test/terra" })
     const cleanup = await setup(f.ctx)
     try {
       const store = new MemoryStore()
@@ -635,16 +636,75 @@ describe("v2 setup", () => {
         'prompt failed: {"message":"API budget exhausted.","statusCode":402}',
       )
 
-      const snapshot = parseMemoryStatus(await f.rpcHandlers.status())
-      expect(snapshot.activity).toBe("retrying")
-      expect(snapshot.retryAt).toBeGreaterThan(Date.now())
-      const message = memoryMessages(snapshot, Date.now())[0]
-      expect(message).toMatchObject({
-        title: "Provider rate limit or quota",
+      const now = Date.now()
+      noteProviderCapacityExhausted("phase1", "test/limited", now)
+      const blocked = parseMemoryStatus(await f.rpcHandlers.status())
+      expect(blocked).toMatchObject({ activity: "retrying", retryAt: now + PROVIDER_CAPACITY_BACKOFF_MS })
+      expect(memoryMessages(blocked, now)[0]).toMatchObject({
+        title: "Waiting for background models",
+        description: expect.stringContaining("All configured extraction models"),
         help: "backup",
+        warning: true,
       })
-      expect(message.details?.[0]?.failedAt).toEqual(expect.any(Number))
+      expect(blocked.notices?.some((notice) => notice.retryPhase === "extraction")).toBe(false)
+
+      pluginOptions.extract_model = "test/limited, test/luna"
+      const available = parseMemoryStatus(await f.rpcHandlers.status())
+      expect(available).toMatchObject({ activity: "idle", retryAt: null, warnings: [] })
+      const messages = memoryMessages(available, now)
+      expect(messages.map((message) => message.title)).toEqual(["Idle", "Pending retries"])
+      expect(messages[1]).toMatchObject({ retryPhases: ["extraction"], background: true })
+      expect(messages[1]?.help).toBeUndefined()
+      expect(messages[1]?.details?.map(noticeDetail).join("\n")).toContain("Earlier provider error")
+
+      // Reproduce the screenshot after the delay expired: only a recent conversation
+      // is pending, while a different conversation has already produced a recap.
+      pluginOptions.extract_model = "test/limited"
+      noteProviderCapacityExhausted("phase1", "test/limited", now - PROVIDER_CAPACITY_BACKOFF_MS)
+      openDb().prepare("UPDATE memory_jobs SET retry_at=1 WHERE job_key='ses_budget'").run()
+      const expired = parseMemoryStatus(await f.rpcHandlers.status())
+      const recovered = memoryMessages(
+        {
+          ...expired,
+          extractionQueue: { ready: 0, waitingForIdle: 1, unavailable: 10 },
+          manualRetry: { phase: "extraction", state: "completed", message: "Saved 1 recap for consolidation." },
+        },
+        now,
+      )
+      expect(expired.activity).toBe("idle")
+      expect(recovered.map((message) => message.title)).toEqual(["Idle", "Pending retries"])
+      expect(recovered[1]?.retryBlockedReason).toContain("1 waiting to go idle")
+      expect(recovered[1]?.details?.[0]?.failedAt).toEqual(expect.any(Number))
     } finally {
+      resetRateLimitForTest()
+      await cleanup?.()
+    }
+  })
+
+  it("keeps an earlier consolidation quota error in diagnostics when the configured model changes", async () => {
+    const f = fakeCtx({ consolidation_model: "test/limited" })
+    const cleanup = await setup(f.ctx)
+    try {
+      const store = new MemoryStore()
+      const claim = store.claimGlobalPhase2Job()
+      if (claim.type !== "claimed") throw new Error(claim.type)
+      store.markPhase2Failed(claim.ownershipToken, "API budget exhausted.")
+      const now = Date.now()
+      noteProviderCapacityExhausted("phase2", "test/limited", now)
+      const blocked = parseMemoryStatus(await f.rpcHandlers.status())
+      expect(memoryMessages(blocked, now)[0]?.description).toContain("All configured consolidation models")
+
+      pluginOptions.consolidation_model = "test/terra"
+      const available = parseMemoryStatus(await f.rpcHandlers.status())
+      expect(available).toMatchObject({ activity: "idle", retryAt: null, warnings: [] })
+      expect(memoryMessages(available, now).map((message) => message.title)).toEqual(["Idle", "Pending retries"])
+      expect(diagnosticRows(available, now)).toContainEqual({
+        label: "V1 earlier provider error",
+        value: "API budget exhausted.",
+        tone: "muted",
+      })
+    } finally {
+      resetRateLimitForTest()
       await cleanup?.()
     }
   })

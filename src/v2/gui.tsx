@@ -371,7 +371,13 @@ function MemoryPanel(props: {
               </Show>
               <Show when={messages().length > 1}>
                 <details class="oc-memory-message-details">
-                  <summary>More status messages ({messages().length - 1})</summary>
+                  <summary>
+                    {messages()
+                      .slice(1)
+                      .every((other) => other.background)
+                      ? "Retry queue"
+                      : `More status messages (${messages().length - 1})`}
+                  </summary>
                   <Index each={messages().slice(1)}>
                     {(other) => (
                       <div>

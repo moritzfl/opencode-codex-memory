@@ -313,22 +313,29 @@ function inspectRecovery(writers: Parameters<typeof recoveryNotices>[0], now: nu
           `  Latest ${latest.action === "update" ? "memory update" : `${latest.phase} retry`} (${latest.state}): ${retryResultText(latest)}`,
         ]
       : []),
-    ...notices.map(({ phase, kind, version, detail, sessionID, retryAt }) => {
+    ...notices.map(({ phase, kind, version, detail, sessionID, retryAt, failedAt, providerBlockedUntil }) => {
       const label = `${phase ?? "memory"}${version ? ` (${version})` : ""}${sessionID ? ` for ${sessionID}` : ""}`
+      const historical = kind === "provider_capacity" && providerBlockedUntil === undefined
+      const date = failedAt === undefined ? "" : ` (${new Date(failedAt).toISOString()})`
       const error =
         kind === "provider_capacity"
-          ? `Provider rate limit or quota${detail ? `: ${detail}` : ""}`
+          ? historical
+            ? `Earlier provider error${date}${detail ? `: ${detail}` : ""}`
+            : `All configured models for this phase are in provider backoff${detail ? `. Last error${date}: ${detail}` : "."}`
           : (detail ?? "A background memory job failed.")
       const advice =
-        kind === "provider_capacity"
-          ? "Wait for the provider limit to clear. Backup models can help on future runs."
+        providerBlockedUntil !== undefined
+          ? "Memory can try again when a configured model is out of backoff."
           : phase
             ? modelRecoveryGuidance([detail ?? ""], phase)?.description
             : undefined
+      const retryAfter = Math.max(retryAt ?? 0, providerBlockedUntil ?? 0)
       return [
         `  ${label}${kind === "extraction_exhausted" ? " ran out of retries" : ""}: ${error}`,
-        ...(retryAt !== undefined
-          ? [`    Automatic retry after ${new Date(retryAt).toISOString()} on OpenCode activity.`]
+        ...(retryAfter
+          ? [
+              `    Automatic retry can run after ${new Date(retryAfter).toISOString()} when eligible on OpenCode activity.`,
+            ]
           : []),
         ...(advice ? [`    ${advice}`] : []),
       ].join("\n")
@@ -336,7 +343,7 @@ function inspectRecovery(writers: Parameters<typeof recoveryNotices>[0], now: nu
     ...(blocked
       ? [`  Manual retry unavailable: ${blocked}`]
       : phases.length
-        ? phases.map((phase) => `  After fixing the issue, call memory_retry({"phase":"${phase}"}).`)
+        ? phases.map((phase) => `  To retry eligible work, call memory_retry({"phase":"${phase}"}).`)
         : ["  No failed work is ready for a manual retry."]),
   ]
   return {

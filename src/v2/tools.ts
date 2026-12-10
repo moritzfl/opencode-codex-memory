@@ -81,7 +81,7 @@ function adaptTool(name: string, tool: ToolDefinition, ask?: Ask, onNoteSaved?: 
           : undefined
         const discovery = getV2DiscoveryStatus()
         if (queue && recovery) {
-          const batchAdvice = '  After fixing the issue, call memory_retry({"phase":"extraction"}).'
+          const batchAdvice = '  To retry eligible work, call memory_retry({"phase":"extraction"}).'
           const advice = queue.ready
             ? `${batchAdvice}${queue.multipleBatches ? '\n  To retry all eligible conversations on request, use memory_retry({"phase":"extraction","all":true}).' : ""}`
             : "  No extraction retries are ready."

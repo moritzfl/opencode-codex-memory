@@ -52,13 +52,16 @@ export function extractionRetryUnavailable(status?: MemoryStatus | null): boolea
 export function noticeDetail(notice: MemoryNotice): string {
   const version = notice.version ? `${notice.version.toUpperCase()}: ` : ""
   const date = notice.failedAt === undefined ? "" : `${new Date(notice.failedAt).toLocaleString()} · `
-  return `${version}${date}${notice.detail ?? ""}`
+  const history =
+    notice.kind === "provider_capacity" && notice.providerBlockedUntil === undefined ? "Earlier provider error: " : ""
+  return `${version}${date}${history}${notice.detail ?? ""}`
 }
 
 export interface MemoryMessage {
   title: string
   description: string
   warning?: boolean
+  background?: boolean
   help?: keyof typeof memoryHelp
   affectedSessionID?: string
   details?: MemoryNotice[]
@@ -157,20 +160,28 @@ function noticeMessage(
         details,
       }
     }
-    case "provider_capacity":
+    case "provider_capacity": {
+      const blockedUntil = details.flatMap(({ providerBlockedUntil }) =>
+        providerBlockedUntil !== undefined && providerBlockedUntil > now ? [providerBlockedUntil] : [],
+      )
+      if (blockedUntil.length) {
+        const phases = new Set(details.map((notice) => notice.phase))
+        const models = phases.size > 1 ? "background" : phases.has("consolidation") ? "consolidation" : "extraction"
+        return {
+          title: "Waiting for background models",
+          description: `All configured ${models} models are in backoff after provider limits. ${retryDescription(blockedUntil, now)}`,
+          help: "backup",
+          warning: true,
+          details,
+        }
+      }
       return {
-        title: "Provider rate limit or quota",
-        description: details.every((notice) => (notice.retryAt ?? 0) > now)
-          ? retryDescription(
-              details.map((notice) => notice.retryAt ?? 0),
-              now,
-            )
-          : canRetry
-            ? "If the provider allows requests again, retry with the current background models."
-            : "Learning can resume when the provider allows requests again.",
-        help: "backup",
+        title: "Pending retries",
+        description: "These jobs are queued after earlier attempts. They can run when eligible.",
+        background: true,
         details,
       }
+    }
     case "configuration":
       return {
         title: "Check memory configuration",
@@ -225,31 +236,38 @@ export function memoryMessages(status: MemoryStatus, now: number, sessionID?: st
       ? retryWaitMessages[work]
       : undefined
   const shownRetries = new Set<MemoryRetryPhase>()
-  const messages: MemoryMessage[] = MEMORY_NOTICE_KINDS.flatMap((kind) => {
+  const groups = MEMORY_NOTICE_KINDS.flatMap((kind) => {
     const notices = status.notices?.filter((notice) => notice.kind === kind) ?? []
-    if (!notices.length) return []
-    const retryPhases: MemoryRetryPhase[] = []
-    if (status.manualRetry !== undefined) {
-      for (const { retryPhase } of notices) {
-        if (!retryPhase || shownRetries.has(retryPhase)) continue
-        retryPhases.push(retryPhase)
-        shownRetries.add(retryPhase)
-      }
-    }
-    const offersRetry = retryPhases.length > 0
-    const queue = retryPhases.includes("extraction") ? status.extractionQueue : undefined
-    const queueGated = !retryBlockedReason && !!queue && !queue.ready
-    const blocked = retryBlockedReason ?? (queue && !queue.ready ? extractionQueueText(queue) : undefined)
-    const message = noticeMessage(kind, notices, now, offersRetry, blocked, queueGated, status, sessionID)
+    if (kind !== "provider_capacity") return [notices]
     return [
-      {
+      notices.filter((notice) => (notice.providerBlockedUntil ?? 0) > now),
+      notices.filter((notice) => (notice.providerBlockedUntil ?? 0) <= now && notice.detail),
+    ]
+  })
+  const messages = groups
+    .filter((notices) => notices.length > 0)
+    .map((notices): MemoryMessage => {
+      const kind = notices[0]!.kind
+      const retryPhases: MemoryRetryPhase[] = []
+      if (status.manualRetry !== undefined) {
+        for (const { retryPhase } of notices) {
+          if (!retryPhase || shownRetries.has(retryPhase)) continue
+          retryPhases.push(retryPhase)
+          shownRetries.add(retryPhase)
+        }
+      }
+      const offersRetry = retryPhases.length > 0
+      const queue = retryPhases.includes("extraction") ? status.extractionQueue : undefined
+      const queueGated = !retryBlockedReason && !!queue && !queue.ready
+      const blocked = retryBlockedReason ?? (queue && !queue.ready ? extractionQueueText(queue) : undefined)
+      const message = noticeMessage(kind, notices, now, offersRetry, blocked, queueGated, status, sessionID)
+      return {
         ...message,
         description: queue?.ready ? `${message.description} ${extractionQueueText(queue)}` : message.description,
         retryPhases,
         retryBlockedReason: offersRetry ? blocked : undefined,
-      },
-    ]
-  })
+      }
+    })
   if (status.manualRetry?.state === "running")
     return [
       {
@@ -273,7 +291,10 @@ export function memoryMessages(status: MemoryStatus, now: number, sessionID?: st
         description: "A consolidation lock is active. Wait for the run to finish or for the lock to expire.",
       })
     }
-    if (messages.length) return messages.sort((a, b) => Number(!!b.warning) - Number(!!a.warning))
+    if (messages.some((message) => !message.background))
+      return messages.sort(
+        (a, b) => Number(!!a.background) - Number(!!b.background) || Number(!!b.warning) - Number(!!a.warning),
+      )
     if (status.notices === undefined && status.activity === "error")
       return [
         {
@@ -301,6 +322,7 @@ export function memoryMessages(status: MemoryStatus, now: number, sessionID?: st
             ? `Cooldown ends ${remaining(Math.min(...cooldowns), now)}. OpenCode can update memory on activity after that.`
             : "OpenCode can update memory on the next conversation activity or when a session goes idle.",
         },
+        ...messages,
       ]
     }
     return [
@@ -308,6 +330,7 @@ export function memoryMessages(status: MemoryStatus, now: number, sessionID?: st
         title: "Idle",
         description: "OpenCode checks for eligible idle conversations on new activity.",
       },
+      ...messages,
     ]
   }
 

@@ -113,10 +113,13 @@ export function activeProviderCapacityBackoffs(now = Date.now()): ProviderCapaci
 
 /** True when every model in the (comma-separated) chain is in quota backoff. */
 export function isProviderCapacityBlocked(phase: MemoryPhase, model?: string, now = Date.now()): boolean {
-  return providerCapacityScopes(phase, model).every((scope) => {
-    const until = providerCapacityUntil.get(scope)
-    return until !== undefined && until > now
-  })
+  return providerCapacityBlockedUntil(phase, model, now) !== undefined
+}
+
+/** When the first configured model can be tried again, if the whole chain is backed off. */
+export function providerCapacityBlockedUntil(phase: MemoryPhase, model: string | undefined, now: number) {
+  const until = Math.min(...providerCapacityScopes(phase, model).map((scope) => providerCapacityUntil.get(scope) ?? 0))
+  return until > now ? until : undefined
 }
 
 /** Call after a quota/rate-limit failure so later passes skip claiming. */

@@ -581,6 +581,43 @@ await check("recovery actions use the failed phase and report actual retry resul
   }
 })
 
+await check("provider backoff clears from activity when a model becomes available", async () => {
+  const f = await fixture({ width: 90, height: 45 })
+  try {
+    const capacity = {
+      kind: "provider_capacity",
+      phase: "extraction",
+      detail: "API budget exhausted.",
+      failedAt: Date.now() - 86_400_000,
+    } as const
+    const until = Date.now() + 10 * 60_000
+    f.setStatus({
+      activity: "retrying",
+      retryAt: until,
+      notices: [{ ...capacity, providerBlockedUntil: until }],
+      manualRetry: null,
+    })
+    await f.open()
+    assert.match(await f.frame(), /Waiting for background models/)
+    f.setStatus({
+      activity: "idle",
+      retryAt: null,
+      notices: [{ ...capacity, retryPhase: "extraction" }],
+      extractionQueue: { ready: 0, waitingForIdle: 1, unavailable: 10 },
+      manualRetry: { phase: "extraction", state: "completed", message: "Saved 1 recap for consolidation." },
+    })
+    await f.changed()
+    const recovered = await f.frame()
+    assert.match(recovered, /Saved 1 recap for consolidation/)
+    assert.match(recovered, /Pending retries/)
+    assert.match(recovered, /1 waiting to go idle/)
+    assert.match(recovered, /Earlier provider error/)
+    assert.doesNotMatch(recovered, /Waiting for background models|Set up backup models|Next retry/)
+  } finally {
+    await f.close()
+  }
+})
+
 await check("retries respect leases, provider limits, paused learning and connection failures", async () => {
   const f = await fixture({ width: 40, height: 24 })
   try {
