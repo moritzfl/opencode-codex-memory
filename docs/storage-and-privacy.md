@@ -35,12 +35,11 @@ Memory V2 normally has no `skills/` or `MEMORY.md`; learned guidance lives in
 its summary. An older skill file can still be read from **All** in the library.
 
 **Memory V2 still needs `memory.db`** because it holds the shared session
-metadata mirror, jobs, and memory-version routing. On OpenCode 2 the host
-session metadata is authoritative for a conversation's memory version,
-learning mode, and pollution state; the SQLite rows are kept in sync for the
-synchronous pipeline paths. Do not remove `memory.db` just because you
-selected `version: "v2"`. The plugin accesses OpenCode's conversations through
-the host API, not by opening OpenCode's own conversation database.
+version and learning controls. The plugin also saves this routing state in
+OpenCode session metadata so forks can inherit it. If a host update fails,
+`memory.db` preserves the most recent local change. Do not remove it just
+because you selected `version: "v2"`. The plugin accesses OpenCode conversations
+through the host API.
 
 Ask the agent to run `memory_inspect` to see the actual `home`, `memory_root`,
 `jobs_db`, and `session_meta_db` paths for your setup. A conversation opened
@@ -126,8 +125,7 @@ stores. If a writer had used the record, a later pass updates the derived
 guidance. Explicit notes are separate files and survive deletion of the chat.
 
 To start over, use **Settings → Reset memory** in the OpenCode 2
-[memory panel](usage.md#reset-memory). Ask the agent to run
-**`memory_reset`** and approve the prompt. Reset clears learned state and
+[memory panel](usage.md#reset-memory). Reset clears learned state and
 **both memory workspaces**, including explicit notes and the internal
 baselines. It preserves session learning modes and memory-version selections.
 It does not delete OpenCode conversations or memories in Codex CLI or Claude Code.
@@ -151,7 +149,7 @@ or remote memory service of its own.
   and imported files are copied without redaction. Their contents can reach the
   consolidation model and, if incorporated into recall, your chat model.
 - **Restricted learning agents:** the extractor receives its transcript inline
-  and can only return structured output. The consolidator can use file tools
+  and returns JSON text without access to tools. The consolidator can use file tools
   within the memory workspace. Shell, network, IDE, and MCP tools are denied
   to the learning agents.
 - **External context:** sessions using web search, fetch, or MCP tools remain

@@ -211,7 +211,6 @@ You normally describe what you want rather than calling tools yourself.
 | `memory_inspect`  | Inspect status, failures, recovery steps, and the latest retry outcome without changing memory     |
 | `memory_mode`     | Set a session's learning eligibility (`enabled`, `disabled`, or `polluted`)                        |
 | `memory_retry`    | Retry failed `extraction` or `consolidation` with current background models and return the outcome |
-| `memory_reset`    | Clear learned memory in both versions after you approve it (use **Reset memory** in the panel)     |
 
 The first four depend on `use_memories` and `dedicated_tools`; the maintenance
 tools remain available. See [File-based access](configuration.md#file-based-access)

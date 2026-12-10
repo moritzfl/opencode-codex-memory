@@ -115,8 +115,8 @@ when both writers use the same model.
 `memory_session_meta` stays on `memory.db` (shared catalog). The same DB stores
 `memory_session_versions`: the first prompt normally stamps the read version;
 injection, retrieval, saving notes, and citation accounting use the same stamp.
-Codex stores this in thread-extension state;
-the plugin persists it because plugin reloads do not end OpenCode conversations.
+Codex stores this in thread-extension state. The plugin also copies routing
+state into host session metadata for forks.
 Status reads peek without stamping. Reset preserves these routing stamps and
 session modes while clearing both workspaces, outputs, jobs, citation dedupe,
 and readiness progress; active DB handles remain open.
@@ -297,12 +297,11 @@ authenticated client (`input.client`), which shares auth with the host:
   sessions from other projects. Errors propagate so the job fails and retries.
   A first-time empty transcript finalizes as no-output; an empty transcript for
   a session with an existing extraction retries instead of deleting that row.
-- Discovery: `GET /experimental/session?roots=true` (`Session.listGlobal`) —
-  one call across all projects through the host client's transport, which
-  already carries baseUrl + auth. The SDK auto-injects `directory` on GETs
-  (project scope); we pass `directory=""` so the handler lists globally —
-  required because memory is global. Fail-safe: any error skips the pass and never finalizes a
-  job. The pass is also rate-limited (30s min interval). Helper-session
+- Discovery: a paginated, host-wide `session.list` across projects (required
+  because memory is global). List rows include routing metadata, so discovery
+  imports it without extra requests per session or refreshing its idle clock.
+  Fail-safe: any list error skips the pass. The pass uses a 30-second cache.
+  Helper-session
   cleanup after reload uses a title-filtered, cursor-paginated host-wide list
   so memory-root extract/consolidate sessions are visible even beyond the
   first page (project-scoped `session.list` cannot see them).
@@ -331,11 +330,11 @@ consolidation timestamps are kept separate from failed attempts.
 ### D5 — Separate plugin DB (`src/db.ts`)
 
 Each memory writer has a plugin-owned SQLite database with its own jobs and
-outputs. On OpenCode 2, session routing state (version, mode, pollution) lives
-in host session metadata, with the `memory.db` rows kept as a synchronous
-mirror for synchronous pipeline paths. Session metadata follows
-forks automatically. Neither adapter opens OpenCode's conversation database
-(see D4).
+outputs. The shared `memory.db` holds local session routing (version, mode,
+pollution) and synchronously applies changes. OpenCode copies host metadata
+on fork; the fork hook also checks local rows for newer or legacy parent
+state. Host write failures cannot overwrite committed local choices. The
+adapter never opens OpenCode's conversation database (see D4).
 
 ### D6 — External-agent import via extensions
 
