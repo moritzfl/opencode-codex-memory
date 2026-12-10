@@ -613,6 +613,32 @@ describe("v2 setup", () => {
     }
   })
 
+  it("treats an exhausted API budget as provider capacity, not an extraction failure", async () => {
+    const f = fakeCtx()
+    const cleanup = await setup(f.ctx)
+    try {
+      const store = new MemoryStore()
+      const [claim] = store.claimStage1Jobs([{ id: "ses_budget", updated_at: Date.now() }])
+      store.markStage1Failed(
+        claim!.sessionId,
+        claim!.ownershipToken,
+        'prompt failed: {"message":"API budget exhausted.","statusCode":402}',
+      )
+
+      const snapshot = parseMemoryStatus(await f.rpcHandlers.status())
+      expect(snapshot.activity).toBe("retrying")
+      expect(snapshot.retryAt).toBeGreaterThan(Date.now())
+      const message = memoryMessages(snapshot, Date.now())[0]
+      expect(message).toMatchObject({
+        title: "Provider rate limit or quota",
+        help: "backup",
+      })
+      expect(message.details?.[0]?.failedAt).toEqual(expect.any(Number))
+    } finally {
+      await cleanup?.()
+    }
+  })
+
   it("keeps an affected conversation available even when due jobs fill recent errors", async () => {
     const f = fakeCtx({ dual_write: true })
     const cleanup = await setup(f.ctx)

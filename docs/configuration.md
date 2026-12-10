@@ -82,8 +82,8 @@ example because its quota is used up:
 }
 ```
 
-- A model that runs out of quota or hits a rate limit is skipped for one hour,
-  so later jobs go straight to the next model.
+- A model that runs out of quota, exhausts its API budget, or hits a rate
+  limit is skipped for one hour, so later jobs go straight to the next model.
 - Other failures, such as a provider error or unusable output, also move on
   to the next model.
 - A timeout does not: all models share one time budget per job.

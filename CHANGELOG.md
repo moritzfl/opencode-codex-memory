@@ -30,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OpenCode 2 now requires 2.4.4 or newer for host session metadata, VCS branch
   lookup, and provider request options.
 
+### Fixed
+
+- HTTP 402 and exhausted API budgets count as provider capacity, so they no
+  longer use up extraction retries or appear as extraction failures.
+  Diagnostic details include when the failure happened.
+
 ## [0.14.0] - 2026-12-04
 
 ### Added

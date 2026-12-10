@@ -70,6 +70,9 @@ describe("rate-limit stub semantics", () => {
     expect(isProviderCapacityError("HTTP 429 too many requests")).toBe(true)
     expect(isProviderCapacityError("insufficient_quota")).toBe(true)
     expect(isProviderCapacityError("You exceeded your current quota, please check your plan")).toBe(true)
+    // Mistral Vibe reports an exhausted API budget as HTTP 402.
+    expect(isProviderCapacityError('prompt failed: {"message":"API budget exhausted.","statusCode":402}')).toBe(true)
+    expect(isProviderCapacityError({ data: { message: "Payment Required", statusCode: 402 } })).toBe(true)
     // GitHub Copilot via OpenCode 2 (observed: ServiceUnavailableError, HTTP 503).
     expect(
       isProviderCapacityError({

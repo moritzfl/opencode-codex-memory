@@ -26,6 +26,7 @@ export function recoveryNotices(writers: JobSnapshot[], now: number): MemoryNoti
     version: JobSnapshot["version"],
     error: string | undefined,
     time: number | undefined,
+    failedAt?: number | null,
   ) => {
     const capacity = isProviderCapacityError(error)
     const blocked = phase === "extraction" ? extractionBlocked : consolidationBlocked
@@ -35,6 +36,7 @@ export function recoveryNotices(writers: JobSnapshot[], now: number): MemoryNoti
       version,
       ...(error ? { detail: error } : {}),
       ...(time !== undefined ? { retryAt: time } : {}),
+      ...(failedAt != null ? { failedAt: failedAt * 1000 } : {}),
       ...(!blocked && (!capacity || time === undefined) ? { retryPhase: phase } : {}),
     })
   }
@@ -58,10 +60,23 @@ export function recoveryNotices(writers: JobSnapshot[], now: number): MemoryNoti
     const { backoff, due } = phase1.by_failure_class
     if (backoff || due) {
       const error = phase1.recent_errors.find((entry) => entry.failure_class === (due ? "due" : "backoff"))
-      failure("extraction", version, error?.last_error, due ? undefined : retryAt(phase1.next_retry_at))
+      failure(
+        "extraction",
+        version,
+        error?.last_error,
+        due ? undefined : retryAt(phase1.next_retry_at),
+        error?.finished_at,
+      )
     }
     const legacyCapacity = phase1.recent_errors.find((error) => error.failure_class === "provider_capacity")
-    if (legacyCapacity) failure("extraction", version, legacyCapacity.last_error, retryAt(legacyCapacity.retry_at))
+    if (legacyCapacity)
+      failure(
+        "extraction",
+        version,
+        legacyCapacity.last_error,
+        retryAt(legacyCapacity.retry_at),
+        legacyCapacity.finished_at,
+      )
   }
   if (extractionBlocked && !notices.some((entry) => entry.kind === "provider_capacity" && entry.phase === "extraction"))
     add({ kind: "provider_capacity", phase: "extraction" })
