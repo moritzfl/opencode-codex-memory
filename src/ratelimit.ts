@@ -50,7 +50,7 @@ const MIN_PHASE1_INTERVAL_MS = 30_000
 export const PROVIDER_CAPACITY_BACKOFF_MS = 3_600_000
 
 const PROVIDER_CAPACITY_RE =
-  /usage limit|free usage exceeded|provider capacity exhausted|rate[\s_-]?limit|quota\s+(?:exceeded|exhausted|reached)|exceeded (?:your|the) (?:[\w-]+ )?quota|too many requests|\b429\b|resource_exhausted|insufficient_quota|billing.?hard.?limit|api budget exhausted|budget\s+(?:exhausted|exceeded)|payment required|"statusCode"\s*:\s*402\b/i
+  /usage limit|free usage exceeded|provider capacity exhausted|rate[\s_-]?limit|quota\s+(?:exceeded|exhausted|reached)|exceeded (?:your|the) (?:[\w-]+ )?quota|too many requests|\b429\b|resource_exhausted|insufficient_quota|billing.?hard.?limit|(?:api|billing|spending) budget\s+(?:exhausted|exceeded)|payment required|"status(?:Code)?"\s*:\s*"?402\b/i
 // A single request larger than the per-minute budget (OpenAI "Request too
 // large … tokens per min", sent as 429) never succeeds on retry; treating it
 // as capacity would keep that session pending forever and trip the breaker
@@ -64,7 +64,7 @@ function errorRecord(error: unknown): Record<string, unknown> | null {
 function providerCapacityStatusCode(error: unknown): number | null {
   const record = errorRecord(error)
   const data = errorRecord(record?.data)
-  const value = record?.statusCode ?? data?.statusCode
+  const value = record?.statusCode ?? record?.status ?? data?.statusCode ?? data?.status
   if (typeof value === "number") return value
   if (typeof value === "string" && /^\d+$/.test(value)) return Number(value)
   return null

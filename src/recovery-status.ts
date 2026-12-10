@@ -43,7 +43,7 @@ export function recoveryNotices(writers: JobSnapshot[], now: number): MemoryNoti
 
   for (const { version, phase1, phase2 } of writers) {
     if (phase2?.last_error && phase2.last_error !== SHUTDOWN_JOB_ERROR)
-      failure("consolidation", version, phase2.last_error, retryAt(phase2.retry_at))
+      failure("consolidation", version, phase2.last_error, retryAt(phase2.retry_at), phase2.finished_at)
 
     const exhausted = phase1.latest_exhausted
     if (exhausted)

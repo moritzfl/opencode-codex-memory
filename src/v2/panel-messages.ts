@@ -139,18 +139,11 @@ function noticeMessage(
         extraction ? "extraction" : "consolidation",
       )
       const times = details.map((notice) => notice.retryAt ?? 0)
+      const failed = recovery || (retryBlockedReason && !queueGated)
       const waiting = queueGated || times.every((time) => time > now)
       const retry = retryDescription(times, now)
       return {
-        title: recovery
-          ? `${phase} failed`
-          : queueGated
-            ? `${phase} waiting to retry`
-            : retryBlockedReason
-              ? `${phase} failed`
-              : waiting
-                ? `${phase} waiting to retry`
-                : `${phase} can retry`,
+        title: `${phase} ${failed ? "failed" : waiting ? "waiting to retry" : "can retry"}`,
         description: [
           recovery?.description ??
             (extraction ? "Learning from some sessions failed." : "The last memory update failed."),
