@@ -2,19 +2,11 @@
 
 [Documentation home](../README.md#start-here) · [Configuration](configuration.md)
 
-You do not need Codex CLI or Claude Code to use this plugin. If you also use
-them on the same machine, these optional integrations can reuse what they
-have learned. Both are off by default.
-
-| Integration        | Direction                 | This plugin's writer    |
-| ------------------ | ------------------------- | ----------------------- |
-| Codex CLI sharing  | Import, export, or both   | Memory V1 and Memory V2 |
-| Claude Code import | Claude Code → this plugin | Memory V1 and Memory V2 |
-
-With dual-write enabled, both writers import. Only the writer selected by
-the plugin's `version` option exports to Codex, regardless of which version
-a particular conversation reads. A Memory V2 writer folds imports into its
-summary.
+These optional integrations work with either memory version and are off by
+default. [Codex CLI](#sharing-memory-with-the-codex-cli) supports import and
+export. [Claude Code](#importing-memory-from-claude-code) supports import.
+If [both stores learn](memory-versions.md#how-reading-and-learning-are-selected),
+both import; only the configured default store exports to Codex.
 
 Examples on this page are **plugin options**. Put them in the
 [options object in your config](configuration.md#where-to-put-options),
@@ -39,9 +31,7 @@ Enable either direction or both:
   copied into each active writer's workspace with instructions and an origin tag.
   The consolidator folds those copies. The files themselves are not rewritten.
 - **Export:** after successful consolidation, that writer's validated memory is
-  copied where Codex can merge it on its next consolidation pass. A Memory V1
-  writer offers its handbook and summary. A Memory V2 writer offers its summary
-  only.
+  copied where Codex can merge it on its next consolidation pass.
 
 No changes to Codex's config are required. The plugin reads
 `$CODEX_HOME/config.toml` `[memories] version` and uses that store:
@@ -65,12 +55,10 @@ Codex must already have created that workspace; the plugin does not bootstrap
 it. Codex's primary memory files are not rewritten in place. Export writes an
 extension under the selected store that Codex's consolidator can read.
 
-Codex Memory V1 copies are `MEMORY.md` and `memory_summary.md`. Codex Memory V2
-copies are `memory_summary.md` only — that file is the memory, and there is no
-handbook. Routes inside it that point at Codex rollout files are not copied
-and will not resolve here. Instructions tell a Memory V2 consolidator, on
-either side, to fold claims into `memory_summary.md` and not to create
-`MEMORY.md`.
+When sharing, V1 offers `MEMORY.md` and `memory_summary.md`; V2 offers only
+`memory_summary.md`. V2 incorporates imported guidance into its summary.
+References to Codex recaps in an imported summary do not resolve locally
+because the recaps are not copied.
 
 ### Codex options
 

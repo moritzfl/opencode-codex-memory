@@ -7,11 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-10
+
 ### Fixed
 
 - Memory shows a provider warning only while every configured model for a
   phase is in backoff. Earlier quota errors stay with the retry queue while
   the activity headline returns to normal.
+
+### Changed
+
+- The README links directly to common tasks. One memory-version guide now
+  covers the V1/V2 comparison, switching, and readiness checks.
 
 ## [1.0.0] - 2026-12-10
 
@@ -1192,7 +1199,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Initial public development release. All stages (0–5) implemented and tested. Ready for manual end-to-end testing against the official opencode release.
 
-[Unreleased]: https://github.com/moritzfl/opencode-codex-memory/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/moritzfl/opencode-codex-memory/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/moritzfl/opencode-codex-memory/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.14.0...v1.0.0
 [0.14.0]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.13.0...v0.13.1

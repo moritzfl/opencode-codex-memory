@@ -1,6 +1,6 @@
 {
   "name": "opencode-codex-memory",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "packageManager": "bun@1.4.5",
   "description": "Persistent memory plugin for opencode — ports codex's two-phase memory system (extraction → consolidation → injection → citation feedback)",
   "type": "module",

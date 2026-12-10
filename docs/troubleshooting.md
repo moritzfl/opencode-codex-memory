@@ -4,24 +4,18 @@
 
 Open **`/memory-inspect` → Activity** for the current status and recovery
 actions, or ask the agent to run **`memory_inspect`**. Checking status is
-read-only. Use **Library** to see published files available to the conversation.
-
-Version 1.0 requires OpenCode 2.4.4 or newer.
+read-only. Use **Library** to see published files. If the panel offers a retry,
+see [which action to use](usage.md#check-activity-or-recover-from-a-failure).
 
 ## Memory has not appeared yet
 
-An empty store immediately after installation is normal. By default,
-sessions need six hours of inactivity, extraction processes up to two
-sessions per pass, and consolidation has its own six-hour cooldown.
-OpenCode must be running for background work to happen. Sessions with
-nothing durable to retain can produce no output.
-
-First check **All projects · Memory V1/V2** in Library. In V2, no handbook
-or Skills filter is expected: open **Memory summary** under **All**.
-If **Activity** shows stored recaps but the library is empty, check when
-consolidation last ran. Extraction saves records to the database; a
-consolidation pass publishes the selected recaps to the library. You can
-save a **New note** immediately, even in an empty store.
+An empty store immediately after installation is normal. Check
+[when learning runs](usage.md#what-to-expect-after-installation) first.
+If **Activity** shows stored recaps but **Library** is still empty, check
+when consolidation last ran: it publishes the recaps that extraction saved.
+For missing filters or a different store than expected, see
+[which version you're using](memory-versions.md#how-reading-and-learning-are-selected)
+and [what its Library contains](memory-versions.md#which-version-do-i-need).
 
 In `memory_inspect`, check:
 
@@ -45,20 +39,18 @@ eligibility.
 
 ## Common symptoms
 
-| Symptom                                                                     | Check or action                                                                                                                                                                                                                                                                             |
-| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Config changed, but behavior did not                                        | Check the plugin's effective options and warnings. Put options inside the plugin entry and [apply the config](configuration.md#apply-and-verify-changes) on the server you're connected to.                                                                                                 |
-| Switched to Memory V2, but still see Memory V1                              | Start a new conversation. Existing sessions keep the memory version selected on their first memory use, even across restarts.                                                                                                                                                               |
-| Memory V2 summary starts with `v1`                                          | That first line is the summary **file-format marker**, not the selected memory behavior. Check `read_version` instead.                                                                                                                                                                      |
-| `v2_ready` stays false                                                      | Read `v2_not_ready_reason` and `v2_summary_bytes`. Memory V2 needs a readable, valid summary and one successful consolidation consuming at least 20 distinct sessions by default. See [readiness](memory-versions.md#2-check-readiness-and-the-new-summary).                                |
-| `discovery` failed or the panel says **Unavailable**                        | Check OpenCode's server as described below. Existing memory can still be recalled.                                                                                                                                                                                                          |
-| `discovery` says `ok`, but `v2_discovery_source` is `observed`              | Only this process's observed sessions were listed. Check `v2_discovery_warning` for the global discovery failure; the memory panel also reports it.                                                                                                                                         |
-| Extraction errors mention rate limits or exhausted budgets                  | Check `provider_capacity_backoff` and retry times. Capacity errors retry after about an hour when quota returns; `other_exhausted` indicates other exhausted failures. On OpenCode 2, add [backup models](configuration.md#backup-models) to keep learning while one model is out of quota. |
-| Consolidation never completes                                               | Read each writer's `pipeline_v1_phase2_last_error` / `pipeline_v2_phase2_last_error` and agent health. Failed artifacts leave workspace changes for a later retry.                                                                                                                          |
-| Codex sharing uses the wrong store                                          | Exchange follows `$CODEX_HOME/config.toml` `memories.version`, not a `--profile` file, project config, or `codex -c` override. See [Integrations](integrations.md).                                                                                                                         |
-| Extraction says the model returned an incomplete or invalid recap           | The original conversation is intact. Check the extraction model in **Activity**. If the error repeats, choose another `extract_model`, then **Retry extraction**.                                                                                                                           |
-| Retry is unavailable                                                        | Read the reason beside the action in **Activity**. Let active jobs finish, allow the affected conversation to go idle, or wait for the provider's retry time, as indicated.                                                                                                                 |
-| Retrieval tools are missing, or the agent says they are not in this runtime | Check `use_memories` and `dedicated_tools`. On OpenCode 2 these are ordinary tools outside `execute`. `memory_inspect`, `memory_mode`, and `memory_retry` remain available.                                                                                                                 |
+| Symptom                                                                     | Check or action                                                                                                                                                                                                                              |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Config changed, but behavior did not                                        | Check the plugin's effective options and warnings. Put options inside the plugin entry and [apply the config](configuration.md#apply-and-verify-changes) on the server you're connected to.                                                  |
+| Unexpected memory version, `v1` header, or `v2_ready: false`                | Check [which store this conversation uses](memory-versions.md#how-reading-and-learning-are-selected) or [V2 readiness and summary format](memory-versions.md#2-check-readiness-and-the-new-summary).                                         |
+| `discovery` failed or the panel says **Unavailable**                        | Check OpenCode's server as described below. Existing memory can still be recalled.                                                                                                                                                           |
+| `discovery` says `ok`, but `v2_discovery_source` is `observed`              | Only this process's observed sessions were listed. Check `v2_discovery_warning` for the global discovery failure; the memory panel also reports it.                                                                                          |
+| Waiting for background models                                               | Check `provider_capacity_backoff` and retry times. [Backup models](configuration.md#backup-models) let learning continue when one model is out of quota. An earlier error in the retry queue does not mean all models are currently blocked. |
+| Consolidation never completes                                               | Read each writer's `pipeline_v1_phase2_last_error` / `pipeline_v2_phase2_last_error` and agent health. Failed artifacts leave workspace changes for a later retry.                                                                           |
+| Codex sharing uses the wrong store                                          | Exchange follows `$CODEX_HOME/config.toml` `memories.version`, not a `--profile` file, project config, or `codex -c` override. See [Integrations](integrations.md).                                                                          |
+| Extraction says the model returned an incomplete or invalid recap           | The original conversation is intact. Check the extraction model in **Activity**. If the error repeats, choose another `extract_model`, then **Retry extraction**.                                                                            |
+| Retry is unavailable                                                        | Read the reason beside the action in **Activity**. Let active jobs finish, allow the affected conversation to go idle, or wait for the provider's retry time, as indicated.                                                                  |
+| Retrieval tools are missing, or the agent says they are not in this runtime | Check `use_memories` and `dedicated_tools`. On OpenCode 2 these are ordinary tools outside `execute`. `memory_inspect`, `memory_mode`, and `memory_retry` remain available.                                                                  |
 
 ### Desktop panel is missing or says “Memory unavailable”
 
@@ -107,7 +99,7 @@ launch it as a standalone Node application.
 1. Check the [npm release](https://www.npmjs.com/package/opencode-codex-memory)
    and [changelog](../CHANGELOG.md).
 2. Change only the package pin in your existing plugin entry, for example
-   `opencode-codex-memory@1.0.0`. Keep your options.
+   `opencode-codex-memory@1.0.1`. Keep your options.
 3. [Apply the configuration](configuration.md#apply-and-verify-changes) and
    check memory status.
 
@@ -123,6 +115,3 @@ An optional helper command is available at
 `~/.config/opencode/commands/update-plugins.md`, then run
 `/update-plugins`. It checks all pinned npm plugins and asks before editing.
 This command is a separate convenience file, not installed with the plugin.
-
-Updating the plugin release is separate from selecting **Memory V2**.
-For that change, use the [memory-version guide](memory-versions.md).

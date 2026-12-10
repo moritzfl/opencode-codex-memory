@@ -3,8 +3,8 @@
 [Documentation home](../README.md#start-here)
 
 After [installation](../README.md#install), use OpenCode normally. The plugin
-learns in the background and makes past context available to later
-conversations. You can steer it with ordinary requests.
+learns in the background. Use the Memory panel to browse it yourself, or ask
+the agent to recall past work or save a note.
 
 ## What to expect after installation
 
@@ -31,14 +31,9 @@ Try asking:
 - “What was I working on in this repo last week?”
 - “How did we fix the deployment issue last time?”
 
-The agent receives a compact summary and can look up supporting memory files
-when useful. Memory V1 uses a handbook and recaps; Memory V2 primarily uses
-the summary and follows recap pointers for more detail. See
-[Memory V1 and Memory V2](memory-versions.md) if you want to choose between them.
-
-Memory is historical context. The agent is instructed to verify facts that
-may have changed when verification is useful, and to distinguish recalled
-information from currently confirmed behavior.
+The agent receives a compact summary and can look up supporting files.
+Memory is historical context; the agent is instructed to verify facts that
+may have changed when verification is useful.
 
 For a question such as “What did we decide last week?”, `memory_search` can
 limit results to dated recaps and explicit notes. Undated documents such as
@@ -56,9 +51,7 @@ For a correction, be explicit: “Update your memory: we now use `bun test`, not
 `npm test`, in this repo.” The correction is recorded as a note for the
 consolidator. It does not rewrite the summary immediately.
 
-Notes go to the current conversation's selected memory version. During
-dual-write, they are not copied directly to the other workspace. See
-[reading and learning selection](memory-versions.md#how-reading-and-learning-are-selected).
+Notes go to the [conversation's selected store](memory-versions.md#how-reading-and-learning-are-selected).
 
 ## Check progress
 
@@ -69,10 +62,9 @@ warnings. Checking status does not start learning.
 
 ## Memory panel
 
-On **OpenCode 2**, open **`/memory-inspect`** or choose **Inspect memory** from
-the command palette. The panel works with both memory implementations and
-refreshes while open. Because memory is global, work from another window can
-appear here too.
+Open **`/memory-inspect`** or choose **Inspect memory** from the command
+palette. The panel refreshes while open. Because memory is global, work from
+another window can appear here too.
 
 - **Desktop:** Click **Memory** above the composer, or add the
   **Memory** tab from the side panel’s **+** menu. Narrow windows open Memory
@@ -87,7 +79,6 @@ The panel opens to **Library**. In a conversation, **Learn from this
 conversation** stays at the top of every view. Click its switch, or press
 `l` in the terminal, to change just that conversation. The preference is
 saved across restarts. If global learning is paused, the header says so.
-A fork inherits the parent conversation's memory version and learning state.
 
 | View         | Use it to…                                                                 |
 | ------------ | -------------------------------------------------------------------------- |
@@ -95,19 +86,26 @@ A fork inherits the parent conversation's memory version and learning state.
 | **Activity** | Check what the writers are doing, see what's blocking a retry, or run one. |
 | **Settings** | Change recall or learning for all projects, or confirm a reset.            |
 
+<details>
+<summary>Desktop and terminal screenshots</summary>
+
+**Desktop**
+
+![OpenCode Desktop Memory library beside a CSV export conversation, showing its learning switch, saved notes, learned skills and session recaps.](screenshots/desktop-memory-panel.png)
+
+**Terminal**
+
+![OpenCode terminal Memory library showing a CSV export summary, saved note and session recap, with keyboard shortcuts for search and conversation learning.](screenshots/tui-memory-panel.png)
+
+</details>
+
 ### Find something in the library
 
-The version beside **All projects** is the store you're browsing: the
-conversation's selected version, or the configured default from Home.
-Browsing and searching don't call a model or select a version for the
-conversation. Search matches text inside published items, including long
-documents; it does not search chat transcripts or unpublished extractions.
-
-- **Memory V1:** Open the summary or handbook from **All**, or filter by
-  **Notes**, **Skills**, or **Recaps**.
-- **Memory V2:** Open the summary from **All** for learned guidance; filter
-  by **Notes** or **Recaps**. If an older skill file exists in this store,
-  it remains readable in **All** and search as a **Saved skill file**.
+Choose **All**, **Notes**, or **Recaps** to browse; open **Memory summary**
+for an overview. See [the version comparison](memory-versions.md#which-version-do-i-need)
+if you're looking for the handbook or Skills filter.
+Search matches text in published items without calling a model. It does not
+search chat transcripts or unpublished extractions.
 
 When a note or recap includes a source, choose **Open source conversation**
 to return to the chat. On Desktop, **Add to draft** (or **Add page to draft**
@@ -130,10 +128,12 @@ what you want to do:
 | **Retry consolidation**    | Retry a failed memory update without repeating extraction.                                                                         |
 
 Retries use the current background models and skip the ordinary failure
-delay. The panel explains if learning is paused, another job is active, or
-a provider is still rate-limited. Sessions must still meet the
-[idle and age limits](configuration.md#frequency-and-retention). A successful
-extraction saves a recap for the next consolidation.
+delay. The panel explains what is blocking retries, such as a busy job or a
+conversation that has yet to go idle. A provider warning appears only when
+all configured models for a phase are in backoff. Earlier provider errors
+are listed with the retry queue. A successful extraction saves a recap for
+the next consolidation. Sessions must still meet the
+[idle and age limits](configuration.md#frequency-and-retention).
 
 The recap count is the **total stored**, not the number waiting for
 consolidation. **Queued** can appear just after a successful run if another
@@ -146,7 +146,7 @@ extraction finished after that run selected its inputs.
 | `Tab` / `Shift+Tab`, or `←` / `→` | Switch Library, Activity and Settings outside text entry                              |
 | `l`                               | Toggle learning for this conversation outside text entry                              |
 | `/`, `Enter`                      | Enter a library search, then apply it; submit an empty query to clear                 |
-| `1` / `2` / `3` / `4`             | Select a numbered filter. V1: All / Notes / Skills / Recaps. V2: All / Notes / Recaps |
+| `1` / `2` / `3` / `4`             | Select a filter by its displayed number                                               |
 | `n`, `Ctrl+S`                     | Write a note, then save it (`Ctrl+G` cancels text entry)                              |
 | `↑` / `↓`, `Enter`, `Backspace`   | Select a library item, open it, then return to the list                               |
 | `[` / `]`, `s`                    | Previous / next library or document page; open source conversation when shown         |

@@ -17,7 +17,7 @@ inside its `options` object. This example changes the idle threshold to two hour
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
     {
-      "package": "opencode-codex-memory@1.0.0",
+      "package": "opencode-codex-memory@1.0.1",
       "options": {
         "min_rollout_idle_hours": 2,
       },
@@ -103,8 +103,7 @@ The plugin requests low reasoning effort for extraction and medium for
 consolidation when supported. Full fallback rules are in the
 [architecture reference](../ARCHITECTURE.md#background-model-selection).
 
-Background learning consumes your provider quota. Enabling `dual_write` adds
-a second independent learning pipeline and therefore additional model calls.
+Background learning uses your configured providers and counts against their quotas.
 
 ## Learning and recall
 
@@ -125,14 +124,9 @@ it cannot see a direct `fetch()` inside Code Mode.
 
 ## Memory version
 
-These select **Memory V1/V2**, independently of your OpenCode host version.
-See [Memory V1 and Memory V2](memory-versions.md) for the comparison and
-switching walkthrough.
-
-| Option       | Default | Effect                                                                                                                                                            |
-| ------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`    | `"v1"`  | Memory version for new sessions; also the only writer when `dual_write` is off. Accepts `"v1"` or `"v2"`. Existing sessions retain their selected memory version. |
-| `dual_write` | `false` | Run both memory learning pipelines independently while sessions read their selected version. Useful for trying Memory V2 with a current Memory V1 fallback.       |
+See the [memory version settings](memory-versions.md#how-reading-and-learning-are-selected)
+for `version` and `dual_write`, or [compare the two versions](memory-versions.md#which-version-do-i-need)
+before changing them.
 
 ## Frequency and retention
 

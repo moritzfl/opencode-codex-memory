@@ -1,16 +1,14 @@
 # How OpenCode Codex Memory works: learning, remembering, and forgetting
 
-[Documentation home](../README.md#start-here) · [Choose a memory version](memory-versions.md) · [Implementation details](../ARCHITECTURE.md)
+[Documentation home](../README.md#start-here) · [Compare memory versions](memory-versions.md#which-version-do-i-need) · [Implementation details](../ARCHITECTURE.md)
 
 Suppose you correct a CSV export: “For this project, keep the header row
 and use UTC timestamps.” In a later conversation, the agent should be able
 to find that decision without reading the whole chat again. It shouldn't
 decide that every CSV in every project needs the same format.
 
-The plugin ports two answers to that problem from Codex. Both **learn** from
-idle conversations, **remember** through a short summary backed by evidence,
-and **forget** when that evidence goes stale. They differ in what goes in the
-summary and how readily a task-specific request becomes a standing preference.
+The plugin **learns** from idle conversations, **remembers** through a short
+summary backed by evidence, and **forgets** when that evidence goes stale.
 
 ## The big picture: a layered store and three jobs
 
@@ -30,31 +28,22 @@ inactivity makes a session **eligible** by default; it doesn't schedule a job
 for exactly six hours later. Extraction and consolidation can use different
 [models](configuration.md#choose-background-models), or the same one.
 
-### The memory pyramid
+### Summary and supporting files
 
 ![Memory V1 pyramid, from least to most detail: only the summary is injected. The handbook, skills, and recaps are available on demand. Full transcripts stay in OpenCode.](memory-pyramid.svg)
 
-In **Memory V1**, the default, `memory_summary.md` is a compact guide to
-deeper material. `MEMORY.md` groups tasks and names the recaps that support
-them. A repeated workflow can become a `skills/<name>/SKILL.md` file. A recap
-records what happened in one conversation. OpenCode owns the original chat;
-the plugin reads it through the host API.
-
-In **Memory V2**, the summary carries the guidance itself. It points directly
-to recaps for details. There is no generated handbook or skills collection.
-Both versions support explicit notes. In OpenCode 2 you can read these files
-yourself in the [Library](usage.md#find-something-in-the-library).
-
-### Where the database fits
-
-![Memory V1 on disk: the job database supplies a ranked set of records; the publisher writes Markdown; the agent searches the files.](memory-files.svg)
+Only `memory_summary.md` is supplied automatically. The agent opens
+supporting files on demand. A recap records what happened in one conversation;
+the original chat stays in OpenCode. The diagram shows the default layout.
+See the [version comparison](memory-versions.md#which-version-do-i-need)
+for how the supporting files differ.
 
 The database holds candidate records, job claims and retries, and citation
 counts. The Markdown files hold published knowledge. Searching the library
 doesn't query raw extraction rows or your chat history. That's why **Activity**
 can show completed extractions before **Library** has a recap to open.
-Each memory version has its own workspace and job database; the session's
-learning mode and selected version are shared metadata in `memory.db`.
+See [Where your data lives](storage-and-privacy.md#where-your-data-lives)
+for the files and databases.
 
 ## Learning part 1: extracting signal from one session
 
@@ -74,14 +63,9 @@ For the CSV example, “the user specified UTC” is worth keeping. “The expor
 now writes UTC” needs separate evidence, such as a passing test. A generic
 status update need not produce a memory at all.
 
-- **Memory V1** extracts raw takeaways and a detailed recap, plus a filename
-  slug. A useful error string, command, correction, or verification step gives
-  a future agent something specific to search for.
-- **Memory V2** extracts a recap and slug, without a separate raw memory. When
-  input space is tight, it prioritizes what the user said and the assistant's
-  final answers over tool output. An answer to OpenCode's question tool stays
-  paired with the question. The goal here is task history; deciding whether a
-  pattern generalizes belongs to consolidation.
+A useful error string, command, correction, or verification step gives a
+future agent something specific to search for. The extractor records task
+history; consolidation decides which lessons apply more broadly.
 
 ## Learning part 2: consolidating many sessions into one memory
 
@@ -91,8 +75,7 @@ Each active writer selects a bounded set of eligible records. Among records
 inside the retention window, usage count comes first, then recency. A record
 that has never been cited uses the source session's last update as its date.
 The publisher writes one file per selected session under `rollout_summaries/`
-and removes recaps no longer selected. Memory V1 also rebuilds
-`raw_memories.md`, an inventory for the consolidator.
+and removes recaps no longer selected.
 
 ### The change signal: a diff against the last good state
 
@@ -115,20 +98,15 @@ an archive of old memories. To recover a previous state, keep a
 
 ## Remembering: the read path
 
-When recall is enabled and a summary exists, an ordinary model request
-receives the summary plus instructions on when to consult memory. Memory V1
-caps the summary portion at about **2,500 estimated tokens**. Memory V2 caps
-it at **9,999 UTF-8 bytes**. If the file is larger, injection preserves the
-beginning and end with a truncation marker; the full document stays on disk.
-The plugin caches unchanged summary text, and a stable prompt can also
-benefit from the model provider's prompt cache.
+When recall is enabled, model requests receive a bounded copy of the
+summary and instructions on when to consult memory. The full file stays on disk.
+The plugin caches unchanged summaries; stable text can also benefit from the
+model provider's prompt cache.
 
-The lookup is plain-text search, without embeddings or a vector database.
-In V1, the agent might follow “CSV exports” from the summary to a handbook
-entry and then read the original recap to verify the exact column order.
-In V2, it might already have the answer in the summary and need the recap
-only if wording or scope matters. Neither version proves today's exporter
-still behaves that way; to answer that, inspect the current code or run it.
+The agent can use plain-text search, without embeddings or a vector database.
+It might open a recap to verify the exact column order from our CSV example.
+The recap is historical evidence; to see what the exporter does today, inspect
+the current code or run it.
 
 **Explicit notes take a shorter path.** “Remember that the export now uses
 UTC” saves a note under `extensions/ad_hoc/notes/` in the selected store.
@@ -142,10 +120,8 @@ the summary.
 
 When the agent uses memory files, it can cite the file and lines it used,
 along with source session IDs. The plugin credits identified sessions in
-the selected store. In Memory V2, using the injected summary alone requires
-no citation; the agent cites a recap when it actually read and used one.
-Simply opening an item in the human-facing Library does not count as a model
-citation.
+the selected store. Opening an item in the Library does not count as a
+model citation.
 
 OpenCode keeps citation markup for native display. The plugin strips it
 when history is sent back to a model.
@@ -190,19 +166,7 @@ For controls and their limits, see [what is sent to a model](storage-and-privacy
   [controls](usage.md#pause-learning-or-recall) let you do either or both.
 
 <a id="two-versions-v1-and-v2"></a>
+<a id="memory-v1-and-memory-v2"></a>
 
-## Memory V1 and Memory V2
-
-![Memory V1 routes through a handbook and can write reusable skills. Memory V2 keeps learned guidance in its summary and points directly to recaps.](memory-v1-v2.svg)
-
-Choose **V1** if you value a searchable handbook and reusable procedures.
-Choose **V2** if one-off requests too often turn into standing preferences:
-its consolidator looks for an explicit default or evidence across distinct
-tasks. Its summary has four sections: user profile, preferences, general tips,
-and pointers to what is in memory. The initial `v1` line is the summary
-**file format**, not the selected memory version.
-
-You can run both writers to compare them. Each learns from eligible
-conversations into its own store; an existing conversation continues to
-read the version it first used. For the settings, costs, and readiness
-check, see [trying Memory V2 with an existing V1 store](memory-versions.md#try-memory-v2-with-an-existing-memory-v1-store).
+[Compare Memory V1 and V2](memory-versions.md#which-version-do-i-need) for
+the different layouts and how to switch.

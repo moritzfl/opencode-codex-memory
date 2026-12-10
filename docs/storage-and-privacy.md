@@ -28,11 +28,8 @@ macOS, Linux, and Windows.
     └── extensions/              # explicit notes and supported imports
 ```
 
-Memory V2 files are used when that version is enabled; you do not need both
-workspaces to start with Memory V1. Both can contain working files, an
+You may have only one workspace. Either can contain working files, an
 internal `.git/` baseline, and explicit notes under `extensions/ad_hoc/notes/`.
-Memory V2 normally has no `skills/` or `MEMORY.md`; learned guidance lives in
-its summary. An older skill file can still be read from **All** in the library.
 
 **Memory V2 still needs `memory.db`** because it holds the shared session
 version and learning controls. The plugin also saves this routing state in
@@ -46,9 +43,16 @@ the current branch at extraction time. This describes the worktree at
 extraction, which can differ from the branch used during the conversation.
 
 Ask the agent to run `memory_inspect` to see the actual `home`, `memory_root`,
-`jobs_db`, and `session_meta_db` paths for your setup. A conversation opened
-before a [memory-version switch](memory-versions.md) can still use its original
-workspace.
+`jobs_db`, and `session_meta_db` paths for your setup. See
+[how conversations select a store](memory-versions.md#how-reading-and-learning-are-selected)
+if a conversation is using a different workspace than expected.
+
+<details>
+<summary>How the database and Markdown files work together</summary>
+
+![Memory V1 on disk: the job database supplies a ranked set of records; the publisher writes Markdown; the agent searches the files.](memory-files.svg)
+
+</details>
 
 ## One global memory across projects
 

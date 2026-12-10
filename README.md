@@ -6,7 +6,7 @@
 
 Persistent memory for [OpenCode](https://opencode.ai). Your agent learns from
 past sessions — your conventions, your projects, the decisions you made — and
-brings useful context into new conversations automatically.
+brings useful context into new conversations automatically, across projects.
 
 **No Codex subscription or OpenAI account required.** This plugin ports the
 memory system from OpenAI's Codex and uses the models you already have in
@@ -16,82 +16,45 @@ model providers; there is no separate memory service or MCP server.
 
 ## Install
 
-The plugin works with its default settings; no extra memory configuration is needed.
-
-### 1. Add the plugin for OpenCode 2
-
-Run `opencode --version` if you are unsure which version you use. If your 2.x
-executable is named `opencode2`, use that name in the commands below. Add the entry
-to your existing global `~/.config/opencode/opencode.jsonc` or `opencode.json`
-(under `$XDG_CONFIG_HOME/opencode` if set). Keep your other settings and plugins.
-
-**OpenCode 2.x** (2.4.4 or newer)
-
-Already using the plugin on an older host? See
-[Upgrading to 1.0](./docs/troubleshooting.md#upgrading-to-10).
+Requires **OpenCode 2.4.4 or newer** (`opencode --version`). Add this entry to
+`plugins` in your global `~/.config/opencode/opencode.jsonc` or `opencode.json`
+(under `$XDG_CONFIG_HOME/opencode` if set). Keep your existing settings and plugins.
+Coming from an older host? See [Upgrading to 1.0](./docs/troubleshooting.md#upgrading-to-10).
 
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": [{ "package": "opencode-codex-memory@1.0.0" }],
+  "plugins": [{ "package": "opencode-codex-memory@1.0.1" }],
 }
 ```
 
-Saving the config reloads it. OpenCode watches the global config file, including
-the server when you connect through an IDE. See
-[apply and verify changes](./docs/configuration.md#apply-and-verify-changes)
-if the plugin doesn't appear.
-
-Start a conversation and ask **“Check my memory status.”** The agent can run
-`memory_inspect` to show progress and any warnings.
-[**`/memory-inspect`**](./docs/usage.md#memory-panel) opens your memory library
-in the terminal UI and OpenCode Desktop. Find a saved note or revisit a
-conversation recap. Memory V1 includes a handbook and learned skills;
-Memory V2 keeps learned guidance in its summary. The current
-conversation’s learning switch stays in reach; diagnostics live in **Activity**.
-Both memory versions work on OpenCode 2.
-
-**Desktop · Memory V1**
-
-![OpenCode Desktop Memory library beside a CSV export conversation, showing its learning switch, saved notes, learned skills and session recaps.](./docs/screenshots/desktop-memory-panel.png)
-
-**Terminal · Memory V2**
-
-![OpenCode terminal Memory library showing a CSV export summary, saved note and session recap, with keyboard shortcuts for search and conversation learning.](./docs/screenshots/tui-memory-panel.png)
+OpenCode reloads the config on save. No extra memory options are needed.
+**Memory V1 is the default; Memory V2 is opt-in.** Both run on the same OpenCode
+host. See [Choose a memory version](./docs/memory-versions.md#which-version-do-i-need)
+only if you want to compare or switch.
 
 ## Try it
 
-Use OpenCode normally. By default, a session becomes eligible for learning
-after **6 hours of inactivity**, and consolidation combines learned material
-into memory. The work runs in the background while OpenCode is running;
-an empty memory immediately after installation is normal.
+Open [**`/memory-inspect`**](./docs/usage.md#memory-panel) in Desktop or the
+terminal, then choose **Library → New note**. Or ask the agent, **“Remember
+that I deploy this project with `make release`.”** The saved note is searchable
+immediately. In a later conversation, ask **“What was I working on in this repo
+last week?”**
 
-To try memory immediately, open **Library → New note** on OpenCode 2 or ask
-**“Remember that I deploy this project with `make release`.”** The note is
-searchable as soon as it is saved. The summary changes on a later
-consolidation.
-
-In a later conversation, try:
-
-- “What do you know about how I work?”
-- “What was I working on in this repo last week?”
-
-Memory is **global across projects**. Project-specific details carry context
-about where they came from, while general preferences can follow you into a
-new repo. Files live under `~/.local/share/opencode/` by default. See
-[Storage and privacy](./docs/storage-and-privacy.md) for the layout, model-call
-privacy, backups, and relocation.
+Automatic learning starts with eligible idle conversations (six hours of
+inactivity by default). An empty library at first is normal. Check **Activity**
+in the panel or ask the agent, **“Check my memory status.”**
 
 ## Start here
 
-| I want to…                                          | Read                                                 |
-| --------------------------------------------------- | ---------------------------------------------------- |
-| Recall past work, save a note, or pause learning    | [Using memory](./docs/usage.md)                      |
-| Choose or switch memory behavior                    | [Memory V1 and Memory V2](./docs/memory-versions.md) |
-| Set models, learning frequency, or other options    | [Configuration](./docs/configuration.md)             |
-| Find, back up, move, or reset my data               | [Storage and privacy](./docs/storage-and-privacy.md) |
-| Share with Codex CLI or import Claude Code memories | [Integrations](./docs/integrations.md)               |
-| Fix missing memory or check an update               | [Troubleshooting](./docs/troubleshooting.md)         |
+| I want to…                                            | Go to                                                                                                                                                                                                                  |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Browse memory, save a note, or pause learning         | [Memory panel](./docs/usage.md#memory-panel) · [Learning and recall controls](./docs/usage.md#pause-learning-or-recall)                                                                                                |
+| Compare V1 and V2 or switch an existing store         | [Choose a memory version](./docs/memory-versions.md#which-version-do-i-need) · [Try V2 alongside V1](./docs/memory-versions.md#try-memory-v2-with-an-existing-memory-v1-store)                                         |
+| Choose background models or adjust when learning runs | [Background models](./docs/configuration.md#choose-background-models) · [Frequency and retention](./docs/configuration.md#frequency-and-retention)                                                                     |
+| Find, back up, move, or reset memory                  | [Storage and privacy](./docs/storage-and-privacy.md)                                                                                                                                                                   |
+| Share with Codex CLI or import Claude Code memory     | [Codex sharing](./docs/integrations.md#sharing-memory-with-the-codex-cli) · [Claude Code import](./docs/integrations.md#importing-memory-from-claude-code)                                                             |
+| Fix missing memory, retry, or update the plugin       | [Missing memory](./docs/troubleshooting.md#memory-has-not-appeared-yet) · [Retry a job](./docs/usage.md#check-activity-or-recover-from-a-failure) · [Update the plugin](./docs/troubleshooting.md#updating-the-plugin) |
 
 ## Learn more and contribute
 
