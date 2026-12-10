@@ -7,11 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-10
+
 ### Breaking
 
 - OpenCode 1.x host support is removed. The package now requires OpenCode
-  2.4.4 or newer and exports only the OpenCode 2 plugin shape. Memory V1 and
-  Memory V2 remain supported learning formats.
+  2.4.4 or newer. Keep the plugin pinned to `0.14.0` until you upgrade an
+  older host. Memory V1 and Memory V2 remain supported learning formats.
 
 ### Added
 
@@ -1184,7 +1186,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Initial public development release. All stages (0–5) implemented and tested. Ready for manual end-to-end testing against the official opencode release.
 
-[Unreleased]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/moritzfl/opencode-codex-memory/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.14.0...v1.0.0
 [0.14.0]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.12.1...v0.13.0

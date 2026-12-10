@@ -33,7 +33,7 @@ Already using the plugin on an older host? See
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": [{ "package": "opencode-codex-memory@0.14.0" }],
+  "plugins": [{ "package": "opencode-codex-memory@1.0.0" }],
 }
 ```
 
