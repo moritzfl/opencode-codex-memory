@@ -72,7 +72,7 @@ function displayBody(kind: ItemKind, text: string): string {
     return text.replace(/^# [^\n]*\r?\n\r?\n- created: [^\n]*\r?\n(?:- session: [^\n]*\r?\n)?\r?\n/, "")
   if (kind === "recap")
     return text.replace(
-      /^session_id: [^\n]*\r?\nupdated_at: [^\n]*\r?\ncwd: [^\n]*\r?\nusage_count: [^\n]*\r?\n\r?\n/,
+      /^session_id: [^\n]*\r?\nupdated_at: [^\n]*\r?\ncwd: [^\n]*\r?\n(?:git_branch: [^\n]*\r?\n)?usage_count: [^\n]*\r?\n\r?\n/,
       "",
     )
   if (kind === "skill") return text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "")

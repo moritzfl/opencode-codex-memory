@@ -149,7 +149,6 @@ async function runVersionPhase1(
     try {
       const session = sessionById.get(sid)
       const sourceUpdatedAt = session?.updated_at ?? Date.now()
-      const branch = await hostVcsBranch(getPluginInput()?.client, session?.directory)
       const transcript = await prepareTranscript(sid)
       if (isPluginShuttingDown()) {
         store.releaseStage1OnShutdown(sid, claim.ownershipToken)
@@ -167,6 +166,7 @@ async function runVersionPhase1(
         recordNoOutput(sid, claim.ownershipToken, sourceUpdatedAt)
         return
       }
+      const branch = await hostVcsBranch(getPluginInput()?.client, session?.directory)
       const result = await extractViaSubagent(sid, transcript, {
         cwd: session?.directory ?? undefined,
         branch,

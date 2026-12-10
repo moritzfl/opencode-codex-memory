@@ -1,18 +1,28 @@
-/**
- * Narrow adapters for host SDK surfaces where the generated OpenAPI types lag
- * the server (see BACKLOG "opencode release ritual"). Keep every intentional
- * cast in this file so grepping for `as any` in pipeline code stays clean and
- * each cast can be dropped when `types.gen.d.ts` catches up.
- *
- * Current gaps in the pipeline client types:
- * - session.create body: metadata + title typing
- * - session.prompt body: `variant` and the pipeline-only `jsonSchema` hint
- * - _client.get: experimental routes
- * - mcp.status: weakly typed
- * - provider.list model.variants
- */
+import { redact } from "./redact.js"
 
-export type HostClient = any
+type HostResponse<T = unknown> = { error?: unknown; data?: T }
+type SessionRequest = { path: { id: string }; signal?: AbortSignal }
+type SessionLookup = HostResponse & { response?: { status?: number } }
+
+/** Transport-independent surface used by the pipeline and its test fixtures. */
+export interface HostClient {
+  session?: {
+    create?(input: {
+      query: { directory: string }
+      body: SessionCreateBody
+      signal?: AbortSignal
+    }): Promise<HostResponse<{ id?: string }>>
+    prompt?(input: SessionRequest & { body: HostPromptBody }): Promise<HostResponse>
+    messages?(input: SessionRequest): Promise<HostResponse>
+    get?(input: SessionRequest): Promise<SessionLookup>
+    delete?(input: SessionRequest): Promise<HostResponse>
+    abort?(input: SessionRequest): Promise<unknown>
+  }
+  config?: { get(input: { signal?: AbortSignal }): Promise<HostResponse<{ model?: string }>> }
+  provider?: { list(input?: { signal?: AbortSignal }): Promise<HostResponse> }
+  vcs?: { get(input: { location: { directory: string }; signal?: AbortSignal }): Promise<unknown> }
+  _client?: { get: HostHttpGet }
+}
 
 export type HostHttpGet = (opts: {
   url: string
@@ -22,9 +32,8 @@ export type HostHttpGet = (opts: {
 
 /** Hey-api transport on the pipeline client for experimental routes. */
 export function pluginHttpGet(client: HostClient | null | undefined): HostHttpGet | null {
-  const http = (client as { _client?: { get?: unknown } } | null | undefined)?._client
-  if (!http || typeof http.get !== "function") return null
-  return http.get.bind(http) as HostHttpGet
+  const http = client?._client
+  return http?.get.bind(http) ?? null
 }
 
 /**
@@ -85,7 +94,6 @@ export async function withHostTimeout<T>(
 export interface SessionCreateBody {
   title?: string
   metadata?: Record<string, unknown>
-  permission?: { permission: string; pattern: string; action: "allow" | "deny" }[]
 }
 
 /** GET /provider. Pipeline types omit model.variants; parse the payload loosely. */
@@ -93,27 +101,22 @@ export async function hostProviderList(
   client: HostClient | null | undefined,
   opts?: { signal?: AbortSignal },
 ): Promise<{ error?: unknown; data?: unknown }> {
-  const list = (
-    client as { provider?: { list?: (o?: { signal?: AbortSignal }) => Promise<unknown> } } | null | undefined
-  )?.provider?.list
-  if (typeof list === "function") {
-    return (await list(opts?.signal ? { signal: opts.signal } : undefined)) as { error?: unknown; data?: unknown }
-  }
+  if (client?.provider) return client.provider.list(opts)
   const get = pluginHttpGet(client)
   if (!get) return { error: { message: "provider.list unavailable" } }
   return get({ url: "/provider", ...(opts?.signal ? { signal: opts.signal } : {}) })
 }
 
-/** session.create with metadata (SDK body type is incomplete). */
 export async function hostSessionCreate(
   client: HostClient,
   opts: { directory: string; body: SessionCreateBody; signal?: AbortSignal },
 ): Promise<{ error?: unknown; data?: { id?: string } }> {
+  if (!client.session?.create) throw new Error("session.create unavailable")
   return client.session.create({
     query: { directory: opts.directory },
-    body: opts.body as never,
-    ...(opts.signal ? { signal: opts.signal } : {}),
-  } as never) as Promise<{ error?: unknown; data?: { id?: string } }>
+    body: opts.body,
+    signal: opts.signal,
+  })
 }
 
 export interface HostPromptBody {
@@ -130,28 +133,8 @@ export async function hostSessionPrompt(
   client: HostClient,
   opts: { sessionId: string; body: HostPromptBody; signal?: AbortSignal },
 ): Promise<{ error?: unknown; data?: unknown }> {
-  return client.session.prompt({
-    path: { id: opts.sessionId },
-    body: {
-      agent: opts.body.agent,
-      ...(opts.body.system ? { system: opts.body.system } : {}),
-      ...(opts.body.model ? { model: opts.body.model } : {}),
-      ...(opts.body.variant ? { variant: opts.body.variant } : {}),
-      ...(opts.body.jsonSchema ? { jsonSchema: opts.body.jsonSchema } : {}),
-      parts: opts.body.parts,
-    } as never,
-    ...(opts.signal ? { signal: opts.signal } : {}),
-  } as never) as Promise<{ error?: unknown; data?: unknown }>
-}
-
-export async function hostMcpStatus(
-  client: HostClient | null,
-  signal?: AbortSignal,
-): Promise<{ error?: unknown; data?: unknown } | null> {
-  if (!client) return null
-  const mcp = (client as { mcp?: { status?: (opts: { signal?: AbortSignal }) => Promise<unknown> } }).mcp
-  if (typeof mcp?.status !== "function") return null
-  return (await mcp.status({ signal })) as { error?: unknown; data?: unknown }
+  if (!client.session?.prompt) throw new Error("session.prompt unavailable")
+  return client.session.prompt({ path: { id: opts.sessionId }, body: opts.body, signal: opts.signal })
 }
 
 /** Branch lookup for the pipeline client when the host exposes VCS. */
@@ -159,21 +142,18 @@ export async function hostVcsBranch(
   client: HostClient | null | undefined,
   directory: string | null | undefined,
 ): Promise<string | undefined> {
-  if (!client || !directory) return undefined
-  const vcs = (client as { vcs?: { get?: (input: { location: { directory: string } }) => Promise<unknown> } }).vcs
-  if (typeof vcs?.get !== "function") return undefined
+  if (!client?.vcs || !directory) return undefined
+  const controller = new AbortController()
   try {
-    const result = (await vcs.get({ location: { directory } })) as
-      | { data?: { branch?: { current?: unknown; default?: unknown } } }
-      | { branch?: { current?: unknown; default?: unknown } }
-      | undefined
-    const info = "data" in (result ?? {}) ? (result as { data?: { branch?: unknown } }).data : result
-    const branch =
-      info && typeof info === "object"
-        ? (info as { branch?: { current?: unknown; default?: unknown } }).branch
-        : undefined
-    if (typeof branch?.current === "string" && branch.current) return branch.current
-    if (typeof branch?.default === "string" && branch.default) return branch.default
+    const result = (await withHostTimeout(
+      client.vcs.get({ location: { directory }, signal: controller.signal }),
+      1_000,
+      "vcs.get",
+      controller,
+    )) as { data?: { provider?: string; branch?: { current?: string } } }
+    if (result.data?.provider !== "git") return undefined
+    const branch = result.data.branch?.current
+    if (branch) return redact(branch)
   } catch {
     // Branch metadata is a hint; the extraction prompt already says unknown.
   }
@@ -217,10 +197,7 @@ export async function hostSessionMessages(
   if (!client || typeof client.session?.messages !== "function") {
     throw new Error("plugin client unavailable; cannot load transcript")
   }
-  return client.session.messages({
-    path: { id: sessionId },
-    ...(signal ? { signal } : {}),
-  }) as Promise<{ error?: unknown; data?: unknown }>
+  return client.session.messages({ path: { id: sessionId }, signal })
 }
 
 export function hostPartType(part: unknown): string {
@@ -248,19 +225,7 @@ export async function hostSessionLiveness(
   id: string,
   timeoutMs = SESSION_LIVE_TIMEOUT_MS,
 ): Promise<SessionLiveness> {
-  const session = (
-    client as
-      | {
-          session?: {
-            get?: (opts: {
-              path: { id: string }
-              signal?: AbortSignal
-            }) => Promise<{ response?: { status?: number }; error?: unknown }>
-          }
-        }
-      | null
-      | undefined
-  )?.session
+  const session = client?.session
   if (typeof session?.get !== "function") return "unknown"
   const controller = new AbortController()
   try {
@@ -283,9 +248,7 @@ export async function hostSessionDeletionConfirmed(
   id: string,
   timeoutMs: number,
 ): Promise<boolean> {
-  const session = client.session as {
-    get?: (opts: { path: { id: string }; signal?: AbortSignal }) => Promise<{ response?: { status?: number } }>
-  }
+  const session = client.session
   if (typeof session?.get !== "function") return false
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined

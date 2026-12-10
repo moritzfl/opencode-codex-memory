@@ -22,6 +22,7 @@
  * - mcp.status → mcp.list adapted to the pipeline status map.
  */
 import type { Plugin } from "@opencode/plugin"
+import type { HostClient, HostPromptBody } from "../host-client.js"
 import { memoryRoot } from "../paths.js"
 import { consolidationPermissions } from "./agents.js"
 import { retryModelSelection } from "./model-readiness.js"
@@ -549,7 +550,7 @@ async function v2promptWithWait(
 }
 
 /** Build the pipeline client. Passed to setPluginInput() by setup(). */
-export function buildPipelineClient(): unknown {
+export function buildPipelineClient() {
   async function serviceOrThrow(): Promise<V2ServiceClient> {
     const client = await ownServiceClient()
     if (!client) {
@@ -674,7 +675,7 @@ export function buildPipelineClient(): unknown {
         return { error: e }
       }
     },
-    prompt: async (opts: { path: { id: string }; body: any; signal?: AbortSignal }) => {
+    prompt: async (opts: { path: { id: string }; body: HostPromptBody; signal?: AbortSignal }) => {
       try {
         return await v2promptWithWait(opts.path.id, opts.body, opts.signal)
       } catch (e) {
@@ -833,12 +834,12 @@ export function buildPipelineClient(): unknown {
         }
         if (!found) return { data: {} }
         const model = info.model
-        let normalizedModel = model
+        let normalizedModel = typeof model === "string" ? model : undefined
         const modelRecord = model && typeof model === "object" ? (model as Record<string, unknown>) : null
         if (typeof modelRecord?.providerID === "string" && typeof modelRecord.model === "string") {
           normalizedModel = `${modelRecord.providerID}/${modelRecord.model}`
         }
-        return { data: { ...info, ...(normalizedModel !== undefined ? { model: normalizedModel } : {}) } }
+        return { data: { ...info, model: normalizedModel } }
       } catch (e) {
         return { error: e }
       }
@@ -867,9 +868,12 @@ export function buildPipelineClient(): unknown {
     },
   }
   const vcs = {
-    get: async (opts?: { location?: { directory?: string } }) => {
+    get: async (opts: { location: { directory: string }; signal?: AbortSignal }) => {
+      const owner = ctx()
       try {
-        return await ctx().vcs.get({ location: { directory: opts?.location?.directory ?? ctx().location.directory } })
+        return await localRead(owner, `vcs:${opts.location.directory}`, opts.signal, () =>
+          owner.vcs.get({ location: opts.location }),
+        )
       } catch (e) {
         return { error: e }
       }
@@ -893,5 +897,5 @@ export function buildPipelineClient(): unknown {
       return { error: { message: `unsupported shim route ${opts.url}` } }
     },
   }
-  return { session, config, provider, mcp, vcs, _client }
+  return { session, config, provider, mcp, vcs, _client } satisfies HostClient & { mcp: typeof mcp }
 }

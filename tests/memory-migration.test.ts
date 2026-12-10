@@ -104,15 +104,7 @@ describe("Codex memory migration", () => {
         },
         config: { get: async () => ({ data: {} }) },
         session: {
-          create: async ({ body }: any) => {
-            if (body.title === "codex-memory-consolidate") {
-              expect(body.permission).toEqual([
-                { permission: "external_directory", pattern: "*", action: "deny" },
-                { permission: "external_directory", pattern: path.join(memoryRoot(), "*"), action: "allow" },
-              ])
-            }
-            return { data: { id: `ses_helper_${++helper}` } }
-          },
+          create: async () => ({ data: { id: `ses_helper_${++helper}` } }),
           get: async ({ path: p }: any) =>
             p.id === "ses_work" ? { data: { id: p.id } } : { response: { status: 404 } },
           messages: async () => ({

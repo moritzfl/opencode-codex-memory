@@ -9,7 +9,7 @@ import {
   fillTemplate,
   cleanupOldSubSessions,
   isMemorySubSession,
-  resolveExtractionModel,
+  resolveConsolidationModel,
   setConfigGetTimeoutForTest,
   setProviderListTimeoutForTest,
   setStaleDeleteBatchTimeoutForTest,
@@ -150,13 +150,12 @@ describe("sub-agent model resolution", () => {
     setPluginInput({
       client: {
         config: {
-          get: async () =>
-            ++calls === 1 ? { error: { message: "temporary" } } : { data: { small_model: "healthy/model" } },
+          get: async () => (++calls === 1 ? { error: { message: "temporary" } } : { data: { model: "healthy/model" } }),
         },
       },
     } as any)
-    expect(await resolveExtractionModel()).toBeUndefined()
-    expect(await resolveExtractionModel()).toBe("healthy/model")
+    expect(await resolveConsolidationModel()).toBeUndefined()
+    expect(await resolveConsolidationModel()).toBe("healthy/model")
     expect(calls).toBe(2)
   })
 
@@ -173,7 +172,7 @@ describe("sub-agent model resolution", () => {
       },
     } as any)
     setConfigGetTimeoutForTest(20)
-    expect(await resolveExtractionModel()).toBeUndefined()
+    expect(await resolveConsolidationModel()).toBeUndefined()
     expect(signal?.aborted).toBe(true)
   })
 
@@ -192,19 +191,19 @@ describe("sub-agent model resolution", () => {
         },
       },
     } as any)
-    const oldA = resolveExtractionModel()
-    const oldB = resolveExtractionModel()
+    const oldA = resolveConsolidationModel()
+    const oldB = resolveConsolidationModel()
     await Promise.resolve()
     expect(oldCalls).toBe(1)
 
     setPluginInput({
-      client: { config: { get: async () => ({ data: { small_model: "new/model" } }) } },
+      client: { config: { get: async () => ({ data: { model: "new/model" } }) } },
     } as any)
-    expect(await resolveExtractionModel()).toBe("new/model")
-    resolveOld({ data: { small_model: "old/model" } })
+    expect(await resolveConsolidationModel()).toBe("new/model")
+    resolveOld({ data: { model: "old/model" } })
     expect(await oldA).toBeUndefined()
     expect(await oldB).toBeUndefined()
-    expect(await resolveExtractionModel()).toBe("new/model")
+    expect(await resolveConsolidationModel()).toBe("new/model")
   })
 })
 
@@ -718,35 +717,25 @@ describe("consolidateViaSubagent shutdown (codex phase2.rs shutdown-before-finis
 
   it("refreshes configured model defaults when the plugin client changes", async () => {
     const seen: string[] = []
-    const install = (smallModel: string) =>
+    const install = (model: string) =>
       setPluginInput({
         client: {
           session: {
-            create: async () => ({ data: { id: `sub-${smallModel}` } }),
+            create: async () => ({ data: { id: `sub-${model}` } }),
             prompt: async (req: any) => {
               seen.push(`${req.body.model.providerID}/${req.body.model.modelID}`)
-              return {
-                data: {
-                  info: {},
-                  parts: [
-                    {
-                      type: "text",
-                      text: JSON.stringify({ raw_memory: "rm", rollout_summary: "rs", rollout_slug: "" }),
-                    },
-                  ],
-                },
-              }
+              return { data: {} }
             },
             delete: async () => ({ data: {} }),
           },
-          config: { get: async () => ({ data: { small_model: smallModel } }) },
+          config: { get: async () => ({ data: { model } }) },
         },
       } as any)
 
     install("provider/first")
-    await extractViaSubagent("ses_first", "transcript")
+    await consolidateViaSubagent("/tmp/does-not-matter", "phase2_workspace_diff.md")
     install("provider/second")
-    await extractViaSubagent("ses_second", "transcript")
+    await consolidateViaSubagent("/tmp/does-not-matter", "phase2_workspace_diff.md")
     expect(seen).toEqual(["provider/first", "provider/second"])
   })
 

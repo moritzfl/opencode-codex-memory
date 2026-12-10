@@ -7,7 +7,7 @@ import {
   hostSessionCreate,
   hostSessionDeletionConfirmed,
   hostSessionPrompt,
-  hostVcsBranch,
+  type HostClient,
   ignoreLateRejection,
   pluginHttpGet,
   withHostTimeout,
@@ -38,7 +38,7 @@ export interface ExtractionResult {
   rollout_slug: string | null
 }
 
-export type PipelineInput = { client: any; [key: string]: any }
+export type PipelineInput = { client?: HostClient }
 
 let inputRef: PipelineInput | null = null
 let inputGeneration = 0
@@ -58,9 +58,7 @@ export function getPluginInput(): PipelineInput | null {
 }
 
 /**
- * V2 agent definitions are location-scoped. The V2 setup supplies the active
- * location so helper sessions resolve the same agent; OpenCode 2 supplies
- * and continues using the dedicated memory workspace as its session root.
+ * Helper sessions use the active location so they can resolve its memorize agent.
  */
 export function setSubSessionDirectory(directory?: string): void {
   subSessionDirectoryOverride = directory ?? null
@@ -125,11 +123,9 @@ function resolveSubSessionDirectory(): string {
 
 async function createSession(title: string): Promise<string> {
   const input = getPluginInput()
-  if (!input) throw new Error("plugin input not initialized")
+  if (!input?.client) throw new Error("plugin input not initialized")
   if (isPluginShuttingDown()) throw new SubagentCancelledError()
   const directory = resolveSubSessionDirectory()
-  // directory is a query param (not body); without it the client inherits
-  // PipelineInput.directory, which may be a deleted project path.
   const controller = new AbortController()
   const res = await withHostTimeout(
     hostSessionCreate(input.client, {
@@ -137,14 +133,6 @@ async function createSession(title: string): Promise<string> {
       body: {
         title,
         metadata: { [SUBSESSION_METADATA_KEY]: true },
-        ...(title === "codex-memory-consolidate"
-          ? {
-              permission: [
-                { permission: "external_directory", pattern: "*", action: "deny" as const },
-                { permission: "external_directory", pattern: path.join(memoryRoot(), "*"), action: "allow" as const },
-              ],
-            }
-          : {}),
       },
       signal: controller.signal,
     }),
@@ -173,35 +161,31 @@ interface PromptOptions {
   jsonSchema?: Record<string, unknown>
 }
 
-/**
- * opencode's config carries the same split codex expresses with provider
- * model preferences: `small_model` for cheap background work (codex:
- * memory_extraction_preferred_model = gpt-6-luna) and `model` for capable
- * work (codex: memory_consolidation_preferred_model = gpt-6.1-terra). Cached per
- * plugin instance — opencode reloads plugins on config change.
- */
-let configModels: { model?: string; smallModel?: string } | null = null
-let configModelsInFlight: Promise<{ model?: string; smallModel?: string }> | null = null
+// Only consolidation uses the configured default. Sessionless extraction
+// leaves model selection to generate.text unless extract_model was specified.
+let configModels: { model?: string } | null = null
+let configModelsInFlight: Promise<{ model?: string }> | null = null
 
-async function getConfigModels(): Promise<{ model?: string; smallModel?: string }> {
+async function getConfigModels(): Promise<{ model?: string }> {
   if (configModels) return configModels
   if (configModelsInFlight) return configModelsInFlight
   const input = getPluginInput()
-  if (!input) return {}
+  if (!input?.client) return {}
+  const config = input.client.config
+  if (!config) return {}
   const generation = inputGeneration
-  const request = (async (): Promise<{ model?: string; smallModel?: string }> => {
+  const request = (async (): Promise<{ model?: string }> => {
     const controller = new AbortController()
     try {
-      const res = (await withHostTimeout(
-        input.client.config.get({ signal: controller.signal }),
+      const res = await withHostTimeout(
+        config.get({ signal: controller.signal }),
         configGetTimeoutMs,
         "config.get",
         controller,
-      )) as { data?: { model?: string; small_model?: string }; error?: unknown }
+      )
       if (res.error || !res.data || generation !== inputGeneration) return {}
-      const resolved = { model: res.data.model, smallModel: res.data.small_model }
-      configModels = resolved
-      return resolved
+      configModels = res.data
+      return res.data
     } catch {
       // Config endpoint unavailable: leave models unset so the sub-agent runs
       // on the session default. Do not cache failures: the next call can recover.
@@ -214,10 +198,6 @@ async function getConfigModels(): Promise<{ model?: string; smallModel?: string 
   } finally {
     if (configModelsInFlight === request) configModelsInFlight = null
   }
-}
-
-export async function resolveExtractionModel(configured?: string): Promise<string | undefined> {
-  return configured ?? (await getConfigModels()).smallModel
 }
 
 export async function resolveConsolidationModel(configured?: string): Promise<string | undefined> {
@@ -311,11 +291,7 @@ export class SubagentShutdownError extends Error {
 
 async function abortSession(sessionId: string): Promise<void> {
   const input = getPluginInput()
-  const session = (
-    input?.client as {
-      session?: { abort?: (opts: { path: { id: string }; signal?: AbortSignal }) => Promise<unknown> }
-    }
-  )?.session
+  const session = input?.client?.session
   if (typeof session?.abort !== "function") return
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -340,7 +316,7 @@ async function abortSession(sessionId: string): Promise<void> {
 async function runPrompt(sessionId: string, prompt: string, agent: string, opts: PromptOptions = {}): Promise<any> {
   const timeoutMs = opts.timeoutMs ?? 300_000
   const input = getPluginInput()
-  if (!input) throw new Error("plugin input not initialized")
+  if (!input?.client) throw new Error("plugin input not initialized")
   if (opts.signal?.aborted) {
     await abortSession(sessionId)
     throw new SubagentCancelledError()
@@ -510,7 +486,7 @@ async function withModelFallback<T>(
 
 export interface ExtractOptions {
   cwd?: string
-  /** Session branch hint. Resolved from the host VCS when omitted on V2. */
+  /** Current branch of the session's worktree, when known. */
   branch?: string
   /** "provider/model", or a comma-separated fallback chain tried in order. */
   model?: string
@@ -567,9 +543,8 @@ export async function extractViaSubagent(
   // process reclaim the job and silently drop this paid result.
   const deadline = Date.now() + (opts.timeoutMs ?? EXTRACTION_TIMEOUT_MS)
   const signal = opts.signal ?? pluginShutdownSignal()
-  const branch = opts.branch ?? (await hostVcsBranch(getPluginInput()?.client, opts.cwd))
   return withModelFallback("phase1", opts.model, deadline, signal, (model, timeoutMs) =>
-    extractOnce(sessionId, transcript, opts.cwd, branch, model, timeoutMs, signal),
+    extractOnce(sessionId, transcript, opts.cwd, opts.branch, model, timeoutMs, signal),
   )
 }
 
@@ -588,8 +563,7 @@ async function extractOnce(
   const subId = await createSession(`codex-memory-extract-${sessionId}`)
   try {
     const version = currentMemoryVersion()
-    // extract_model chain entry > opencode small_model > session default.
-    const model = await resolveExtractionModel(configuredModel)
+    const model = configuredModel
     const system = readTemplate(version === "v2" ? "stage_one_system_v2.md" : "stage_one_system.md")
     const schema = version === "v2" ? EXTRACTION_SCHEMA_V2 : EXTRACTION_SCHEMA
     const ref = model && parseModelRef(model)
@@ -811,7 +785,7 @@ async function deleteSession(
   input: PipelineInput | null = getPluginInput(),
   timeoutMs = SUBSESSION_DELETE_TIMEOUT_MS,
 ): Promise<boolean> {
-  if (!input) return false
+  if (!input?.client?.session?.delete) return false
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
@@ -837,7 +811,7 @@ async function deleteSession(
     // codex runtime.rs drops the thread from its manager the same way: only
     // after shutdown succeeded. Hosts without session.get cannot confirm;
     // the successful delete is all the evidence there is.
-    const canConfirm = typeof (input.client.session as { get?: unknown } | undefined)?.get === "function"
+    const canConfirm = typeof input.client.session.get === "function"
     if (!canConfirm || (await hostSessionDeletionConfirmed(input.client, id, SUBSESSION_CONFIRM_TIMEOUT_MS))) {
       activeSubSessions.delete(id)
     }
