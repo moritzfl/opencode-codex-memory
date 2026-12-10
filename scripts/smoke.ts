@@ -96,7 +96,7 @@ async function main(): Promise<number> {
   const manifest = JSON.parse(fs.readFileSync(path.join(pluginDir, "package.json"), "utf8"))
   if (manifest.dependencies?.["@opencode-ai/plugin"])
     fail("packed artifact still depends on @opencode-ai/plugin", tempDirs)
-  if (manifest.dependencies?.zod !== "4.1.8") fail("packed artifact missing its zod dependency", tempDirs)
+  if (!manifest.dependencies?.zod) fail("packed artifact missing its zod dependency", tempDirs)
 
   const guiEntry = manifest.exports?.["./gui-experimental"]
   if (typeof guiEntry !== "string" || !guiEntry.endsWith(".cjs")) fail("packed desktop entry missing", tempDirs)

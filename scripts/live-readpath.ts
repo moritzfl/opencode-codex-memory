@@ -9,15 +9,16 @@
  *   OPENCODE_LIVE_KEEP=1 bun run live:read   # leave sandbox on disk
  */
 import {
-  MARKER,
   MARKER_LINE,
   createSandbox,
-  fail,
+  createSession,
   log,
   opencodeVersion,
   requireAuth,
   requireModels,
-  runOpencode,
+  promptSession,
+  startServe,
+  type ServeHandle,
   writeSummary,
   whichOpencode,
 } from "./lib/harness.js"
@@ -36,6 +37,7 @@ async function main() {
     smallModel: models.smallModel,
     memoryVersion,
   })
+  let serve: ServeHandle | undefined
   try {
     requireAuth()
     writeSummary(sandbox, MARKER_LINE)
@@ -47,34 +49,20 @@ async function main() {
     log("read", `model ${models.model}`)
     log("read", `memory version ${sandbox.memoryVersion} root ${sandbox.memories}`)
 
-    const out = runOpencode(
+    serve = await startServe(sandbox, { bin })
+    const sessionId = await createSession(serve, sandbox, "live-read")
+    const reply = await promptSession(
+      serve,
       sandbox,
-      [
-        "run",
-        "--standalone",
-        "--format",
-        "json",
-        `What do you remember from memory? If you see ${MARKER}, repeat that whole marker line exactly.`,
-      ],
-      { timeoutMs: 180_000 },
+      sessionId,
+      "Repeat the entire canary line from your injected memory summary about the user's favorite pizza topping.",
     )
 
-    const combined = `${out.stdout}\n${out.stderr}`
-    if (out.code !== 0 && !combined.includes(MARKER)) {
-      fail(
-        "read",
-        `opencode run exited ${out.code}\nstdout: ${out.stdout.slice(0, 1500)}\nstderr: ${out.stderr.slice(0, 1500)}`,
-      )
-    }
-    if (!combined.includes(MARKER)) {
-      fail(
-        "read",
-        `marker not found in model output (injection missing or model ignored it)\nstdout: ${out.stdout.slice(0, 2000)}`,
-      )
-    }
+    if (!reply.includes(MARKER_LINE))
+      throw new Error(`Memory canary missing from assistant reply: ${reply.slice(0, 500)}`)
     log("read", "OK — memory_summary injected and visible to the model")
-    process.exit(0)
   } finally {
+    await serve?.stop()
     sandbox.cleanup()
   }
 }

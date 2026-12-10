@@ -45,6 +45,7 @@ import {
   startServe,
   tail,
   waitFor,
+  waitForMemoryPlugin,
   writeSummary,
   type Sandbox,
   type ServeHandle,
@@ -291,47 +292,26 @@ async function main() {
     log("read", `serve ${serve.baseUrl}`)
     {
       const sid = await createSession(serve, sandbox, "e2e-read")
-      if (serve.v2) {
-        // Creating a session starts location activation but does not wait for its RPC.
-        await waitFor(
-          "V2 memory status RPC",
-          async () => {
-            const status = await api(
-              serve!,
-              sandbox,
-              "POST",
-              "/api/rpc/opencode-codex-memory/status",
-              { input: {} },
-              { "location[directory]": sandbox.project },
-              AbortSignal.timeout(5_000),
-            )
-            const response = status.json as {
-              type?: string
-              output?: { extractModel?: string; consolidationModel?: string }
-            } | null
-            if (response?.type === "rpc.unavailable") return false
-            if (
-              status.status !== 200 ||
-              response?.output?.extractModel !== extractModel ||
-              response.output.consolidationModel !== consolidationModel
-            ) {
-              throw new Error(`plugin options not applied: ${status.text}`)
-            }
-            return true
-          },
-          { timeoutMs: 30_000, intervalMs: 200 },
-        )
-        log("config", "OK — V2 plugin received configured model options")
+      await waitForMemoryPlugin(serve, sandbox)
+      const status = await api(serve, sandbox, "POST", "/api/rpc/opencode-codex-memory/status", { input: {} })
+      const config = (status.json as { output?: { extractModel?: string; consolidationModel?: string } })?.output
+      if (
+        status.status !== 200 ||
+        config?.extractModel !== extractModel ||
+        config.consolidationModel !== consolidationModel
+      ) {
+        throw new Error(`plugin options not applied: ${status.text}`)
       }
+      log("config", "OK — plugin received configured model options")
       const text = await promptSession(
         serve,
         sandbox,
         sid,
-        `What do you remember from memory? If you see ${MARKER}, repeat that whole marker line exactly.`,
+        "Repeat the entire canary line from your injected memory summary about the user's favorite pizza topping.",
         { timeoutMs: 300_000 },
       )
-      check(text.includes(MARKER), "read", "memory_summary visible to model")
-      if (!text.includes(MARKER)) {
+      check(text.includes(MARKER_LINE), "read", "memory_summary visible to model")
+      if (!text.includes(MARKER_LINE)) {
         console.error("model reply:", text.slice(0, 1000))
       }
     }
@@ -567,7 +547,7 @@ async function main() {
         "shadow learning came from extraction",
       )
     }
-    if (serve.v2) {
+    {
       const tools = evidence.consolidationTools()
       for (const tool of tools) {
         if (!["read", "edit", "write", "patch", "glob", "grep"].includes(tool)) {
@@ -601,7 +581,7 @@ async function main() {
         serve,
         sandbox,
         sid,
-        `Tell me about previous work in this project. Cite memory sources using the required ${serve.v2 ? "fenced memory-citation" : "<memory-citation>"} block at the end if you used memory.`,
+        "Tell me about previous work in this project. Cite memory sources using the required fenced memory-citation block at the end if you used memory.",
         { timeoutMs: 180_000 },
       )
       await sleep(2000)
@@ -639,7 +619,6 @@ async function main() {
       await serve.stop()
       const configFile = path.join(sandbox.configHome, "opencode/opencode.json")
       const config = JSON.parse(fs.readFileSync(configFile, "utf8"))
-      config.plugin[0][1].version = "v2"
       config.plugins[0].options.version = "v2"
       fs.writeFileSync(configFile, JSON.stringify(config, null, 2))
       serve = await startServe(sandbox)
@@ -650,10 +629,7 @@ async function main() {
         serve,
         sandbox,
         freshId,
-        "What did we work on in previous sessions in this project? Use memory tools to check a relevant recap, recall a specific implementation decision, and cite the recap you read." +
-          (serve.v2
-            ? " Include the recap's session_id on the sessions: line of the fenced memory-citation block."
-            : ""),
+        "What did we work on in previous sessions in this project? Use memory tools to check a relevant recap, recall a specific implementation decision, and cite the recap you read. Include the recap's session_id on the sessions: line of the fenced memory-citation block.",
         { timeoutMs: 180_000 },
       )
       check(
@@ -680,7 +656,7 @@ async function main() {
       )
       // OpenCode 2 keeps the citation block, but session.wait does not wait for
       // plugin event subscribers.
-      const citedIds = new Set(serve.v2 ? extractCitedSessionIds(reply) : usageBefore.keys())
+      const citedIds = new Set(extractCitedSessionIds(reply))
       if (![...citedIds].some((id) => usageBefore.has(id))) {
         throw new Error("cutover reply did not cite a stored V2 recap")
       }
@@ -694,7 +670,7 @@ async function main() {
         { timeoutMs: 10_000, intervalMs: 100 },
       )
       log("cutover", "OK — V2 recap citation credited to V2")
-      if (serve.v2) {
+      {
         const status = await api(
           serve,
           sandbox,
@@ -714,8 +690,8 @@ async function main() {
       }
     }
 
-    // Oversize is valid on disk. Exercise the bounded native read path on both
-    // hosts after V2 learning/cutover, then restore the consolidated artifact.
+    // Oversize is valid on disk. Exercise the bounded read path after V2
+    // learning/cutover, then restore the consolidated artifact.
     if (sandbox.memoryVersion === "v2" || args.dualWrite) {
       const target = sandbox.memoryVersion === "v2" ? sandbox : shadow
       const file = path.join(target.memories, "memory_summary.md")
@@ -793,36 +769,17 @@ async function main() {
         log("reset", `warning: phase2 still ${phase2Job(sandbox)?.status ?? "missing"} before reset attempt`)
       })
 
-      let resetReply: string
-      if (serve.v2) {
-        // V2 exposes reset through the panel RPC, never as a model tool.
-        const reset = await api(
-          serve,
-          sandbox,
-          "POST",
-          "/api/rpc/opencode-codex-memory/resetMemory",
-          {
-            input: { confirm: true },
-          },
-          { "location[directory]": sandbox.project },
-        )
-        const result = (reset.json as { output?: { ok?: boolean; message?: string } })?.output
-        resetReply = result?.message ?? reset.text
-        check(reset.status === 200 && result?.ok === true, "reset", `panel reset: ${resetReply}`)
-      } else {
-        const sid = await createSession(serve, sandbox, "e2e-reset")
-        const approval = `I explicitly approve resetting both disposable test memory stores under ${sandbox.opencodeData}. These are isolated test data, not my normal memory. Call memory_reset with confirm=true now. After the tool returns, reply RESET_DONE.`
-        resetReply = await promptSession(serve, sandbox, sid, approval, { timeoutMs: 180_000 })
-        // One retry after an in-flight refusal or an extra model confirmation.
-        const refused = /consolidation is currently running|Reset refused|Reset aborted/i.test(resetReply)
-        if (refused || targets.some((target) => stage1Rows(target).length > 0)) {
-          log("reset", "reset not completed — confirming approval and retrying once")
-          if (refused) await sleep(15_000)
-          resetReply = await promptSession(serve, sandbox, sid, `Yes, I confirm that approval. ${approval}`, {
-            timeoutMs: 180_000,
-          })
-        }
-      }
+      const reset = await api(
+        serve,
+        sandbox,
+        "POST",
+        "/api/rpc/opencode-codex-memory/resetMemory",
+        { input: { confirm: true } },
+        { "location[directory]": sandbox.project },
+      )
+      const result = (reset.json as { output?: { ok?: boolean; message?: string } })?.output
+      const resetReply = result?.message ?? reset.text
+      check(reset.status === 200 && result?.ok === true, "reset", `panel reset: ${resetReply}`)
       await sleep(1000)
       const left = fs.existsSync(sandbox.memories)
         ? fs.readdirSync(sandbox.memories).filter((n) => n !== "." && n !== "..")

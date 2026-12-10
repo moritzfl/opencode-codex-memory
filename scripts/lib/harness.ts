@@ -2,7 +2,7 @@
  * Shared XDG sandbox + opencode serve helpers for live integration tests.
  * Never touches the real ~/.local/share/opencode or ~/.config/opencode trees.
  */
-import { spawn, spawnSync, type ChildProcess } from "child_process"
+import { spawn, type ChildProcess } from "child_process"
 import fs from "fs"
 import net from "net"
 import os from "os"
@@ -38,8 +38,6 @@ export type ServeHandle = {
   port: number
   stop: () => Promise<void>
   logPath: string
-  /** OpenCode 2.x HTTP API (`/api/session`, prompt+wait). */
-  v2: boolean
 }
 
 export function repoRoot(): string {
@@ -203,12 +201,14 @@ export function createSandbox(opts: CreateSandboxOpts = {}): Sandbox {
     config.providers = liveProviderConfig(live)
     // Permission grants belong to the interactive agent only. Global grants
     // can override the memory helpers' deny-first file-tool sandbox on V2.
-    config.agent = { build: { permission: { "*": "allow" } } }
+    config.agents = {
+      ...(config.agents as object),
+      build: { permissions: [{ action: "*", resource: "*", effect: "allow" }] },
+    }
   }
 
-  // Both hosts load one explicitly configured package directory. OpenCode
-  // 2.0.9 rejects configured files; auto-discovered files load without these
-  // options. Keep this outside plugins/ so discovery cannot win the identity.
+  // Keep the configured package outside plugins/ so auto-discovery cannot
+  // load it without options.
   const pluginDir = path.join(project, ".opencode", "memory-plugin")
   const pluginFileUrl = pathToFileURL(opts.bare ? repoRoot() : pluginDir).href
   if (!opts.bare) {
@@ -226,17 +226,9 @@ export function createSandbox(opts: CreateSandboxOpts = {}): Sandbox {
       path.join(pluginDir, "index.js"),
       `export { default } from ${JSON.stringify(path.join(repoRoot(), "dist", "src", "index.js"))}\n`,
     )
-    config.plugin = [[pluginFileUrl, pluginOptions]]
     config.plugins = [{ package: pluginDir, options: pluginOptions }]
   }
   fs.writeFileSync(path.join(configHome, "opencode", "opencode.json"), JSON.stringify(config, null, 2) + "\n")
-  if (live) {
-    fs.writeFileSync(
-      path.join(opencodeData, "auth.json"),
-      `${JSON.stringify({ live: { type: "api", key: live.apiKey } }, null, 2)}\n`,
-    )
-  }
-
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     XDG_DATA_HOME: dataHome,
@@ -476,7 +468,6 @@ export async function startServe(
 ): Promise<ServeHandle> {
   ensureBuilt()
   const bin = opts.bin ?? whichOpencode()
-  const v2 = true
   const port = opts.port ?? (await freePort())
   const logPath = path.join(sandbox.root, "serve.log")
   const extraArgs = opts.extraArgs ?? []
@@ -489,7 +480,6 @@ export async function startServe(
     baseUrl,
     port,
     logPath,
-    v2,
     stop: async () => {
       await stopChild(child)
     },
@@ -564,17 +554,50 @@ function unwrapData(json: unknown): unknown {
 }
 
 export async function createSession(serve: ServeHandle, sandbox: Sandbox, title: string): Promise<string> {
-  const res = serve.v2
-    ? await api(serve, sandbox, "POST", "/api/session", {
-        title,
-        location: { directory: sandbox.project },
-      })
-    : await api(serve, sandbox, "POST", "/session", { title })
+  const res = await api(serve, sandbox, "POST", "/api/session", {
+    title,
+    location: { directory: sandbox.project },
+  })
   if (res.status >= 300) throw new Error(`createSession failed: ${res.status} ${res.text}`)
   const data = unwrapData(res.json) as { id?: string } | null
   const id = data?.id ?? (res.json as { id?: string } | null)?.id
   if (!id) throw new Error(`createSession: no id in ${res.text}`)
   return id
+}
+
+export async function waitForMemoryPlugin(
+  serve: ServeHandle,
+  sandbox: Sandbox,
+): Promise<{
+  tui?: boolean
+  gui?: boolean
+}> {
+  return waitFor(
+    "memory plugin activation",
+    async () => {
+      const response = await api(
+        serve,
+        sandbox,
+        "GET",
+        "/api/plugin",
+        undefined,
+        {},
+        AbortSignal.timeout(10_000),
+      ).catch((error) => {
+        if (error?.name === "TimeoutError") return undefined
+        throw error
+      })
+      if (!response) return false
+      if (response.status !== 200) throw new Error(`plugin list failed: ${response.text}`)
+      const rows = response.json as {
+        data?: { id: string; state: { status: string }; features?: { tui?: boolean; gui?: boolean } }[]
+      }
+      const plugin = rows?.data?.find((row) => row.id === "opencode-codex-memory")
+      if (plugin?.state.status === "failed") throw new Error(`memory plugin failed: ${JSON.stringify(plugin.state)}`)
+      return plugin?.state.status === "active" ? (plugin.features ?? {}) : false
+    },
+    { timeoutMs: 45_000, intervalMs: 250 },
+  )
 }
 
 export async function promptSession(
@@ -585,52 +608,13 @@ export async function promptSession(
   opts: { agent?: string; timeoutMs?: number } = {},
 ): Promise<string> {
   const timeoutMs = opts.timeoutMs ?? 180_000
-  if (serve.v2) return promptSessionV2(serve, sandbox, sessionId, text, timeoutMs, opts.agent)
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    const url = new URL(`/session/${sessionId}/message`, serve.baseUrl)
-    url.searchParams.set("directory", sandbox.project)
-    const res = await fetch(url, {
-      method: "POST",
-      signal: controller.signal,
-      headers: {
-        ...basicAuth(sandbox),
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        ...(opts.agent ? { agent: opts.agent } : {}),
-        parts: [{ type: "text", text }],
-      }),
-    })
-    const body = await res.text()
-    if (!res.ok) throw new Error(`prompt failed: ${res.status} ${body.slice(0, 500)}`)
-    return extractAssistantText(body)
-  } catch (e) {
-    if (e instanceof Error && (e.name === "AbortError" || e.name === "TimeoutError")) {
-      throw new Error(`prompt timed out after ${timeoutMs}ms`)
-    }
-    throw e
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-async function promptSessionV2(
-  serve: ServeHandle,
-  sandbox: Sandbox,
-  sessionId: string,
-  text: string,
-  timeoutMs: number,
-  agent?: string,
-): Promise<string> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
     const request = (method: string, route: string, body?: unknown, query = {}) =>
       api(serve, sandbox, method, route, body, query, controller.signal)
-    if (agent) {
-      const switched = await request("POST", `/api/session/${sessionId}/agent`, { agent })
+    if (opts.agent) {
+      const switched = await request("POST", `/api/session/${sessionId}/agent`, { agent: opts.agent })
       if (switched.status >= 300) throw new Error(`switchAgent failed: ${switched.status} ${switched.text}`)
     }
     const prompted = await request("POST", `/api/session/${sessionId}/prompt`, { text })
@@ -675,48 +659,6 @@ export function completedV2Reply(json: unknown, promptID: string): string {
     .filter((p: any) => p.type === "text")
     .map((p: any) => p.text)
     .join("\n")
-}
-
-function extractAssistantText(body: string): string {
-  try {
-    const j = JSON.parse(body) as {
-      parts?: Array<{ type?: string; text?: string }>
-      info?: { role?: string }
-    }
-    // POST /message returns { info, parts } for the assistant turn.
-    if (Array.isArray(j.parts)) {
-      return j.parts
-        .filter((p) => p.type === "text" && typeof p.text === "string")
-        .map((p) => p.text!)
-        .join("\n")
-    }
-  } catch {
-    // fall through
-  }
-  return body
-}
-
-export function runOpencode(
-  sandbox: Sandbox,
-  args: string[],
-  opts: { timeoutMs?: number; cwd?: string } = {},
-): { stdout: string; stderr: string; code: number } {
-  ensureBuilt()
-  const bin = whichOpencode()
-  const cwd = opts.cwd ?? sandbox.project
-  const result = spawnSync(bin, args, {
-    cwd,
-    // OpenCode 2 `run` takes its directory from PWD, not the spawn cwd; an
-    // inherited PWD would point the session at the caller's checkout.
-    env: { ...sandbox.env, PWD: cwd },
-    encoding: "utf8",
-    timeout: opts.timeoutMs ?? 120_000,
-  })
-  return {
-    stdout: result.stdout ?? "",
-    stderr: result.stderr ?? "",
-    code: result.status ?? 1,
-  }
 }
 
 export function openSandboxDb(dbPath: string): Database {
@@ -820,16 +762,17 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms))
 }
 
-export async function waitFor(
+export async function waitFor<T>(
   label: string,
-  fn: () => boolean | Promise<boolean>,
+  fn: () => T | false | Promise<T | false>,
   opts: { timeoutMs?: number; intervalMs?: number } = {},
-): Promise<void> {
+): Promise<T> {
   const timeoutMs = opts.timeoutMs ?? 300_000
   const intervalMs = opts.intervalMs ?? 2_000
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
-    if (await fn()) return
+    const result = await fn()
+    if (result !== false) return result
     await sleep(intervalMs)
   }
   throw new Error(`timeout waiting for ${label} after ${timeoutMs}ms`)
@@ -846,9 +789,4 @@ export function tail(file: string, lines = 30): string {
 
 export function log(step: string, msg: string): void {
   console.log(`[${step}] ${msg}`)
-}
-
-export function fail(step: string, msg: string): never {
-  console.error(`[${step}] FAIL — ${msg}`)
-  process.exit(1)
 }

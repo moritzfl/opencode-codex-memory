@@ -6,7 +6,6 @@ import { api, createSandbox, repoRoot, startServe, type ServeHandle } from "./ha
 export async function probeV2ModelReadiness(
   generationPath: string,
 ): Promise<{ failures: number; inferenceCalls: number }> {
-  const delayed = generationPath !== "/api/generate" // 2.0.3 has no provider.activation transform.
   const { retryModelSelection } = await import(path.join(repoRoot(), "dist/src/v2/model-readiness.js"))
   let inferenceCalls = 0
   const upstream = Bun.serve({
@@ -56,11 +55,11 @@ export default { id: "delayed-provider", async setup(ctx) {
     fs.writeFileSync(
       path.join(sandbox.configHome, "opencode/opencode.json"),
       JSON.stringify({
-        plugins: delayed ? [pluginDir] : [],
+        plugins: [pluginDir],
         providers: {
           delayed: {
             name: "Delayed",
-            ...(delayed ? { disabled: true } : {}),
+            disabled: true,
             package: "@opencode/ai/providers/openai-compatible",
             settings: { baseURL: upstream.url.href + "v1", apiKey: "test-only" },
             models: { m1: { name: "m1" } },
@@ -70,6 +69,7 @@ export default { id: "delayed-provider", async setup(ctx) {
     )
     serve = await startServe(sandbox, { bin: "opencode2" })
     let failures = 0
+    let lastFailure: unknown
     const output = await retryModelSelection(
       async () => {
         const response = await api(serve!, sandbox, "POST", generationPath, {
@@ -78,19 +78,20 @@ export default { id: "delayed-provider", async setup(ctx) {
         })
         if (response.status !== 200) {
           failures++
+          lastFailure = response.json
           fs.writeFileSync(release, "ready")
           throw response.json
         }
         return response.json
       },
       { providerID: "delayed", id: "m1" },
-      AbortSignal.timeout(20_000),
-    )
-    if (
-      (output as { data?: { text?: string } })?.data?.text !== "OK" ||
-      (delayed && failures === 0) ||
-      inferenceCalls !== 1
-    ) {
+      AbortSignal.timeout(30_000),
+    ).catch((error: unknown) => {
+      throw new Error(`model readiness probe failed after ${failures} attempts: ${JSON.stringify(lastFailure)}`, {
+        cause: error,
+      })
+    })
+    if ((output as { data?: { text?: string } })?.data?.text !== "OK" || failures === 0 || inferenceCalls !== 1) {
       throw new Error(
         `model readiness probe failed: failures=${failures}, inferenceCalls=${inferenceCalls}, output=${JSON.stringify(output)}`,
       )

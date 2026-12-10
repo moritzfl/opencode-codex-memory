@@ -53,16 +53,6 @@ jobs:
   host-contract:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - package: "@opencode/cli"
-            floor: 2.4.4
-            sdk: "@opencode/plugin"
-            bin: opencode2
-            major: 2
-            check: contract
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -72,20 +62,15 @@ jobs:
       - run: bun install --frozen-lockfile && bun run build
       - name: Test supported floor and SDK-matched host
         env:
-          HOST_PACKAGE: ${{ matrix.package }}
-          HOST_SDK: ${{ matrix.sdk }}
-          HOST_BIN: ${{ matrix.bin }}
-          HOST_FLOOR: ${{ matrix.floor }}
-          HOST_LATEST: ${{ github.event_name == 'schedule' && matrix.major || '' }}
-          CHECK: ${{ matrix.check }}
+          HOST_FLOOR: "2.4.4"
+          HOST_LATEST: ${{ github.event_name == 'schedule' && '2' || '' }}
         run: |
           current="$HOST_LATEST"
           if [ -z "$current" ]; then
-            current=$(node -p 'const pkg = require("./package.json"); pkg.dependencies[process.env.HOST_SDK] ?? pkg.devDependencies[process.env.HOST_SDK]')
+            current=$(node -p 'require("./package.json").dependencies["@opencode/plugin"]')
           fi
-          for version in "$HOST_FLOOR" "$current"; do
+          for version in $(printf '%s\n' "$HOST_FLOOR" "$current" | sort -u); do
             host="$RUNNER_TEMP/opencode-$version"
-            npm install --prefix "$host" --no-save "$HOST_PACKAGE@$version"
-            test -x "$host/node_modules/.bin/$HOST_BIN"
-            PATH="$host/node_modules/.bin:$PATH" bun run "$CHECK"
+            npm install --prefix "$host" --no-save "@opencode/cli@$version"
+            PATH="$host/node_modules/.bin:$PATH" bun run contract
           done

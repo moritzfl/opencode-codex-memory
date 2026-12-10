@@ -19,7 +19,15 @@ import fs from "fs"
 import os from "os"
 import path from "path"
 import { $ } from "bun"
-import { api, basicAuth, createSandbox, startServe, type ServeHandle } from "./lib/harness.js"
+import {
+  api,
+  basicAuth,
+  createSandbox,
+  createSession,
+  startServe,
+  waitForMemoryPlugin,
+  type ServeHandle,
+} from "./lib/harness.js"
 import { installFilePermissionProbe, probeFilePermissions } from "./lib/v2-file-permission-probe.js"
 import { probeV2ModelReadiness } from "./lib/v2-model-readiness-probe.js"
 
@@ -80,6 +88,7 @@ const REQUIRED_OPS: { name: string; ids: string[] }[] = [
   { name: "session.switchModel", ids: ["session.switchModel", "v2.session.switchModel"] },
   { name: "session.interrupt", ids: ["session.interrupt", "v2.session.interrupt"] },
   { name: "session.update", ids: ["session.update", "v2.session.update"] },
+  { name: "session.fork", ids: ["session.fork", "v2.session.fork"] },
   { name: "session.list", ids: ["session.list", "v2.session.list"] },
   { name: "vcs.get", ids: ["vcs.get", "v2.vcs.get"] },
   { name: "session.remove", ids: ["session.remove", "v2.session.remove"] },
@@ -91,6 +100,67 @@ const REQUIRED_OPS: { name: string; ids: string[] }[] = [
   { name: "event.subscribe", ids: ["event.subscribe", "v2.event.subscribe"] },
   { name: "model.list", ids: ["model.list", "v2.model.list"] },
 ]
+
+async function checkInstalledHost(directory: string): Promise<void> {
+  const sandbox = createSandbox({ bare: true, memoryVersion: "v2" })
+  let serve: ServeHandle | undefined
+  try {
+    const configPath = path.join(sandbox.configHome, "opencode/opencode.json")
+    fs.writeFileSync(
+      configPath,
+      JSON.stringify({ plugins: [{ package: directory, options: { generate_memories: false, version: "v2" } }] }),
+    )
+    serve = await startServe(sandbox, { bin: "opencode2" })
+    const id = await createSession(serve, sandbox, "packed-plugin-contract")
+    const features = await waitForMemoryPlugin(serve, sandbox)
+    note(features.tui === true && features.gui === true, "packed TUI and GUI entries discovered by OpenCode")
+    const rpc = (method: string, input: unknown) =>
+      api(
+        serve!,
+        sandbox,
+        "POST",
+        `/api/rpc/opencode-codex-memory/${method}`,
+        { input },
+        {},
+        AbortSignal.timeout(10_000),
+      )
+
+    const status = await rpc("status", { sessionID: id })
+    const state = (status.json as { output?: { version?: string; activity?: string; memoryRoot?: string } })?.output
+    note(
+      status.status === 200 &&
+        state?.version === "v2" &&
+        state.activity === "read_only" &&
+        state.memoryRoot === sandbox.memories,
+      `packed plugin serves isolated V2 status${status.status === 200 ? "" : `: ${status.text}`}`,
+    )
+    const initial = await api(serve, sandbox, "GET", `/api/session/${id}`)
+    note(!(initial.json as { data?: { metadata?: object } }).data?.metadata, "status does not stamp session routing")
+
+    const saved = await rpc("saveNote", { sessionID: id, expectedVersion: "v2", note: "Packed contract note" })
+    note(saved.status === 200, `packed plugin saves into V2${saved.status === 200 ? "" : `: ${saved.text}`}`)
+    const mode = await rpc("setSessionMode", { sessionID: id, mode: "disabled" })
+    note(
+      mode.status === 200 && (mode.json as { output?: { ok?: boolean } }).output?.ok === true,
+      "packed plugin sets session learning mode",
+    )
+
+    // Forks require history. Native shell output gives the disposable session
+    // one durable message without any provider or credentials.
+    const shell = await api(serve, sandbox, "POST", `/api/session/${id}/shell`, { command: "echo packed-contract" })
+    if (shell.status >= 300) throw new Error(`session history probe failed: ${shell.text}`)
+    const fork = await api(serve, sandbox, "POST", `/api/session/${id}/fork`, {})
+    const forkID = (fork.json as { data?: { id?: string } }).data?.id
+    if (!forkID) throw new Error(`session fork failed: ${fork.text}`)
+    const child = await api(serve, sandbox, "GET", `/api/session/${forkID}`)
+    const routing = (child.json as { data?: { metadata?: { ocm?: { version?: string; mode?: string } } } }).data
+      ?.metadata?.ocm
+    note(routing?.version === "v2" && routing.mode === "disabled", "OpenCode fork inherits packed plugin routing")
+  } finally {
+    await serve?.stop()
+    sandbox.cleanup()
+  }
+}
 
 async function main(): Promise<void> {
   // --- binary ---
@@ -378,6 +448,7 @@ async function main(): Promise<void> {
             loaded.code === 0,
             `packed V2 artifact loads from its declared dependencies${loaded.code === 0 ? "" : `: ${(loaded.stderr || loaded.stdout).slice(-1000)}`}`,
           )
+          if (loaded.code === 0) await checkInstalledHost(path.join(v2Install, "node_modules", "opencode-codex-memory"))
         }
         fs.rmSync(v2Install, { recursive: true, force: true })
       }
