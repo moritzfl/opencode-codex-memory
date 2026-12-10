@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - HTTP 402 and exhausted API budgets count as provider capacity, so they no
   longer use up extraction retries or appear as extraction failures.
   Diagnostic details include when the failure happened.
+- The Memory panel calls a retry that is waiting for eligible conversations
+  “waiting to retry” instead of “failed”.
 
 ## [0.14.0] - 2026-12-04
 

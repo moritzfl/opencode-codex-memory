@@ -639,6 +639,31 @@ describe("v2 setup", () => {
     }
   })
 
+  it("calls a queue-gated retry waiting instead of failed", async () => {
+    const f = fakeCtx()
+    const cleanup = await setup(f.ctx)
+    try {
+      const store = new MemoryStore()
+      const [claim] = store.claimStage1Jobs([{ id: "ses_waiting", updated_at: Date.now() }])
+      store.markStage1Failed(claim!.sessionId, claim!.ownershipToken, "temporary failure")
+      openDb().prepare("UPDATE memory_jobs SET retry_at=1 WHERE job_key=?").run(claim!.sessionId)
+
+      const snapshot = parseMemoryStatus(await f.rpcHandlers.status())
+      const message = memoryMessages(
+        { ...snapshot, extractionQueue: { ready: 0, waitingForIdle: 1, unavailable: 0 } },
+        Date.now(),
+      )[0]
+      expect(message).toMatchObject({
+        title: "Extraction waiting to retry",
+        retryPhases: ["extraction"],
+      })
+      expect(message.warning).toBe(false)
+      expect(message.retryBlockedReason).toContain("0 ready to retry")
+    } finally {
+      await cleanup?.()
+    }
+  })
+
   it("keeps an affected conversation available even when due jobs fill recent errors", async () => {
     const f = fakeCtx({ dual_write: true })
     const cleanup = await setup(f.ctx)

@@ -84,6 +84,7 @@ function noticeMessage(
   now: number,
   offersRetry: boolean,
   retryBlockedReason: string | undefined,
+  queueGated: boolean,
   status: MemoryStatus,
   sessionID?: string,
 ): MemoryMessage {
@@ -138,15 +139,18 @@ function noticeMessage(
         extraction ? "extraction" : "consolidation",
       )
       const times = details.map((notice) => notice.retryAt ?? 0)
-      const waiting = times.every((time) => time > now)
+      const waiting = queueGated || times.every((time) => time > now)
       const retry = retryDescription(times, now)
       return {
-        title:
-          recovery || retryBlockedReason
-            ? `${phase} failed`
-            : waiting
-              ? `${phase} waiting to retry`
-              : `${phase} can retry`,
+        title: recovery
+          ? `${phase} failed`
+          : queueGated
+            ? `${phase} waiting to retry`
+            : retryBlockedReason
+              ? `${phase} failed`
+              : waiting
+                ? `${phase} waiting to retry`
+                : `${phase} can retry`,
         description: [
           recovery?.description ??
             (extraction ? "Learning from some sessions failed." : "The last memory update failed."),
@@ -241,8 +245,9 @@ export function memoryMessages(status: MemoryStatus, now: number, sessionID?: st
     }
     const offersRetry = retryPhases.length > 0
     const queue = retryPhases.includes("extraction") ? status.extractionQueue : undefined
+    const queueGated = !retryBlockedReason && !!queue && !queue.ready
     const blocked = retryBlockedReason ?? (queue && !queue.ready ? extractionQueueText(queue) : undefined)
-    const message = noticeMessage(kind, notices, now, offersRetry, blocked, status, sessionID)
+    const message = noticeMessage(kind, notices, now, offersRetry, blocked, queueGated, status, sessionID)
     return [
       {
         ...message,
