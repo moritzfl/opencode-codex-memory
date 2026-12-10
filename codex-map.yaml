@@ -18,10 +18,9 @@
 #   read-path, or job-level partitioning. See consolidation.md mapping note.
 
 # codex commit this map was last verified against.
-codex_ref: 42c3109a4ca523391f6e78d705031068bfab1b23
+codex_ref: 3192d64f37e6c82192a26289a971af934ac2e0e7
 codex_ref_date: 2026-12-10
-# Latest audit: No port needed. Native questions already preserve the evidence
-# covered by #65952; isomorphic-git already ignores replacement refs (#66686).
+# Latest audit: No changes in watched memory paths since the previous audit.
 
 # Upstream directories/files to watch for ANY change since codex_ref.
 # The drift script diffs these path prefixes between codex_ref..HEAD.
