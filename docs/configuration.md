@@ -8,16 +8,9 @@ and off.
 
 ## Where to put options
 
-OpenCode 2.4.4 or newer is required. Earlier 2.x releases lack host session
-metadata, VCS branch lookup, and provider service-tier options.
-
-Edit the plugin entry in your global `~/.config/opencode/opencode.jsonc` or
-`opencode.json`. These examples change the idle threshold to two hours.
-Merge the change into your existing entry rather than adding the plugin twice.
-
-### OpenCode 2.x
-
-Options go inside the plugin object's `options` field:
+OpenCode 2.4.4 or newer is required. Edit the existing plugin entry in your
+global `~/.config/opencode/opencode.jsonc` or `opencode.json`. Put options
+inside its `options` object. This example changes the idle threshold to two hours:
 
 ```jsonc
 {
@@ -38,8 +31,8 @@ object**, not at the top level of OpenCode's config.
 
 ### Apply and verify changes
 
-Save the global config; the server watches it. OpenCode 2.4.4 reloads on save
-but has no `reload` command. Run `opencode reload` only on hosts that offer it.
+Save the global config; the server watches it. If changes are not visible,
+run `opencode reload` against the server you use.
 
 Ask the agent to run `memory_inspect`. It reports effective values after
 parsing, numeric clamping, and fallback, plus warnings about malformed or
@@ -65,20 +58,20 @@ with `provider/model` IDs available in your OpenCode setup:
 }
 ```
 
-If unset, consolidation uses your configured OpenCode `model` when available.
-On OpenCode 2, extraction uses the host's default for text generation; configure
-its provider globally so the shared service can resolve it.
+When no model is set, consolidation uses your configured OpenCode `model`
+when available. Extraction uses OpenCode's default for text generation.
+Configure the extraction provider globally so the shared service can resolve it.
 
 ### Backup models
 
-On OpenCode 2, either option also accepts a comma-separated list of models.
+Either option also accepts a comma-separated list of models.
 They are tried in order, and the next model takes over when one fails, for
 example because its quota is used up:
 
 ```json
 {
-  "extract_model": "github-copilot/auto, opencode-go/deepseek-v4.1-flash",
-  "consolidation_model": "github-copilot/auto, mistral-vibe/mistral-medium-latest"
+  "extract_model": "primary/extraction-model, backup/extraction-model",
+  "consolidation_model": "primary/consolidation-model, backup/consolidation-model"
 }
 ```
 
@@ -95,18 +88,16 @@ under `provider_capacity_backoff`.
 
 ### Service tier
 
-On OpenCode 2.4.4 or newer, `consolidation_service_tier` forwards a provider
-service tier for the consolidation request only. The value is provider-specific
-(for example `priority` or `flex`); the provider ignores tiers it does not
-support. Leave it unset to use the host or provider default.
+`consolidation_service_tier` forwards a provider service tier for consolidation.
+Use a value your provider supports, such as `priority` or `flex`. Unsupported
+values can be ignored or rejected, depending on the provider. Leave it unset
+to use the host or provider default.
 
 ```json
 {
   "consolidation_service_tier": "priority"
 }
 ```
-
-This mirrors Codex's `consolidation_service_tier`; extraction is unaffected.
 
 The plugin requests low reasoning effort for extraction and medium for
 consolidation when supported. Full fallback rules are in the
@@ -162,10 +153,10 @@ cooldown; sessions must still meet extraction eligibility rules.
 
 ## Storage and integrations
 
-OpenCode shares one memory pipeline per process. Configure the same memory
-home and plugin options for all simultaneously open locations, preferably in
-global configuration. A conflicting location fails setup without changing the
-running pipeline.
+OpenCode shares the plugin configuration and active memory writers across
+locations in the same server process. Set `home` and other plugin options
+globally so locations agree. A conflicting location fails setup without
+changing the active writers.
 
 | Option          | Default                                | Details                                                                                                                                                                                                |
 | --------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

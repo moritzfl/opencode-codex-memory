@@ -40,7 +40,8 @@ runtime. Those are fine **only** when they are deliberate and recorded as a
    ```
 
    If upstream moved since `codex_ref`, port the change intentionally (or
-   record a deliberate divergence), then bump `codex_ref` / `codex_ref_date`.
+   record a deliberate divergence), then bump `codex_ref` / `codex_ref_date`
+   and replace the audit note as described in [`AGENTS.md`](AGENTS.md#staying-aligned-with-codex).
 
    Skip this step for pure plugin/host fixes that have no codex counterpart
    (opencode integration, packaging, host API adapters, tooling, docs-only,
@@ -66,10 +67,11 @@ bun run contract # requires opencode2 on PATH
 GitHub Actions runs formatting, typecheck, tests, build, smoke and the isolated
 OpenCode 2 contract on every PR to `main`. Windows CI also runs
 `npm pack --dry-run` to exercise the build and smoke test under native Windows.
-The OpenCode 2 contract boots the installed tarball and checks Desktop entry
-discovery on hosts that support it. The weekly job checks the latest release
-within each major in place of the SDK-matched version. Credentialed `live:*`
-checks stay manual.
+The host contract boots the installed tarball and checks TUI and Desktop
+entry discovery, permissions, and routing through a fork. CI tests the
+minimum supported OpenCode and the SDK-matched release, or the latest
+OpenCode 2 release in place of the SDK match in the weekly run. Credentialed
+`live:*` checks stay manual.
 
 Apply formatting with `bun run format` (Prettier). Prompt templates under
 `src/templates/` are intentionally excluded; see `.prettierignore`.
@@ -91,6 +93,8 @@ No API key? Use the local OpenAI-compatible proxy in
 cp .env.example .env   # then fill in key + endpoint + model
 bun run live:read      # system-prompt injection only
 bun run live:e2e       # full write pipeline (Phase 1 + 2 + closed loop)
+bun run live:e2e --dual-write # both memory stores, including a V1-to-V2 cutover
+bun run live:e2e --version v2 # Memory V2 only
 ```
 
 - Store/DB tests use a temp root via `OPENCODE_CODEX_MEMORY_TEST_ROOT`.

@@ -18,9 +18,9 @@ Memory takes time to build:
    files used for recall. It normally has a six-hour cooldown.
 4. Later model requests receive the updated summary automatically.
 
-The pipeline runs while OpenCode is running, triggered by conversation
-activity and idle events. It is not a separate scheduled service that keeps
-learning after OpenCode stops. See [Configuration](configuration.md#frequency-and-retention)
+The pipeline runs during conversation activity, including when a turn
+finishes. Passing the idle threshold makes a conversation eligible; it does
+not start a timer. See [Configuration](configuration.md#frequency-and-retention)
 to adjust the thresholds.
 
 ## Recall past work
@@ -74,7 +74,7 @@ the command palette. The panel works with both memory implementations and
 refreshes while open. Because memory is global, work from another window can
 appear here too.
 
-- **Desktop (2.4.2 or newer):** Click **Memory** above the composer, or add the
+- **Desktop:** Click **Memory** above the composer, or add the
   **Memory** tab from the side panel’s **+** menu. Narrow windows open Memory
   in its own view. Configure the plugin globally in `opencode.json(c)` so
   Desktop can load its GUI. The panel appears in sessions on Desktop’s own
@@ -87,6 +87,7 @@ The panel opens to **Library**. In a conversation, **Learn from this
 conversation** stays at the top of every view. Click its switch, or press
 `l` in the terminal, to change just that conversation. The preference is
 saved across restarts. If global learning is paused, the header says so.
+A fork inherits the parent conversation's memory version and learning state.
 
 | View         | Use it to…                                                                 |
 | ------------ | -------------------------------------------------------------------------- |

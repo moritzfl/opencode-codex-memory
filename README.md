@@ -27,8 +27,8 @@ to your existing global `~/.config/opencode/opencode.jsonc` or `opencode.json`
 
 **OpenCode 2.x** (2.4.4 or newer)
 
-This release uses host session metadata, VCS branch hints, and provider
-service-tier options, so OpenCode 2.4.4 is the minimum supported host.
+Already using the plugin on an older host? See
+[Upgrading to 1.0](./docs/troubleshooting.md#upgrading-to-10).
 
 ```jsonc
 {
@@ -45,9 +45,9 @@ if the plugin doesn't appear.
 Start a conversation and ask **“Check my memory status.”** The agent can run
 `memory_inspect` to show progress and any warnings.
 [**`/memory-inspect`**](./docs/usage.md#memory-panel) opens your memory library
-in the OpenCode 2 terminal UI and in OpenCode Desktop 2.4.2 or later. Find a
-saved note or revisit a conversation recap. Memory V1 includes a handbook and
-learned skills; Memory V2 keeps learned guidance in its summary. The current
+in the terminal UI and OpenCode Desktop. Find a saved note or revisit a
+conversation recap. Memory V1 includes a handbook and learned skills;
+Memory V2 keeps learned guidance in its summary. The current
 conversation’s learning switch stays in reach; diagnostics live in **Activity**.
 Both memory versions work on OpenCode 2.
 

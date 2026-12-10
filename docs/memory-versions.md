@@ -53,8 +53,9 @@ one or both versions learn in the background:
 This table assumes `generate_memories: true`. A conversation normally records
 its version on the first prompt; saving a note from it can select its store
 earlier. Its summary, retrieval tools, explicit notes, and citations keep
-using that workspace across restarts. **Start a new conversation after
-switching versions** to use the new default.
+using that workspace across restarts. Forks inherit the parent conversation's
+selection and learning state. **Start a new conversation after switching
+versions** to use the new default.
 
 Browsing or searching in [Library](usage.md#memory-panel) does not lock in
 a version, and `memory_inspect` only reports the selection. The label beside

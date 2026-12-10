@@ -14,7 +14,7 @@ macOS, Linux, and Windows.
 
 ```text
 ~/.local/share/opencode/
-├── memory.db                    # Memory V1 jobs/extracts + session metadata mirror
+├── memory.db                    # Memory V1 jobs/extracts + shared session routing
 ├── memories/                    # Memory V1 workspace
 │   ├── memory_summary.md        # compact summary supplied to the agent
 │   ├── MEMORY.md                # searchable handbook
@@ -40,6 +40,10 @@ OpenCode session metadata so forks can inherit it. If a host update fails,
 `memory.db` preserves the most recent local change. Do not remove it just
 because you selected `version: "v2"`. The plugin accesses OpenCode conversations
 through the host API.
+
+Published recaps can include a Git branch hint when OpenCode can resolve
+the current branch at extraction time. This describes the worktree at
+extraction, which can differ from the branch used during the conversation.
 
 Ask the agent to run `memory_inspect` to see the actual `home`, `memory_root`,
 `jobs_db`, and `session_meta_db` paths for your setup. A conversation opened
@@ -130,8 +134,8 @@ To start over, use **Settings → Reset memory** in the OpenCode 2
 baselines. It preserves session learning modes and memory-version selections.
 It does not delete OpenCode conversations or memories in Codex CLI or Claude Code.
 
-Reset can refuse to run while consolidation is active or when a memory root
-is a symlink. Check the reported reason before retrying. If learning remains
+Reset can refuse while consolidation or a manual retry is active, or if a
+memory root is a symlink. Check the reported reason before retrying. If learning remains
 enabled, eligible conversations can later be learned again; enabled imports
 can also bring external memories back.
 

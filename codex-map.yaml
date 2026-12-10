@@ -609,24 +609,18 @@ mappings:
   - ours: tools/control.ts
     theirs: codex-rs/memories/write/src/control.rs
     note: >
-      memory_reset/inspect/mode/retry; clearMemoryRootsContents equivalent.
-      DELIBERATE DIVERGENCE: these are model-invocable tools
-      (codex exposes reset/mode only as client-side RPCs / CLI, never to the
-      model) — "reset my memory" in plain language is core plugin UX. Guard
-      rails: memory_reset and memory_mode polluted→enabled request user
-      approval via ctx.ask (the model-chosen `confirm` is not approval).
-      OpenCode 2 keeps reset panel-only, so V2 omits the
-      memory_reset tool and offers the wipe as a confirmed panel RPC
-      (resetMemory, closer to codex's client-side reset); V2 memory_mode
-      asks through permission.assert when supported and otherwise fails closed
-      when lifting pollution. Disabling learning preserves the pollution bit.
+      Reset uses the confirmed panel RPC resetMemory, like Codex's
+      client-side control. DELIBERATE DIVERGENCE: memory_mode is callable by
+      the model. Lifting pollution asks through permission.assert when
+      available and otherwise fails closed. Disabling learning preserves
+      the pollution bit.
       memory_mode additionally accepts
       "polluted" (codex protocol: enabled|disabled, polluted is set only
       automatically); memory_inspect is a port addition (read-only status).
       memory_retry uses the same phase-specific retry as the panels and
       returns the outcome in clients without a panel, including ACP.
-      memory_reset wipes memories/ and memories_v2/ plus both job DBs,
-      preserving memory_session_meta (Codex clears both version roots). Reset
+      Reset clears both workspaces and job state but preserves shared session
+      modes and version selections (Codex clears both version roots). Reset
       leaves a phase-2 "done" row as a cooldown marker (codex writes none) so
       the next hook cannot first-run-claim phase 2 and re-seed the root.
   - ours: src/v2/plugin.ts
@@ -648,7 +642,7 @@ mappings:
       to codex's stamp-at-thread-creation). Pollution is marked at invocation,
       so permission-denied calls are also marked — the safe direction for an
       opt-in guard. Classification covers websearch/webfetch and every live MCP
-      server via client.mcp.status(). Code Mode fetch() is a sandbox extension,
+      server via the location's mcp.list. Code Mode fetch() is a sandbox extension,
       not a tool, so it never reaches tool.hook("execute.before"). The memorize
       agent is provisioned at runtime and receives the memory-root grant; the
       extractor is tool-less because extraction goes through generate.text.
@@ -662,27 +656,24 @@ mappings:
       lib.rs prompt_blocks extension blocks (rendered only when
       <memory_root>/extensions exists). The rest of llm.ts (sub-agent session
       plumbing) is opencode-specific — see D3 in ARCHITECTURE.md.
-       D3-adjacent DIVERGENCES: tool-less generate.text only supports plain
-       text. Stage 1 requests a JSON object with the schema in the prompt.
-       validateExtraction rejects prompt-skeleton echoes and treats empty
-       fields as no-op. Consolidation's default-model lookup is timeout-bounded
-       and caches only successful responses. parseExtraction accepts one
-       complete recap object from text, restoring a missing
-       final brace only when all required fields are complete. OpenCode 2 retries
-       invalid extraction JSON once with a shorter response request, within the
-       same attempt deadline, before trying the next model. Per-request
+      D3-adjacent DIVERGENCES: tool-less generate.text only supports plain
+      text. Stage 1 requests a JSON object with the schema in the prompt.
+      validateExtraction rejects prompt-skeleton echoes and treats empty
+      fields as no-op. Consolidation's default-model lookup is timeout-bounded
+      and caches only successful responses. parseExtraction accepts one
+      complete recap object from text, restoring a missing
+      final brace only when all required fields are complete. OpenCode 2 retries
+      invalid extraction JSON once with a shorter response request, within the
+      same attempt deadline, before trying the next model. Per-request
       timeouts stay inside the 1h job leases (codex relies on the lease alone):
       consolidation mirrors it; extraction stops 10 min early because its
-      stage-1 lease has no heartbeat and pre-prompt work also runs on it;
-      timed-out or ownership-cancelled prompts call the bound session.abort SDK
-      method with a 1s bound before session deletion; deletion is bounded to
-      codex's 10s shutdown timeout.       Cleanup is awaited for consolidation because the phase-2 lease
-      depends on it (see the src/phase2.ts note), fire-and-forget for
-      extraction, which has no codex agent-shutdown counterpart and no write
-      tools. Dispose: extractViaSubagent defaults to pluginShutdownSignal();
-      consolidateViaSubagent takes the phase-2 AbortSignal (heartbeat can cancel
-      consolidator without full plugin shutdown). Both also session.abort for
-      host cleanup. plugin-created sessions carry a
+      stage-1 lease has no heartbeat and pre-prompt work also runs on it.
+      Extraction uses a synthetic handle with no host session to delete.
+      Timed-out or ownership-cancelled consolidation calls interrupt
+      before bounded, awaited helper removal because the phase-2 lease
+      depends on shutdown (see the src/phase2.ts note). Both phases accept
+      cancellation; the consolidator also stops if its lease is lost.
+      Plugin-created helper sessions carry a
       durable metadata ownership marker, and startup cleanup requires both that
       marker and an exact generated title because OpenCode copies metadata to
       user forks. Exact legacy titles are temporarily reseeded but never
@@ -690,22 +681,20 @@ mappings:
       host-wide list/reseed pass while stale deletions continue through a
       concurrency- and time-bounded background batch and retain ownership
       unless a follow-up session.get confirms 404 (OpenCode may return success
-      after an internally failed remove);
-      AssistantMessage.error is treated as a failed sub-agent turn even though
-      opencode returns it with HTTP 200;
-      reasoning effort is pinned via PromptInput.variant low/medium (codex:
-      Low extract / Medium consolidate). SDK types omit variant (same lag as
-      format). DELIBERATE DIVERGENCE: Codex only talks to Codex models and
-      hardcodes those efforts. This plugin looks up the model's OpenCode
+      after an internally failed remove). The adapter reads the completed
+      assistant message and rejects failed or incomplete consolidation turns.
+      DELIBERATE DIVERGENCE: Codex hardcodes low extraction and medium
+      consolidation effort. This plugin looks up the model's OpenCode
       variants and, if the pin is missing, selects the nearest listed effort
       on none < minimal < low < medium < high < xhigh < max (ties → higher).
       Empty variant lists omit the pin (host default). Catalog lookup failure
       or a missing variants field keeps the Codex pin (unknown variant is a
-      host no-op).       Custom picker names such as "fast xhigh" are ignored.
+      host no-op). Custom picker names such as "fast xhigh" are ignored.
       Opt-in version=v2 selects consolidation_v2.md / stage_one_*_v2.md.
       DELIBERATE DIVERGENCE (model fallback): codex takes one model per phase.
       withModelFallback tries a comma-separated extract_model /
-      consolidation_model chain in order, one fresh helper session per model,
+      consolidation_model chain in order, one fresh request per model
+      (including a fresh helper session for consolidation),
       within the single per-job timeout budget. Cancellation, timeout, and
       SubagentShutdownError end the chain (a consolidator that may still be
       alive must keep the lease; no second writer). Quota failures note that

@@ -2,13 +2,11 @@
 
 [Documentation home](../README.md#start-here)
 
-On OpenCode 2, open **`/memory-inspect` → Activity** for the current status
-and recovery actions. On any supported host, ask the agent to run
-**`memory_inspect`**. Both checks are read-only. To see the files that are
-already available to the conversation, use **Library**.
+Open **`/memory-inspect` → Activity** for the current status and recovery
+actions, or ask the agent to run **`memory_inspect`**. Checking status is
+read-only. Use **Library** to see published files available to the conversation.
 
-OpenCode 2.4.4 or newer is required; older 2.x hosts lack the session metadata,
-VCS branch, and provider request surfaces this release uses.
+Version 1.0 requires OpenCode 2.4.4 or newer.
 
 ## Memory has not appeared yet
 
@@ -64,7 +62,7 @@ eligibility.
 
 ### Desktop panel is missing or says “Memory unavailable”
 
-Desktop 2.4.2 or newer loads the panel from the server it runs. Select that
+OpenCode Desktop loads the panel from the server it runs. Select that
 server and check **Settings → Extensions → Plugins**. The plugin must be
 configured globally and its Desktop UI enabled. If the panel opens but can't
 connect, choose **Try connection again**. ACP and browser clients can use
@@ -72,7 +70,7 @@ the [memory tools](usage.md#tools-the-agent-can-use) without a panel.
 
 ## Check OpenCode's server
 
-On **OpenCode 2**, check the shared service:
+Check the shared service:
 
 ```sh
 opencode service status
@@ -84,14 +82,27 @@ plugin context nor a registered service supplies a global session list,
 learning can be limited to conversations seen by this process. Existing
 memory can still be recalled.
 
-Restart OpenCode and confirm that you are using a
-[supported version](../README.md#install). Check `memory_inspect` for any
+Confirm that the server you're connected to is a
+[supported version](../README.md#install), then check `memory_inspect` for
 remaining discovery errors.
 
 The plugin runs inside OpenCode's Bun process. You do not need to install or
 launch it as a standalone Node application.
 
 ## Updating the plugin
+
+### Upgrading to 1.0
+
+1. If your host is older than OpenCode 2.4.4, keep the plugin at `0.14.0`
+   until you can upgrade OpenCode. See the [OpenCode migration guide](https://opencode.ai/docs/migrate-v1)
+   if you're coming from OpenCode 1.
+2. Update the package pin in your [global config](configuration.md#where-to-put-options).
+   If you use the legacy `plugin` field, move this entry to `plugins` and keep
+   its options in the entry's `options` object. Keep a single entry for this plugin.
+3. Keep the same memory home to preserve both memory workspaces and the
+   shared session database. This upgrade does not switch your memory version.
+
+### Change a package pin
 
 1. Check the [npm release](https://www.npmjs.com/package/opencode-codex-memory)
    and [changelog](../CHANGELOG.md).
@@ -109,8 +120,7 @@ but does not advance an exact pin. See [OpenCode's plugin update rules](https://
 
 An optional helper command is available at
 [`commands/update-plugins.md`](commands/update-plugins.md). Copy it to
-`~/.config/opencode/commands/update-plugins.md` on OpenCode 2, or
-`~/.config/opencode/command/update-plugins.md`, then run
+`~/.config/opencode/commands/update-plugins.md`, then run
 `/update-plugins`. It checks all pinned npm plugins and asks before editing.
 This command is a separate convenience file, not installed with the plugin.
 
