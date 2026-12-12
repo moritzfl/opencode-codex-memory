@@ -78,7 +78,7 @@
     "@opentui/solid": "0.9.13",
     "@types/bun": "1.4.5",
     "prettier": "3.10.2",
-    "solid-js": "1.9.20",
+    "solid-js": "1.9.21",
     "typescript": "7.0.2",
     "vite": "8.4.1",
     "vite-plugin-solid": "2.11.17"
