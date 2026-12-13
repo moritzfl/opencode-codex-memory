@@ -65,15 +65,15 @@
   ],
   "license": "Apache-2.0",
   "dependencies": {
-    "@opencode/client": "2.4.4",
-    "@opencode/plugin": "2.4.4",
+    "@opencode/client": "2.5.1",
+    "@opencode/plugin": "2.5.1",
     "diff": "9.0.0",
     "isomorphic-git": "1.45.10",
     "xdg-basedir": "5.1.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@opencode/theme": "2.4.4",
+    "@opencode/theme": "2.5.1",
     "@opentui/core": "0.9.17",
     "@opentui/solid": "0.9.17",
     "@types/bun": "1.4.5",

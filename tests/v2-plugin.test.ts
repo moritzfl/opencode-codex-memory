@@ -316,7 +316,10 @@ describe("v2 setup", () => {
     }
     expect(pkg.dependencies?.["@opencode-ai/plugin"]).toBeUndefined()
     expect(pkg.dependencies?.zod).toBeDefined()
-    expect(pkg.dependencies?.["@opencode/plugin"]).toBe("2.4.4")
+    const sdk = pkg.dependencies?.["@opencode/plugin"]
+    expect(sdk).toMatch(/^2\.\d+\.\d+$/)
+    expect(pkg.dependencies?.["@opencode/client"]).toBe(sdk)
+    expect(pkg.devDependencies?.["@opencode/theme"]).toBe(sdk)
     expect(pkg.peerDependencies?.["@opencode/plugin"]).toBeUndefined()
     expect(pkg.exports?.["."]?.import).toBe("./dist/src/index.js")
     expect(pkg.exports?.["./server"]?.import).toBe("./dist/src/index.js")
