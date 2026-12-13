@@ -4,14 +4,18 @@
 [![npm downloads](https://img.shields.io/npm/dt/opencode-codex-memory?logo=npm&label=downloads)](https://www.npmjs.com/package/opencode-codex-memory)
 [![GitHub stars](https://img.shields.io/github/stars/moritzfl/opencode-codex-memory?style=flat&logo=github&label=stars)](https://github.com/moritzfl/opencode-codex-memory/stargazers)
 
-**Persistent memory for [OpenCode](https://opencode.ai).** Your agent remembers
-project conventions and past decisions across sessions, so you can pick up
-where you left off.
+OpenCode Codex Memory is a faithful TypeScript port of the memory system in
+[OpenAI Codex](https://github.com/openai/codex), adapted to [OpenCode](https://opencode.ai).
+It uses OpenCode’s configured models to extract project conventions and
+decisions from past sessions, consolidate them into local Markdown files,
+and bring relevant context into new conversations.
 
-**[Install the plugin](#install) and start chatting.** No extra memory settings,
-Codex subscription, or OpenAI account required. Open `/memory-inspect` in
-Desktop or the terminal to search session recaps, save notes, and control
-what your agent learns.
+The [Memory panel](./docs/usage.md#memory-panel) opens directly in OpenCode
+Desktop and the terminal with `/memory-inspect`. It lets you search session
+recaps, save notes, and control learning for each conversation.
+
+The default setup requires [one plugin entry](#install) in OpenCode’s config.
+No separate memory service, Codex subscription, or OpenAI account is required.
 
 [![OpenCode Desktop with the Memory panel beside a chat, showing a saved note, a learned skill, and a session recap about CSV exports](./docs/screenshots/desktop-memory-panel.png)](./docs/usage.md#memory-panel)
 
@@ -29,10 +33,9 @@ Coming from an older host? See [Upgrading to 1.0](./docs/troubleshooting.md#upgr
 }
 ```
 
-OpenCode reloads the config on save. The plugin uses your existing OpenCode
-models for background learning, which makes additional calls to your providers.
-Memory stays on disk as Markdown files and a small SQLite database. No separate
-memory service or MCP server is needed.
+OpenCode reloads the config on save. Background learning makes additional calls
+to your configured model providers. The plugin stores memory locally in
+Markdown files and a small SQLite database.
 
 **Memory V1 is the default; Memory V2 is opt-in.** Both run on the same OpenCode
 host. See [Choose a memory version](./docs/memory-versions.md#which-version-do-i-need)
