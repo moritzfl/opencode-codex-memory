@@ -4,15 +4,16 @@
 [![npm downloads](https://img.shields.io/npm/dt/opencode-codex-memory?logo=npm&label=downloads)](https://www.npmjs.com/package/opencode-codex-memory)
 [![GitHub stars](https://img.shields.io/github/stars/moritzfl/opencode-codex-memory?style=flat&logo=github&label=stars)](https://github.com/moritzfl/opencode-codex-memory/stargazers)
 
-Persistent memory for [OpenCode](https://opencode.ai). Your agent learns from
-past sessions — your conventions, your projects, the decisions you made — and
-brings useful context into new conversations automatically, across projects.
+**Persistent memory for [OpenCode](https://opencode.ai).** Your agent remembers
+project conventions and past decisions across sessions, so you can pick up
+where you left off.
 
-**No Codex subscription or OpenAI account required.** This plugin ports the
-memory system from OpenAI's Codex and uses the models you already have in
-OpenCode. Memory is stored locally as Markdown files and a small SQLite
-database. Background learning makes additional calls through your configured
-model providers; there is no separate memory service or MCP server.
+**[Install the plugin](#install) and start chatting.** No extra memory settings,
+Codex subscription, or OpenAI account required. Open `/memory-inspect` in
+Desktop or the terminal to search session recaps, save notes, and control
+what your agent learns.
+
+[![OpenCode Desktop with the Memory panel beside a chat, showing a saved note, a learned skill, and a session recap about CSV exports](./docs/screenshots/desktop-memory-panel.png)](./docs/usage.md#memory-panel)
 
 ## Install
 
@@ -28,7 +29,11 @@ Coming from an older host? See [Upgrading to 1.0](./docs/troubleshooting.md#upgr
 }
 ```
 
-OpenCode reloads the config on save. No extra memory options are needed.
+OpenCode reloads the config on save. The plugin uses your existing OpenCode
+models for background learning, which makes additional calls to your providers.
+Memory stays on disk as Markdown files and a small SQLite database. No separate
+memory service or MCP server is needed.
+
 **Memory V1 is the default; Memory V2 is opt-in.** Both run on the same OpenCode
 host. See [Choose a memory version](./docs/memory-versions.md#which-version-do-i-need)
 only if you want to compare or switch.
