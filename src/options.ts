@@ -1,9 +1,34 @@
 import type { CodexInteropOptions } from "./codex-interop.js"
 import type { ClaudeImportOptions } from "./claude-import.js"
 import { resolveDataRoot, resolveHomePath, setConfiguredHome } from "./paths.js"
-import { isDeepStrictEqual } from "node:util"
 
 type SharedConfig = { home: string; options: Record<string, unknown> }
+
+/**
+ * Structural form of a config value, independent of object identity.
+ *
+ * OpenCode 2.6 loads each location's plugin instance in its own module realm,
+ * so the same config JSON arrives as objects with different prototypes (or a
+ * null prototype). `isDeepStrictEqual` compares prototypes and rejects those
+ * as conflicts. Canonicalizing by value keeps the "one global memory config"
+ * invariant while accepting equivalent objects from any realm.
+ */
+function canonicalConfig(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalConfig).join(",")}]`
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, entry]) => entry !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${canonicalConfig(entry)}`).join(",")}}`
+  }
+  return JSON.stringify(value) ?? "null"
+}
+
+/** Plain, realm-independent copy so no cross-realm object is retained. */
+function detach<T>(value: T): T {
+  const copy = JSON.parse(JSON.stringify(value)) as T
+  return copy
+}
 
 /** Check the effective home before applying options or touching DB handles. */
 export function reserveMemoryConfig(
@@ -16,12 +41,12 @@ export function reserveMemoryConfig(
     home: resolveDataRoot(typeof home === "string" ? (resolveHomePath(home) ?? undefined) : undefined),
     options,
   }
-  if (active && !isDeepStrictEqual(active, config)) {
+  if (active && canonicalConfig(active) !== canonicalConfig(config)) {
     throw new Error(
       `Conflicting memory configuration for ${directory}. Configure one memory home and options for all locations in this OpenCode process.`,
     )
   }
-  return active ?? config
+  return active ?? detach(config)
 }
 
 /**

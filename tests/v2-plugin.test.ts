@@ -3,11 +3,12 @@ import assert from "node:assert/strict"
 import fs from "fs"
 import os from "os"
 import path from "path"
+import vm from "node:vm"
 import { setup, waitForV2BackgroundTasks, resetV2ModuleStateForTest } from "../src/v2/plugin.js"
 import { setV2Context, resetV2ShimStateForTest } from "../src/v2/shim.js"
 import { setV2ServiceDependenciesForTest } from "../src/v2/service.js"
 import { setPluginInput } from "../src/llm.js"
-import { pluginOptions, resetPluginOptions } from "../src/options.js"
+import { pluginOptions, resetPluginOptions, reserveMemoryConfig } from "../src/options.js"
 import { resetAgentHealth } from "../src/agent-health.js"
 import { MemoryStore, PHASE2_COOLDOWN_MS } from "../src/store.js"
 import { parseMemoryStatus } from "../src/v2/status-rpc.js"
@@ -1190,6 +1191,23 @@ describe("v2 setup", () => {
     await (
       await first
     )?.()
+  })
+
+  it("accepts equivalent options from another realm but rejects real differences", () => {
+    delete process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT
+    const home = path.join(TEST_ROOT, "realm")
+    const raw = { home, version: "v2", dual_write: false, nested: { model: "p/m" } }
+    const active = reserveMemoryConfig(undefined, raw, TEST_ROOT)
+    // OpenCode 2.6 can hand each location the same config JSON from its own
+    // module realm, so prototypes differ even though the values do not.
+    const foreign = vm.runInNewContext(`(${JSON.stringify(raw)})`)
+    expect(() => reserveMemoryConfig(active, foreign, path.join(TEST_ROOT, "two"))).not.toThrow()
+    const bare = Object.assign(Object.create(null), foreign)
+    expect(() => reserveMemoryConfig(active, bare, path.join(TEST_ROOT, "three"))).not.toThrow()
+    expect(() => reserveMemoryConfig(active, { ...raw, version: "v1" }, TEST_ROOT)).toThrow("Conflicting memory")
+    expect(() => reserveMemoryConfig(active, { ...raw, home: path.join(TEST_ROOT, "elsewhere") }, TEST_ROOT)).toThrow(
+      "Conflicting memory",
+    )
   })
 
   it("keeps other locations alive when one location instance disposes", async () => {
