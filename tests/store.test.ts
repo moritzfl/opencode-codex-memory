@@ -14,7 +14,7 @@ beforeEach(() => {
 afterEach(() => {
   const { closeDb } = require("../src/db.js")
   closeDb()
-  const { applyPluginOptions } = require("../src/index.js")
+  const { applyPluginOptions } = require("../src/options-runtime.js")
   applyPluginOptions({})
   delete process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT
   try {
@@ -1065,7 +1065,7 @@ describe("versioned job DB", () => {
   it("isolates v2 jobs while sharing session_meta on memory.db", () => {
     const { MemoryStore } = require("../src/store.js")
     const { closeDb, openDb } = require("../src/db.js")
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     const { memoryDbPath, sessionMetaDbPath } = require("../src/paths.js")
 
     const v1 = new MemoryStore()

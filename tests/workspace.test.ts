@@ -10,7 +10,7 @@ beforeEach(() => {
   process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT = TEST_ROOT
 })
 afterEach(() => {
-  const { applyPluginOptions } = require("../src/index.js")
+  const { applyPluginOptions } = require("../src/options-runtime.js")
   applyPluginOptions({})
   delete process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT
   try {
@@ -113,7 +113,7 @@ describe("workspace rendering", () => {
   })
 
   it("does not seed MEMORY.md on a v2 root", () => {
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     const { ensureLayout } = require("../src/workspace.js")
     const { memoryRoot } = require("../src/paths.js")
     applyPluginOptions({ version: "v2" })
@@ -277,7 +277,7 @@ describe("validateConsolidationArtifacts", () => {
   })
 
   it("v2 accepts a heading-complete summary without MEMORY.md", () => {
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     const { ensureLayout, validateConsolidationArtifactsForVersion } = require("../src/workspace.js")
     const { memoryRoot } = require("../src/paths.js")
     applyPluginOptions({ version: "v2" })

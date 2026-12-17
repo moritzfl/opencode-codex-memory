@@ -136,7 +136,7 @@ describe("session metadata routing", () => {
       update: async () => {},
     })
     resetPluginOptions()
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     try {
       applyPluginOptions({ version: "v2" })
       expect(await hydrateSessionState("ses_new")).toBeNull()

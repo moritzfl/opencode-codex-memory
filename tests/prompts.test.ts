@@ -10,7 +10,7 @@ beforeEach(() => {
   process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT = TEST_ROOT
 })
 afterEach(() => {
-  const { applyPluginOptions } = require("../src/index.js")
+  const { applyPluginOptions } = require("../src/options-runtime.js")
   applyPluginOptions({})
   delete process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT
   try {
@@ -45,7 +45,7 @@ describe("buildConsolidationPrompt", () => {
   })
 
   it("fills the v2 consolidation template without MEMORY.md instructions", () => {
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     const { ensureLayout } = require("../src/workspace.js")
     const { buildConsolidationPrompt } = require("../src/llm.js")
     const { memoryRoot } = require("../src/paths.js")
@@ -138,7 +138,7 @@ describe("buildMemorySystemPrompt (read_path.md)", () => {
   })
 
   it("v2 injects recap-oriented guidance without a MEMORY.md hop", () => {
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     const { ensureMemoryLayout, buildMemorySystemPrompt, invalidateCache } = require("../src/source.js")
     const { memorySummaryPath, memoryRoot } = require("../src/paths.js")
     try {
@@ -168,7 +168,7 @@ describe("buildMemorySystemPrompt (read_path.md)", () => {
   })
 
   it.each(["x", "ö", "😀"])("caps oversized V2 %s summaries by UTF-8 bytes without changing the file", (char) => {
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     const { ensureMemoryLayout, buildMemorySystemPrompt, invalidateCache } = require("../src/source.js")
     const { memorySummaryPath } = require("../src/paths.js")
     applyPluginOptions({ version: "v2" })

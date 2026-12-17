@@ -10,7 +10,7 @@ beforeEach(() => {
   process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT = TEST_ROOT
 })
 afterEach(() => {
-  const { applyPluginOptions } = require("../src/index.js")
+  const { applyPluginOptions } = require("../src/options-runtime.js")
   applyPluginOptions({})
   delete process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT
   delete process.env.OPENCODE_CODEX_MEMORY_HOME
@@ -42,7 +42,7 @@ describe("paths", () => {
   })
 
   it("v2 uses memories_v2 and memory_v2.db but keeps session meta on memory.db", () => {
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     const { pluginOptions } = require("../src/options.js")
     const { memoryRoot, memoryDbPath, sessionMetaDbPath, memorySummaryPath } = require("../src/paths.js")
     try {
@@ -70,7 +70,7 @@ describe("memory home", () => {
 
   it("TEST_ROOT wins over option and env", () => {
     process.env.OPENCODE_CODEX_MEMORY_HOME = path.join(TEST_ROOT, "from-env")
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     applyPluginOptions({ home: path.join(TEST_ROOT, "from-option") })
     const { dataRoot, memoryHomeSource } = require("../src/paths.js")
     expect(dataRoot()).toBe(TEST_ROOT)
@@ -80,7 +80,7 @@ describe("memory home", () => {
   it("option relocates db and memories together", () => {
     delete process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT
     const home = path.join(TEST_ROOT, "sandbox-mount")
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     applyPluginOptions({ home })
     const { memoryRoot, memoryDbPath, dataRoot, memoryHomeSource } = require("../src/paths.js")
     expect(dataRoot()).toBe(home)
@@ -106,7 +106,7 @@ describe("memory home", () => {
     delete process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT
     const optionHome = path.join(TEST_ROOT, "from-option")
     process.env.OPENCODE_CODEX_MEMORY_HOME = path.join(TEST_ROOT, "from-env")
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     applyPluginOptions({ home: optionHome })
     const { dataRoot, memoryHomeSource } = require("../src/paths.js")
     const { getConfigWarnings } = require("../src/options.js")
@@ -116,7 +116,7 @@ describe("memory home", () => {
   })
 
   it("rejects a relative home option", () => {
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     applyPluginOptions({ home: "relative-memory" })
     const { getConfigWarnings, pluginOptions } = require("../src/options.js")
     expect(pluginOptions.home).toBeUndefined()
@@ -126,7 +126,7 @@ describe("memory home", () => {
   it("openDb creates a missing home directory", () => {
     delete process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT
     const home = path.join(TEST_ROOT, "nested", "memory-home")
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     applyPluginOptions({ home })
     const { openDb, closeDb } = require("../src/db.js")
     openDb()

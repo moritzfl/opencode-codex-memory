@@ -1577,7 +1577,7 @@ describe("v2 setup", () => {
   it("tool hook marks websearch sessions polluted when the guard is on", async () => {
     const f = fakeCtx()
     await setup(f.ctx)
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     applyPluginOptions({ disable_on_external_context: true })
     await f.hooks["execute.before"][0]({ tool: "websearch", sessionID: "ses_pol" })
     expect(new MemoryStore().isPolluted("ses_pol")).toBe(true)

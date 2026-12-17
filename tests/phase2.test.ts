@@ -26,7 +26,7 @@ afterEach(() => {
   resetPluginLifecycle()
   resetRateLimitForTest()
   setPluginInput({ client: undefined } as any)
-  const { applyPluginOptions } = require("../src/index.js")
+  const { applyPluginOptions } = require("../src/options-runtime.js")
   applyPluginOptions({})
   delete process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT
   fs.rmSync(TEST_ROOT, { recursive: true, force: true })
@@ -145,7 +145,7 @@ describe("phase 2 orchestration", () => {
   })
 
   it("v2 succeeds with only memory_summary.md and does not write raw_memories.md", async () => {
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     applyPluginOptions({ version: "v2" })
     setPluginInput({
       client: {

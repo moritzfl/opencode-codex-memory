@@ -60,16 +60,17 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile && bun run build
-      - name: Test supported floor and SDK-matched host
+      - name: Test server/TUI and GUI floors plus SDK-matched host
         env:
           HOST_FLOOR: "2.4.4"
+          HOST_GUI_FLOOR: "2.6.0"
           HOST_LATEST: ${{ github.event_name == 'schedule' && '2' || '' }}
         run: |
           current="$HOST_LATEST"
           if [ -z "$current" ]; then
             current=$(node -p 'require("./package.json").dependencies["@opencode/plugin"]')
           fi
-          for version in $(printf '%s\n' "$HOST_FLOOR" "$current" | sort -u); do
+          for version in $(printf '%s\n' "$HOST_FLOOR" "$HOST_GUI_FLOOR" "$current" | sort -u); do
             host="$RUNNER_TEMP/opencode-$version"
             npm install --prefix "$host" --no-save "@opencode/cli@$version"
             PATH="$host/node_modules/.bin:$PATH" bun run contract

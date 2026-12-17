@@ -279,7 +279,7 @@ describe("extractViaSubagent", () => {
   afterEach(() => {
     setPluginInput({ client: undefined } as any)
     setSubSessionCreateTimeoutForTest()
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     applyPluginOptions({})
   })
 
@@ -322,7 +322,7 @@ describe("extractViaSubagent", () => {
   })
 
   it("v2 requests a summary-only prompt and stores empty raw_memory", async () => {
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     const captured = stubClient(() => ({
       data: {
         info: {},
@@ -342,7 +342,7 @@ describe("extractViaSubagent", () => {
   })
 
   it("passes a resolved session branch into the v2 extraction prompt", async () => {
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     const captured = stubClient(() => ({
       data: {
         info: {},

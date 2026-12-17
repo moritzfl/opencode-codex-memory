@@ -457,7 +457,7 @@ describe("memory_reset", () => {
   it("wipes both version roots and job DBs but keeps session modes", async () => {
     const { MemoryStore } = require("../src/store.js")
     const { closeDb } = require("../src/db.js")
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     const { memory_reset } = require("../tools/control.js")
     const v1Root = path.join(TEST_ROOT, "memories")
     const v2Root = path.join(TEST_ROOT, "memories_v2")
@@ -721,7 +721,7 @@ describe("memory_inspect", () => {
     delete process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT
     const home = path.join(TEST_ROOT, "sandbox-mount")
     fs.mkdirSync(path.join(home, "memories"), { recursive: true })
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     applyPluginOptions({ home })
     try {
       const { memory_inspect } = require("../tools/control.js")
@@ -737,7 +737,7 @@ describe("memory_inspect", () => {
 
   it("surfaces unknown/malformed option warnings recorded at apply time", async () => {
     const { memory_inspect } = require("../tools/control.js")
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     const { resetConfigWarningsForTest, pluginOptions } = require("../src/options.js")
     resetConfigWarningsForTest()
     try {
@@ -761,7 +761,7 @@ describe("memory_inspect", () => {
 
   it("warns on wrong-typed known options and restores clean defaults", async () => {
     const { memory_inspect } = require("../tools/control.js")
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     const { pluginOptions } = require("../src/options.js")
     applyPluginOptions({
       generate_memories: "yes",
@@ -787,7 +787,7 @@ describe("memory_inspect", () => {
 
   it("normalizes comma-separated model fallback chains and rejects empty ones", async () => {
     const { memory_inspect } = require("../tools/control.js")
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     const { pluginOptions } = require("../src/options.js")
     const chain = " github-copilot/auto ,, opencode-go/deepseek-v4.1-flash, github-copilot/auto "
     try {
@@ -813,7 +813,7 @@ describe("memory_inspect", () => {
 
   it("parses the consolidation service tier", async () => {
     const { memory_inspect } = require("../tools/control.js")
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     const { pluginOptions } = require("../src/options.js")
     try {
       applyPluginOptions({ consolidation_service_tier: " priority " })
@@ -830,7 +830,7 @@ describe("memory_inspect", () => {
   })
 
   it("keeps Codex integer clamps unless options.test is set", async () => {
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     const { pluginOptions } = require("../src/options.js")
     applyPluginOptions({ min_rollout_idle_hours: 0.01 })
     expect(pluginOptions.min_rollout_idle_hours).toBe(1)
@@ -846,7 +846,7 @@ describe("memory_inspect", () => {
 
   it("accepts version v2 and rejects unknown versions", async () => {
     const { memory_inspect } = require("../tools/control.js")
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     const { pluginOptions, resetConfigWarningsForTest } = require("../src/options.js")
     try {
       applyPluginOptions({ version: "v2" })
@@ -906,7 +906,7 @@ describe("memory_inspect", () => {
 
   it("reports the v2 writer root when that writer is active", async () => {
     const { memory_inspect } = require("../tools/control.js")
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     const home = path.join(TEST_ROOT, "codex-for-v2-writer")
     fs.mkdirSync(home, { recursive: true })
     applyPluginOptions({ version: "v2", codex_interop: { import: true, export: false, codex_home: home } })

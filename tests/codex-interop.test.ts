@@ -13,7 +13,7 @@ beforeEach(() => {
   delete process.env.CODEX_HOME
 })
 afterEach(() => {
-  const { applyPluginOptions } = require("../src/index.js")
+  const { applyPluginOptions } = require("../src/options-runtime.js")
   applyPluginOptions({})
   delete process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT
   delete process.env.CODEX_HOME
@@ -41,7 +41,7 @@ describe("resolveCodexInterop", () => {
   })
 
   it("resolves while the plugin writer is v2", () => {
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     const { resolveCodexInterop } = interop()
     applyPluginOptions({ version: "v2" })
     const resolved = resolveCodexInterop({ import: true, export: true, codex_home: CODEX_HOME })
@@ -541,12 +541,12 @@ describe("plugin Memory V2 writer", () => {
     "v1\n\n## User Profile\nopencode v2 fact\n\n## User preferences\nkeep it\n\n## General Tips\nnone\n\n## What's in Memory\nhere\n"
 
   function useV2Writer(): void {
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     applyPluginOptions({ version: "v2" })
   }
 
   it.each(["v1", "v2"] as const)("exports only the %s read default regardless of writer order", (version) => {
-    const { applyPluginOptions } = require("../src/index.js")
+    const { applyPluginOptions } = require("../src/options-runtime.js")
     const { withMemoryVersion } = require("../src/memory-version.js")
     const { exportToCodexMemory } = interop()
     applyPluginOptions({ version, dual_write: true })

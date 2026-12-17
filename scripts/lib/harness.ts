@@ -569,6 +569,7 @@ export async function waitForMemoryPlugin(
   serve: ServeHandle,
   sandbox: Sandbox,
 ): Promise<{
+  server?: boolean
   tui?: boolean
   gui?: boolean
 }> {
@@ -590,7 +591,11 @@ export async function waitForMemoryPlugin(
       if (!response) return false
       if (response.status !== 200) throw new Error(`plugin list failed: ${response.text}`)
       const rows = response.json as {
-        data?: { id: string; state: { status: string }; features?: { tui?: boolean; gui?: boolean } }[]
+        data?: {
+          id: string
+          state: { status: string }
+          features?: { server?: boolean; tui?: boolean; gui?: boolean }
+        }[]
       }
       const plugin = rows?.data?.find((row) => row.id === "opencode-codex-memory")
       if (plugin?.state.status === "failed") throw new Error(`memory plugin failed: ${JSON.stringify(plugin.state)}`)

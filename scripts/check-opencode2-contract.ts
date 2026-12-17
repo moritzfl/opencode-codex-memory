@@ -4,8 +4,9 @@
  * No LLM, no auth, no Docker. Safe for every PR / pre-release ritual.
  *
  * Checks:
- *   1. OpenCode 2 binary present; version ≥ floor (OPENCODE2_MIN_VERSION,
- *      default 2.6.1)
+ *   1. OpenCode 2 binary present; version ≥ server/TUI floor
+ *      (OPENCODE2_MIN_VERSION, default 2.4.4). GUI discovery is required on
+ *      OpenCode 2.6+ (OPENCODE2_GUI_MIN_VERSION, default 2.6.0).
  *   2. Live OpenAPI (/openapi.json via the background service): every
  *      operation the shim + setup depend on is present
  *   3. Built plugin exports the OpenCode 2 plugin shape
@@ -31,8 +32,10 @@ import {
 } from "./lib/harness.js"
 import { installFilePermissionProbe, probeFilePermissions } from "./lib/v2-file-permission-probe.js"
 import { probeV2ModelReadiness } from "./lib/v2-model-readiness-probe.js"
+import { parseVersion, versionGte } from "./lib/version.js"
 
-const MIN_VERSION = process.env.OPENCODE2_MIN_VERSION?.trim() || "2.6.1"
+const MIN_VERSION = process.env.OPENCODE2_MIN_VERSION?.trim() || "2.4.4"
+const GUI_MIN_VERSION = process.env.OPENCODE2_GUI_MIN_VERSION?.trim() || "2.6.0"
 
 let failed = 0
 function log(kind: string, msg: string): void {
@@ -60,25 +63,7 @@ async function runQuiet(command: string[], cwd: string): Promise<{ code: number;
   return { code, stdout, stderr }
 }
 
-// Semver comparison with the historical beta-NNN format retained for an
-// explicitly pinned pre-release floor.
-function versionGte(a: string, b: string): boolean {
-  const parse = (value: string) => {
-    const match = value.trim().match(/^(\d+)\.(\d+)\.(\d+)(?:-beta-(\d+))?$/)
-    if (!match) return null
-    return { core: [Number(match[1]), Number(match[2]), Number(match[3])], beta: match[4] ? Number(match[4]) : null }
-  }
-  const av = parse(a)
-  const bv = parse(b)
-  if (!av || !bv) return false
-  for (let i = 0; i < av.core.length; i++) {
-    if (av.core[i] !== bv.core[i]) return av.core[i] > bv.core[i]
-  }
-  if (av.beta === null || bv.beta === null) return av.beta === null
-  return av.beta >= bv.beta
-}
-
-/** Live operation ids; 2.6.1 is the minimum supported host for the Psychoscript GUI. */
+/** Live operation ids for the server/TUI contract; the Psychoscript GUI starts at 2.6.0. */
 const REQUIRED_OPS: { name: string; ids: string[] }[] = [
   { name: "session.create", ids: ["session.create", "v2.session.create"] },
   { name: "session.get", ids: ["session.get", "v2.session.get"] },
@@ -102,7 +87,7 @@ const REQUIRED_OPS: { name: string; ids: string[] }[] = [
   { name: "model.list", ids: ["model.list", "v2.model.list"] },
 ]
 
-async function checkInstalledHost(directory: string): Promise<void> {
+async function checkInstalledHost(directory: string, requireGui: boolean): Promise<void> {
   const sandbox = createSandbox({ bare: true, memoryVersion: "v2" })
   let serve: ServeHandle | undefined
   try {
@@ -114,7 +99,13 @@ async function checkInstalledHost(directory: string): Promise<void> {
     serve = await startServe(sandbox, { bin: "opencode2" })
     const id = await createSession(serve, sandbox, "packed-plugin-contract")
     const features = await waitForMemoryPlugin(serve, sandbox)
-    note(features.tui === true && features.gui === true, "packed TUI and GUI entries discovered by OpenCode")
+    note(
+      features.server === true && features.tui === true,
+      `packed server and TUI entries discovered by OpenCode${requireGui ? "" : ` (GUI requires ${GUI_MIN_VERSION}+)`}`,
+    )
+    if (requireGui) {
+      note(features.gui === true, `packed Psychoscript GUI entry discovered by OpenCode ${GUI_MIN_VERSION}+`)
+    }
     const rpc = (method: string, input: unknown) =>
       api(
         serve!,
@@ -171,8 +162,20 @@ async function main(): Promise<void> {
   } catch {
     failSetup("opencode2 binary not found on PATH")
   }
-  log("bin", `opencode2 @ ${version}`)
+  if (!parseVersion(version)) failSetup(`opencode2 returned an invalid version: ${JSON.stringify(version)}`)
   if (!version.startsWith("2.")) failSetup("V2 contract requires OpenCode 2.x on PATH")
+  for (const [name, floor] of [
+    ["OPENCODE2_MIN_VERSION", MIN_VERSION],
+    ["OPENCODE2_GUI_MIN_VERSION", GUI_MIN_VERSION],
+  ] as const) {
+    if (!parseVersion(floor))
+      failSetup(`${name} must be a version like 2.6.0 or 2.6.0-beta-1; got ${JSON.stringify(floor)}`)
+  }
+  const requireGui = versionGte(version, GUI_MIN_VERSION)
+  log(
+    "bin",
+    `opencode2 @ ${version} (${requireGui ? "server/TUI + GUI" : `server/TUI; GUI requires ${GUI_MIN_VERSION}+`})`,
+  )
   note(versionGte(version, MIN_VERSION), `opencode2 ${version} ≥ ${MIN_VERSION}`)
 
   // --- OpenAPI from an isolated host, using its own sandbox auth ---
@@ -370,7 +373,7 @@ async function main(): Promise<void> {
       const capabilities = toml.match(/^capabilities\s*=\s*\[([^\]]*)\]/m)?.[1] ?? ""
       note(
         toml.includes('id = "opencode-codex-memory"') && toml.includes('contract = "1.21"'),
-        "GUI manifest id and contract match OpenCode 2.6.1",
+        "GUI manifest id and Psychoscript contract 1.21 match",
       )
       note(
         capabilities
@@ -495,7 +498,9 @@ async function main(): Promise<void> {
             loaded.code === 0,
             `packed V2 artifact loads from its declared dependencies${loaded.code === 0 ? "" : `: ${(loaded.stderr || loaded.stdout).slice(-1000)}`}`,
           )
-          if (loaded.code === 0) await checkInstalledHost(path.join(v2Install, "node_modules", "opencode-codex-memory"))
+          if (loaded.code === 0) {
+            await checkInstalledHost(path.join(v2Install, "node_modules", "opencode-codex-memory"), requireGui)
+          }
         }
         fs.rmSync(v2Install, { recursive: true, force: true })
       }
