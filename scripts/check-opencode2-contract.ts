@@ -5,7 +5,7 @@
  *
  * Checks:
  *   1. OpenCode 2 binary present; version ≥ floor (OPENCODE2_MIN_VERSION,
- *      default 2.4.4)
+ *      default 2.6.1)
  *   2. Live OpenAPI (/openapi.json via the background service): every
  *      operation the shim + setup depend on is present
  *   3. Built plugin exports the OpenCode 2 plugin shape
@@ -18,6 +18,7 @@
 import fs from "fs"
 import os from "os"
 import path from "path"
+import { Script } from "node:vm"
 import { $ } from "bun"
 import {
   api,
@@ -31,7 +32,7 @@ import {
 import { installFilePermissionProbe, probeFilePermissions } from "./lib/v2-file-permission-probe.js"
 import { probeV2ModelReadiness } from "./lib/v2-model-readiness-probe.js"
 
-const MIN_VERSION = process.env.OPENCODE2_MIN_VERSION?.trim() || "2.4.4"
+const MIN_VERSION = process.env.OPENCODE2_MIN_VERSION?.trim() || "2.6.1"
 
 let failed = 0
 function log(kind: string, msg: string): void {
@@ -77,7 +78,7 @@ function versionGte(a: string, b: string): boolean {
   return av.beta >= bv.beta
 }
 
-/** Live operation ids; 2.4.4 is the minimum supported host. */
+/** Live operation ids; 2.6.1 is the minimum supported host for the Psychoscript GUI. */
 const REQUIRED_OPS: { name: string; ids: string[] }[] = [
   { name: "session.create", ids: ["session.create", "v2.session.create"] },
   { name: "session.get", ids: ["session.get", "v2.session.get"] },
@@ -355,6 +356,52 @@ async function main(): Promise<void> {
     if (!fs.existsSync(v2entry)) failSetup(`v2 entry missing — run build first`)
     const v2mod = await import(v2entry + `?t=${Date.now()}`)
     note(typeof v2mod.default?.setup === "function", "./v2 entry exports setup()")
+
+    // --- Folder-based Psychoscript GUI ---
+    const guiExport = pkg.exports?.["./gui-experimental"]
+    note(guiExport === "./dist/gui/plugin.toml", "./gui-experimental points at dist/gui/plugin.toml")
+    const guiManifest = path.resolve(root, guiExport ?? "./dist/gui/plugin.toml")
+    const guiExists = fs.existsSync(guiManifest)
+    note(guiExists, "built GUI manifest exists")
+    if (guiExists) {
+      const toml = fs.readFileSync(guiManifest, "utf8")
+      const guiDir = path.dirname(guiManifest)
+      const entry = toml.match(/^entry\s*=\s*"([^"]+)"/m)?.[1] ?? "init.js"
+      const capabilities = toml.match(/^capabilities\s*=\s*\[([^\]]*)\]/m)?.[1] ?? ""
+      note(
+        toml.includes('id = "opencode-codex-memory"') && toml.includes('contract = "1.21"'),
+        "GUI manifest id and contract match OpenCode 2.6.1",
+      )
+      note(
+        capabilities
+          .split(",")
+          .map((value) => value.trim())
+          .filter(Boolean)
+          .join(",") === '"server-write"',
+        "GUI requests only server-write capability",
+      )
+      const entryPath = path.resolve(guiDir, entry)
+      note(entry.endsWith(".js") && fs.existsSync(entryPath), "GUI CommonJS entry exists")
+      const files = fs.readdirSync(guiDir).filter((file) => file.endsWith(".js"))
+      let valid = files.length > 0
+      for (const file of files) {
+        const source = fs.readFileSync(path.join(guiDir, file), "utf8")
+        if (
+          /^\s*(?:import|export)\s/m.test(source) ||
+          source.includes("solid-js") ||
+          source.includes("@opencode/plugin/gui")
+        ) {
+          valid = false
+        }
+        try {
+          new Script(source, { filename: file })
+        } catch {
+          valid = false
+        }
+      }
+      note(valid, "GUI sources are plain CommonJS without Solid/ESM/legacy GUI imports")
+      note(!fs.existsSync(path.join(root, "dist", "gui-experimental.cjs")), "legacy Electron GUI bundle is absent")
+    }
 
     // --- V2 agent shape (D2 allowlist, V2 action names) ---
     const agents = (await import(

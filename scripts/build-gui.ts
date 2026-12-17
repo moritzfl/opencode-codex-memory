@@ -1,7 +1,9 @@
-import { rm } from "node:fs/promises"
-import { build } from "vite"
+import { cp, rm } from "node:fs/promises"
 
-await build()
-// Only the compiled CommonJS file is a GUI entry. tsc preserves JSX.
-await rm("./dist/src/v2/gui.jsx", { force: true })
-await rm("./dist/src/v2/gui-library.jsx", { force: true })
+// Psychoscript GUI plugins are loaded directly as CommonJS; no bundle step.
+// Keep editor-only type declarations out of the runtime asset folder.
+await rm("dist/gui", { recursive: true, force: true })
+await cp("src/v2/gui", "dist/gui", {
+  recursive: true,
+  filter: (source) => !source.endsWith("tsconfig.json"),
+})

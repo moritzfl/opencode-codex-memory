@@ -137,11 +137,14 @@ consolidation error and retry time independently of the session's read version.
 
 ### OpenCode 2 memory panel
 
-Desktop (`src/v2/gui.tsx`) and terminal (`src/v2/tui.tsx`) share status and
+Desktop (`src/v2/gui/`, a folder-based Psychoscript CommonJS plugin with a
+`plugin.toml` manifest) and terminal (`src/v2/tui.tsx`) share status and
 library RPC contracts. `src/v2/library.ts` lists published notes, recaps,
 skill entry files, and the version's reference documents. It reads pages
 from the filesystem; clients cannot browse arbitrary paths through this API.
-`src/v2/panel-library.ts` holds the search, paging, note, and selection state.
+Desktop keeps synchronous cached view state in `src/v2/gui/model.js`; the
+terminal's search, paging, note, and selection state lives in
+`src/v2/panel-library.ts`.
 
 Status, search and document reads **peek** at the conversation's version
 without stamping it. Saving a note uses the same store and note format as

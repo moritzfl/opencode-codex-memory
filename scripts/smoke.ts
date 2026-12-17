@@ -4,12 +4,12 @@
 //      plugin shape (id + setup, no server), load the TUI and templates.
 //   2. Real-world install flow — `npm pack`, install into a throwaway
 //      consumer, then load the installed package and exercise the V2 tools,
-//      templates, TUI and desktop bundle without repo node_modules to hoist
+//      templates, TUI and Psychoscript desktop GUI without repo node_modules to hoist
 //      into.
 import fs from "fs"
 import os from "os"
 import path from "path"
-import { runInNewContext } from "node:vm"
+import { createContext, Script } from "node:vm"
 import { $ } from "bun"
 
 function exit(code: number, tempDirs: string[]): never {
@@ -43,6 +43,83 @@ fs.mkdirSync(path.join(testRoot, "memories"), { recursive: true })
 fs.writeFileSync(path.join(testRoot, "memories", "memory_summary.md"), "v1\n\n- smoke memory [[ses_smoke]]\n")
 fs.writeFileSync(path.join(testRoot, "memories", "MEMORY.md"), "# MEMORY.md\n\n- smoke memory\n")
 
+function javaScriptFiles(directory: string): string[] {
+  return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const file = path.join(directory, entry.name)
+    return entry.isDirectory() ? javaScriptFiles(file) : entry.name.endsWith(".js") ? [file] : []
+  })
+}
+
+/** Validate the folder-based Psychoscript GUI without treating it as an npm ESM module. */
+function validateGui(pluginDir: string, manifest: any): void {
+  const exportPath = manifest.exports?.["./gui-experimental"]
+  if (exportPath !== "./dist/gui/plugin.toml") throw new Error("GUI export must point at ./dist/gui/plugin.toml")
+  const manifestPath = path.resolve(pluginDir, exportPath)
+  if (!fs.existsSync(manifestPath)) throw new Error("packed GUI plugin.toml is missing")
+  if (fs.existsSync(path.join(pluginDir, "dist", "gui-experimental.cjs"))) {
+    throw new Error("legacy Electron GUI bundle is still shipped")
+  }
+  const toml = fs.readFileSync(manifestPath, "utf8")
+  const field = (name: string) => toml.match(new RegExp(`^${name}\\s*=\\s*\"([^\"]+)\"`, "m"))?.[1]
+  if (field("id") !== "opencode-codex-memory") throw new Error("GUI manifest id is incorrect")
+  if (field("version") !== manifest.version) throw new Error("GUI manifest version differs from package.json")
+  if (!field("contract")) throw new Error("GUI manifest contract is missing")
+  const entry = field("entry") ?? "init.js"
+  const guiDir = path.dirname(manifestPath)
+  const entryPath = path.resolve(guiDir, entry)
+  if (!entryPath.startsWith(`${guiDir}${path.sep}`) || !entry.endsWith(".js") || !fs.existsSync(entryPath)) {
+    throw new Error("GUI manifest entry is missing or escapes its folder")
+  }
+  const capabilityMatch = toml.match(/^capabilities\s*=\s*\[([^\]]*)\]/m)
+  const capabilities = [...(capabilityMatch?.[1] ?? "").matchAll(/\"([^\"]+)\"/g)].map((match) => match[1])
+  if (JSON.stringify(capabilities) !== JSON.stringify(["server-write"])) {
+    throw new Error(`GUI capabilities must be exactly ["server-write"], got ${JSON.stringify(capabilities)}`)
+  }
+  const files = javaScriptFiles(guiDir)
+  if (!files.includes(entryPath)) throw new Error("GUI entry is not a CommonJS JavaScript file")
+  for (const file of files) {
+    const source = fs.readFileSync(file, "utf8")
+    if (
+      /^\s*(?:import|export)\s/m.test(source) ||
+      source.includes("solid-js") ||
+      source.includes("@opencode/plugin/gui")
+    ) {
+      throw new Error(`GUI source is not plain CommonJS: ${path.relative(guiDir, file)}`)
+    }
+    new Script(source, { filename: file })
+  }
+
+  const cache = new Map<string, any>()
+  const load = (file: string): any => {
+    const resolved = path.resolve(file)
+    if (cache.has(resolved)) return cache.get(resolved).exports
+    const module = { exports: {} as any }
+    cache.set(resolved, module)
+    const localRequire = (id: string) => {
+      if (id === "@opencode/plugin") return { defineWindow: (setup: unknown) => ({ setup }) }
+      if (id === "@opencode/ui") return new Proxy({}, { get: () => () => ({}) })
+      if (id.startsWith(".")) {
+        const base = path.resolve(path.dirname(resolved), id)
+        return load(fs.existsSync(base) ? base : `${base}.js`)
+      }
+      throw new Error(`unexpected GUI dependency ${id}`)
+    }
+    const sandbox = createContext({
+      module,
+      exports: module.exports,
+      require: localRequire,
+      console,
+      task: { spawn: () => ({}), defer: () => ({}) },
+      setInterval: () => 0,
+      clearInterval: () => {},
+    })
+    new Script(fs.readFileSync(resolved, "utf8"), { filename: resolved }).runInContext(sandbox)
+    return module.exports
+  }
+  const exported = load(entryPath)
+  if (typeof exported?.setup !== "function") throw new Error("GUI entry does not export defineWindow setup")
+}
+
 async function main(): Promise<number> {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"))
   const entry = path.resolve(root, pkg.main)
@@ -62,6 +139,8 @@ async function main(): Promise<number> {
   if (typeof tui?.setup !== "function") fail("tui export missing setup()", tempDirs)
   if (typeof tui?.tui === "function" || typeof tui?.server === "function")
     fail("tui export still contains a V1 entrypoint", tempDirs)
+
+  validateGui(root, pkg)
 
   const source = await import(path.join(root, "dist", "src", "source.js"))
   const prompt = source.buildMemorySystemPrompt(true)
@@ -98,21 +177,7 @@ async function main(): Promise<number> {
     fail("packed artifact still depends on @opencode-ai/plugin", tempDirs)
   if (!manifest.dependencies?.zod) fail("packed artifact missing its zod dependency", tempDirs)
 
-  const guiEntry = manifest.exports?.["./gui-experimental"]
-  if (typeof guiEntry !== "string" || !guiEntry.endsWith(".cjs")) fail("packed desktop entry missing", tempDirs)
-  const guiModule = { exports: {} as { default?: { setup?: unknown } } }
-  runInNewContext(fs.readFileSync(path.join(pluginDir, guiEntry), "utf8"), {
-    exports: guiModule.exports,
-    module: guiModule,
-    require(id: string) {
-      if (id === "@opencode/plugin/gui") return { Plugin: { define: (definition: unknown) => definition } }
-      if (id === "solid-js/web") return { template: () => () => {}, delegateEvents: () => {} }
-      if (id === "solid-js") return {}
-      throw new Error(`unexpected desktop bundle dependency ${id}`)
-    },
-  })
-  if (typeof guiModule.exports.default?.setup !== "function")
-    fail("packed desktop GUI has no default setup()", tempDirs)
+  validateGui(pluginDir, manifest)
 
   const probe = `
     const { default: assert } = await import("node:assert/strict");
@@ -161,7 +226,7 @@ async function main(): Promise<number> {
   }
   if (result.ok !== true) fail(`installed artifact failed to load: ${(result.errors ?? []).join("; ")}`, tempDirs)
 
-  console.log(`smoke: OK — V2 entry, TUI, templates, tools and desktop bundle load`)
+  console.log(`smoke: OK — V2 entry, TUI, templates, tools and Psychoscript GUI load`)
   return 0
 }
 

@@ -1,0 +1,7 @@
+id = "opencode-codex-memory"
+name = "Codex Memory"
+version = "1.0.1"
+contract = "1.21"
+description = "Browse saved memory, inspect learning activity, and manage recall."
+entry = "init.js"
+capabilities = ["server-write"]
