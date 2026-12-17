@@ -181,7 +181,7 @@ function renderLibrary(view, model) {
           rowKey: (index) => items[index]?.path ?? String(index),
           renderRow: (index) => {
             const item = items[index]
-            return ui.box(
+            return ui.col(
               {
                 w: "full",
                 pad: 10,

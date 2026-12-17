@@ -337,6 +337,48 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
     expect(timers.length).toBe(1)
   })
 
+  test("library cards stack label, title, and excerpt vertically", () => {
+    const { renderLibrary } = loadModule("views.js", {}, { "@opencode/ui": uiMock })
+    const item = {
+      path: "extensions/ad_hoc/notes/one.md",
+      kind: "note",
+      title: "A memory with a long title",
+      excerpt: "An excerpt that should wrap inside the card instead of overlapping its label.",
+      date: "2026-12-17",
+    }
+    const model = {
+      status: status({ sessionVersion: "v1" }),
+      unavailable: false,
+      refreshing: false,
+      error: "",
+      changed: signal(),
+      searchEditor: editor(),
+      noteEditor: editor(),
+      library: {
+        collection: "all",
+        query: "",
+        listing: { items: [item], next: null },
+        offsets: [0],
+        selected: null,
+        document: null,
+        page: 0,
+        writing: false,
+        busy: false,
+        saving: false,
+        error: "",
+        notice: "",
+      },
+    }
+    const children = renderLibrary({ Handler: (fn: unknown) => fn }, model)
+    const list = children.find((node: any) => node?.kind === "virtualList")
+    expect(list).toBeDefined()
+    const card = list.args[0].renderRow(0)
+    expect(card.kind).toBe("col")
+    expect(card.args[1].map((node: any) => node?.kind)).toEqual(["text", "text", "text"])
+    expect(card.args[1][1].args[1].wrap).toBeTrue()
+    expect(card.args[1][2].args[2].maxLines).toBe(2)
+  })
+
   test("shipped sources are CommonJS with no Solid/JSX/ESM imports", () => {
     for (const name of fs.readdirSync(guiRoot).filter((name) => name.endsWith(".js"))) {
       const source = fs.readFileSync(path.join(guiRoot, name), "utf8")

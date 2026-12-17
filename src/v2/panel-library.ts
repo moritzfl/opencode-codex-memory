@@ -22,7 +22,7 @@ export function libraryItemLabel(kind: ItemKind, version?: string): string {
   return kind === "skill" && version === "v2" ? "Saved skill file" : itemLabels[kind]
 }
 
-function readerBody(item: LibraryItem, text: string, page: number): string {
+export function readerBody(item: LibraryItem, text: string, page: number): string {
   if (page !== 0) return text
   const body = text.trimStart()
   const first = body.split(/\r?\n/, 1)[0]!
