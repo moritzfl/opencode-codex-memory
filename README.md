@@ -33,7 +33,7 @@ Coming from an older host? See [Upgrading to 1.0](./docs/troubleshooting.md#upgr
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": [{ "package": "opencode-codex-memory@1.0.2" }],
+  "plugins": [{ "package": "opencode-codex-memory@1.0.3" }],
 }
 ```
 

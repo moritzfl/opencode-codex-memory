@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-18
+
 ### Fixed
 
 - Show one Memory launcher in Desktop's panel menu by removing the redundant legacy menu contribution.
@@ -1226,7 +1228,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Initial public development release. All stages (0–5) implemented and tested. Ready for manual end-to-end testing against the official opencode release.
 
-[Unreleased]: https://github.com/moritzfl/opencode-codex-memory/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/moritzfl/opencode-codex-memory/compare/v1.0.3...HEAD
+[1.0.3]: https://github.com/moritzfl/opencode-codex-memory/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/moritzfl/opencode-codex-memory/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/moritzfl/opencode-codex-memory/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.14.0...v1.0.0

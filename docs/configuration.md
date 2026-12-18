@@ -19,7 +19,7 @@ inside its `options` object. This example changes the idle threshold to two hour
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
     {
-      "package": "opencode-codex-memory@1.0.2",
+      "package": "opencode-codex-memory@1.0.3",
       "options": {
         "min_rollout_idle_hours": 2,
       },
