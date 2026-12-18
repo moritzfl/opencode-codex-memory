@@ -21,7 +21,8 @@ No separate memory service, Codex subscription, or OpenAI account is required.
 
 ## Install
 
-Requires **OpenCode 2.4.4 or newer** (`opencode --version`). Add this entry to
+Requires **OpenCode 2.4.4 or newer** (`opencode --version`). Source builds and
+standalone Bun hosts require **Bun 1.4.0 or newer**. Add this entry to
 `plugins` in your global `~/.config/opencode/opencode.jsonc` or `opencode.json`
 (under `$XDG_CONFIG_HOME/opencode` if set). Keep your existing settings and plugins.
 Coming from an older host? See [Upgrading to 1.0](./docs/troubleshooting.md#upgrading-to-10).
@@ -33,9 +34,15 @@ Coming from an older host? See [Upgrading to 1.0](./docs/troubleshooting.md#upgr
 }
 ```
 
-OpenCode reloads the config on save. Background learning makes additional calls
-to your configured model providers. The plugin stores memory locally in
-Markdown files and a small SQLite database.
+OpenCode watches the config on save. Reloads with identical memory options share
+one coordinated runtime. After changing `home` or other options, fully restart
+OpenCode so every location drains before the new options apply. A drain or DB
+close failure also requires a full restart; later setups fail closed rather
+than starting a second runtime. Upgrading from a release without runtime-owner
+coordination also requires one full restart; see
+[Apply and verify changes](./docs/configuration.md#apply-and-verify-changes).
+Background learning makes additional calls to your configured model providers.
+The plugin stores memory locally in Markdown files and a small SQLite database.
 
 **Memory V1 is the default; Memory V2 is opt-in.** Both run on the same OpenCode
 host. See [Choose a memory version](./docs/memory-versions.md#which-version-do-i-need)

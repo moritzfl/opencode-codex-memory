@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Require Bun 1.4.0 or newer for source builds and standalone Bun hosts. Reload
+  retirement relies on Bun 1.4's force-finalizing SQLite close behavior; Bun
+  1.3.14 rejects it with `database is locked` while statements are outstanding.
+
+### Fixed
+
+- Accept equivalent plugin option objects from different module realms within
+  a shared plugin generation instead of comparing their prototypes.
+- Coordinate reloads through one memory runtime across loader generations, with
+  new code taking over only after every overlapping cleanup drains. Finalize
+  retiring owners' DB statements and attempt every handle close; drain/close
+  failures and option changes with a live owner require a full restart.
+
 ## [1.0.1] - 2026-12-10
 
 ### Fixed

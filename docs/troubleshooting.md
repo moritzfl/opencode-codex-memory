@@ -51,6 +51,7 @@ eligibility.
 | Extraction says the model returned an incomplete or invalid recap           | The original conversation is intact. Check the extraction model in **Activity**. If the error repeats, choose another `extract_model`, then **Retry extraction**.                                                                            |
 | Retry is unavailable                                                        | Read the reason beside the action in **Activity**. Let active jobs finish, allow the affected conversation to go idle, or wait for the provider's retry time, as indicated.                                                                  |
 | Retrieval tools are missing, or the agent says they are not in this runtime | Check `use_memories` and `dedicated_tools`. On OpenCode 2 these are ordinary tools outside `execute`. `memory_inspect`, `memory_mode`, and `memory_retry` remain available.                                                                  |
+| `Conflicting memory configuration`                                          | Make `home` and other options identical. Identical reloads are coordinated; after a real conflict, fully restart OpenCode before changing options.                                                                                           |
 
 ### Desktop panel is missing or says “Memory unavailable”
 
@@ -59,6 +60,17 @@ server and check **Settings → Extensions → Plugins**. The plugin must be
 configured globally and its Desktop UI enabled. If the panel opens but can't
 connect, choose **Try connection again**. ACP and browser clients can use
 the [memory tools](usage.md#tools-the-agent-can-use) without a panel.
+
+### Configuration reload conflicts
+
+Identical reloads delegate to one process-wide runtime owner. A conflicting
+setup is rejected before another home opens or the active writers change.
+Overlapping reloads keep the current owner; new code takes over after the last
+location drains. After changing `home` or other options, fully restart OpenCode.
+Upgrading from a release without runtime-owner coordination, or crossing a
+runtime ABI boundary, also requires a full restart. A drain or DB close failure
+is fail-closed: later setups report that a full restart is required. Do not keep
+reloading in that state.
 
 ## Check OpenCode's server
 

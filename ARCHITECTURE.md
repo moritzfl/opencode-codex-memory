@@ -384,6 +384,30 @@ root" invariant. The extension approach is pure content.
 
 ---
 
+## Reload and multiple locations
+
+OpenCode can evaluate independent loader generations for locations and reloads.
+`src/v2/runtime-owner.ts` keeps one process-wide owner: later setups delegate to
+that owner's options, paths, DB map, lifecycle, shim, and pipeline state instead
+of initializing a second runtime. Overlapping reloads keep the current owner;
+after the last global location drains, a new owner (and new code) can be elected.
+Conflicting options fail before another home opens or active writers change.
+
+The owner has a delegation ABI; a mismatch fails closed and requires a full
+restart. Upgrading from a release without owner coordination also requires one
+full restart because the old runtime cannot register an owner retroactively.
+Changing options with a live owner still requires a full restart. Every
+overlapping cleanup joins one barrier; owner election waits for all of them.
+The final drain aborts helpers and waits for tracked work, then finalizes
+prepared statements and closes the retiring DB handles (Bun's default close
+otherwise waits for statement GC) and rejects late opens until the next boot.
+Every close is attempted and failed handles stay tracked for retry. A drain or
+close failure keeps the failed owner installed and rejects successors until a
+full restart. Cancellation releases jobs without normal failure backoff; an
+unconfirmed helper shutdown can hold its lease until expiry. New code activation
+during an overlapping reload is intentionally deferred until the global
+location count reaches zero.
+
 ## Known gaps vs codex (accepted trade-offs)
 
 | Concern                        | OpenCode adaptation and limits                                                                                                                                                                                                                                                                            |

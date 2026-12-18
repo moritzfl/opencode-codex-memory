@@ -31,8 +31,12 @@ object**, not at the top level of OpenCode's config.
 
 ### Apply and verify changes
 
-Save the global config; the server watches it. If changes are not visible,
-run `opencode reload` against the server you use.
+Save the global config. Reloads with identical options are coordinated across
+loader generations. After changing `home` or other memory plugin options, fully
+restart OpenCode so every location drains and the new options apply; do not
+expect `opencode reload` to migrate a live owner. When upgrading from a release
+without runtime-owner coordination, perform one full restart before relying on
+hot reload. Keep `home` and the other options identical for every location.
 
 Ask the agent to run `memory_inspect`. It reports effective values after
 parsing, numeric clamping, and fallback, plus warnings about malformed or
@@ -147,10 +151,12 @@ cooldown; sessions must still meet extraction eligibility rules.
 
 ## Storage and integrations
 
-OpenCode shares the plugin configuration and active memory writers across
-locations in the same server process. Set `home` and other plugin options
-globally so locations agree. A conflicting location fails setup without
-changing the active writers.
+OpenCode coordinates locations and reload generations through one process-wide
+runtime owner. Set `home` and other plugin options globally so locations agree.
+A conflicting setup fails before opening another home or changing active
+writers. Overlapping reloads keep the current owner; new code takes over after
+the last location drains. Changing options with a live owner requires a full
+OpenCode restart.
 
 | Option          | Default                                | Details                                                                                                                                                                                                |
 | --------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

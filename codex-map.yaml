@@ -18,9 +18,11 @@
 #   read-path, or job-level partitioning. See consolidation.md mapping note.
 
 # codex commit this map was last verified against.
-codex_ref: 3192d64f37e6c82192a26289a971af934ac2e0e7
-codex_ref_date: 2026-12-10
-# Latest audit: No changes in watched memory paths since the previous audit.
+codex_ref: 405de5bd73a459e005c330a20a3fee576d0ad1bc
+codex_ref_date: 2026-12-13
+# Latest audit: steer/interrupt, skills/auth and Git metadata refactors; core memory store/lease files unchanged.
+# ext/memories adds step_store to context contribution; Git collection moves through rollout.
+# Loader-generation ownership and DB statement/handle retirement are OpenCode-only adaptations; no upstream port applied.
 
 # Upstream directories/files to watch for ANY change since codex_ref.
 # The drift script diffs these path prefixes between codex_ref..HEAD.
@@ -242,8 +244,15 @@ mappings:
     note: >
       SQLite schema (stage1 outputs, jobs, session meta). v2 jobs/outputs open
       memory_v2.db; session_meta always migrates on memory.db.
-      Both DB handles remain open concurrently. Migration 3 adds per-store
-      consolidation_progress and the shared session-version routing table.
+      Versioned handles remain open while their pipelines run. Migration 3 adds
+      per-store consolidation_progress and the shared session-version routing table.
+      DELIBERATE OPENCODE ADAPTATION: the last global location retires the owner,
+      finalizes prepared statements and closes handles after the drain barrier,
+      and rejects late opens until the next boot; Bun's default close otherwise
+      leaves descriptors alive until statement GC. Every close is attempted,
+      failures are aggregated, and failed handles remain tracked for retry.
+      Open+close double faults preserve both causes and retain the handle.
+      codex has no OpenCode loader lifecycle.
   - ours: src/memory-version.ts
     theirs: codex-rs/memories/write/src/start.rs
     note: >
@@ -649,6 +658,12 @@ mappings:
       extractor is tool-less because extraction goes through generate.text.
       generate_memories=false pauses the whole write pipeline, while codex only
       stamps new threads disabled.
+      DELIBERATE OPENCODE ADAPTATION: src/v2/runtime-owner.ts delegates fresh
+      loader generations to one process-wide owner. Overlapping reloads keep the
+      current owner; every overlapping cleanup joins one barrier before a new
+      owner is elected. Option conflicts and drain failures fail closed; an ABI
+      mismatch or drain/close failure requires a full restart. codex has no
+      equivalent loader-generation boundary.
   # --- Prompt building ---
   - ours: src/llm.ts
     theirs: codex-rs/memories/write/src/prompts.rs
@@ -763,6 +778,8 @@ mappings:
   # Platform-only modules (no codex theirs path — do not map with theirs: null,
   # the drift script existence-checks every theirs value):
   #   src/lifecycle.ts — dispose/reload abort for consolidator + sub-sessions
+  #   src/restart-error.ts — realm-safe branding for fail-closed host lifecycle errors
+  #   src/v2/runtime-owner.ts — process-wide owner election across loader generations
   #   src/host-client.ts — shared pipeline client and host adapters
   #   src/session-state.ts — SQLite routing and host session metadata synchronization
   #   src/v2/service-tier.ts — provider service-tier request option
