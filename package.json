@@ -76,8 +76,8 @@
   },
   "devDependencies": {
     "@opencode/theme": "2.6.1",
-    "@opentui/core": "0.9.18",
-    "@opentui/solid": "0.9.18",
+    "@opentui/core": "0.9.19",
+    "@opentui/solid": "0.9.19",
     "@types/bun": "1.4.5",
     "prettier": "3.10.2",
     "solid-js": "1.9.21",
