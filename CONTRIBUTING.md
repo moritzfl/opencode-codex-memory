@@ -50,9 +50,10 @@ runtime. Those are fine **only** when they are deliberate and recorded as a
 
 ## Development
 
-Use the Bun version in [`package.json`](package.json) (`packageManager`) and
-the Node.js version in the [CI workflow](.github/workflows/ci.yml)
-(`NODE_VERSION`). The minimum supported Bun is in `engines.bun`. The smoke
+Use the Bun version in [`package.json`](package.json) (`packageManager`)
+locally. CI pins the minimum `engines.bun` floor through `BUN_VERSION`; keep
+those values in sync. The Node.js version is `NODE_VERSION` in the
+[CI workflow](.github/workflows/ci.yml). The smoke
 test packs the plugin with npm and installs it into a clean consumer.
 
 ```bash
@@ -62,16 +63,23 @@ bun run typecheck
 bun run format:check
 bun run build && bun run smoke
 bun run contract # requires opencode2 on PATH
+bun run e2e:reload # isolated real-host reload/multi-location e2e; no LLM required
 ```
 
 GitHub Actions runs formatting, typecheck, tests, build, smoke and the isolated
 OpenCode 2 contract on every PR to `main`. Windows CI also runs
 `npm pack --dry-run` to exercise the build and smoke test under native Windows.
-The host contract boots the installed tarball and checks TUI and Desktop
-entry discovery, permissions, and routing through a fork. CI tests the
-minimum supported OpenCode and the SDK-matched release, or the latest
-OpenCode 2 release in place of the SDK match in the weekly run. Credentialed
-`live:*` checks stay manual.
+The host contract boots the installed tarball and checks server/TUI discovery,
+permissions, and routing through a fork. It also requires Desktop GUI discovery
+on OpenCode 2.6+. CI tests the minimum server/TUI host (2.4.4), GUI floor
+(2.6.0), and SDK-matched release, or the latest OpenCode 2 release in place of
+the SDK match in the weekly run. CI repeats two real reloads per host against
+the packed install and checks owner continuity, note visibility, conflict
+rejection, eviction, and DB handles. For a local run, `bun run e2e:reload`
+defaults to five reloads against the source build. Set `OPENCODE_BIN` to select
+a host, `OCM_E2E_PLUGIN_ROOT` to test a packed install, `OCM_E2E_RELOADS` to
+change the count, and `OPENCODE_LIVE_KEEP=1` to preserve sandbox evidence.
+Credentialed `live:*` checks stay manual.
 
 Apply formatting with `bun run format` (Prettier). Prompt templates under
 `src/templates/` are intentionally excluded; see `.prettierignore`.

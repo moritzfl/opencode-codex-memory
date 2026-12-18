@@ -10,6 +10,7 @@ on:
 
 env:
   NODE_VERSION: "26.13.1"
+  BUN_VERSION: "1.4.0" # Keep in sync with package.json engines.bun.
 
 jobs:
   test:
@@ -22,6 +23,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
 
       - name: Install
         run: bun install --frozen-lockfile
@@ -46,6 +49,8 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
       - run: bun install --frozen-lockfile
       - name: Build and smoke the package
         run: npm pack --dry-run
@@ -59,6 +64,8 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
       - run: bun install --frozen-lockfile && bun run build
       - name: Test server/TUI and GUI floors plus SDK-matched host
         env:
@@ -66,6 +73,10 @@ jobs:
           HOST_GUI_FLOOR: "2.6.0"
           HOST_LATEST: ${{ github.event_name == 'schedule' && '2' || '' }}
         run: |
+          pack="$RUNNER_TEMP/ocm-reload-pack"
+          mkdir -p "$pack/install"
+          npm pack --ignore-scripts --pack-destination "$pack"
+          npm install --prefix "$pack/install" --ignore-scripts --no-audit --no-fund "$pack"/*.tgz
           current="$HOST_LATEST"
           if [ -z "$current" ]; then
             current=$(node -p 'require("./package.json").dependencies["@opencode/plugin"]')
@@ -74,4 +85,5 @@ jobs:
             host="$RUNNER_TEMP/opencode-$version"
             npm install --prefix "$host" --no-save "@opencode/cli@$version"
             PATH="$host/node_modules/.bin:$PATH" bun run contract
+            OPENCODE_BIN="$host/node_modules/.bin/opencode" OCM_E2E_PLUGIN_ROOT="$pack/install/node_modules/opencode-codex-memory" OCM_E2E_RELOADS=2 bun run e2e:reload
           done

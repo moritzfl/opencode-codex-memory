@@ -47,6 +47,7 @@
     "build": "bun scripts/build.ts",
     "smoke": "bun scripts/smoke.ts",
     "contract": "bun scripts/check-opencode2-contract.ts",
+    "e2e:reload": "bun scripts/live-reload-e2e.ts",
     "live:read": "bun scripts/live-readpath.ts",
     "live:e2e": "bun scripts/live-e2e.ts",
     "prepack": "npm run build && npm run smoke",
