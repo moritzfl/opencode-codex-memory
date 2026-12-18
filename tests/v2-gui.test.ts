@@ -317,7 +317,13 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
     expect(contributions.panel.enabled(remote.id)).toBeFalse()
     expect(contributions.panel.render({}, { sessionId: remote.id })).toBeNull()
     expect(contributions.pill.show({ sessionId: remote.id })).toBeNull()
-    expect(contributions.menu.when(remote.id)).toBeFalse()
+    const launchers = (sessionID: string) =>
+      [contributions.panel, contributions.menu]
+        .filter((item) => item && item.launcher !== false)
+        .filter((item) => item.enabled?.(sessionID) ?? item.when?.(sessionID) ?? true)
+    expect(launchers(local.id).map((item) => item.title)).toEqual(["Memory"])
+    expect(launchers(local.id)[0].description).toBe("Saved memory, learning activity, and recall controls")
+    expect(launchers(remote.id)).toHaveLength(0)
 
     const view = {
       Memo: (_key: string, _version: unknown, build: () => unknown) => build(),

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Show one Memory launcher in Desktop's panel menu by removing the redundant legacy menu contribution.
+
 ## [1.0.2] - 2026-12-18
 
 ### Changed

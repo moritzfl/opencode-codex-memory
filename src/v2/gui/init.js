@@ -109,17 +109,6 @@ module.exports = plugin.defineWindow((ctx) => {
     },
   })
 
-  ctx.AddMenuItem({
-    id: "open",
-    menu: "session.panel",
-    title: "Memory",
-    icon: "brain",
-    keybind: `${ctx.id}.status`,
-    when: (sessionID) => localSession(sessionID),
-    opened: (sessionID) => Layout.PanelState("memory", sessionID) !== "closed",
-    run: (sessionID) => openSession(sessionID),
-  })
-
   ctx.AddComposerPill({
     id: "memory",
     show: (props) => {
