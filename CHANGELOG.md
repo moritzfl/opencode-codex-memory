@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Show one Memory launcher in Desktop's panel menu by removing the redundant legacy menu contribution.
+- Render library excerpts as compact plain text in Desktop and terminal, without Markdown punctuation; the full reader
+  keeps Markdown formatting.
 
 ## [1.0.2] - 2026-12-18
 

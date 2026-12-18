@@ -257,6 +257,52 @@ describe("v2 setup", () => {
     }
   })
 
+  it("keeps Markdown in readers but uses compact plain text for library excerpts", async () => {
+    const f = fakeCtx({ generate_memories: false, use_memories: false })
+    const stop = await setup(f.ctx)
+    const rpc = f.rpcHandlers as Record<string, (input: Record<string, unknown>) => Promise<any>>
+    const root = path.join(TEST_ROOT, "memories")
+    const rel = "rollout_summaries/markdown.md"
+    const raw = [
+      "session_id: ses_markdown",
+      "updated_at: today",
+      "cwd: /repo",
+      "usage_count: 0",
+      "",
+      "# Markdown recap",
+      "**User request:** Use `bun test` and keep **bold** in `snake_case_name`.",
+      "- Read [the guide](https://example.com) and _this_.",
+      "",
+      "## Details",
+      "",
+      "**Deep** `needle` stays.",
+      "",
+    ].join("\n")
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true })
+    fs.writeFileSync(path.join(root, rel), raw)
+    try {
+      const listing = await rpc.listMemory({ collection: "recap" })
+      expect(listing.items).toHaveLength(1)
+      expect(listing.items[0].excerpt).toBe(
+        "User request: Use bun test and keep bold in snake_case_name. Read the guide and this.",
+      )
+
+      const hit = await rpc.listMemory({ query: "deep" })
+      expect(hit.items[0].excerpt).toContain("Deep needle stays.")
+      expect(hit.items[0].excerpt).not.toContain("**")
+      expect(hit.items[0].excerpt).not.toContain("`")
+
+      const document = await rpc.readMemoryItem({ path: rel })
+      expect(document.text).toContain("**User request:** Use `bun test`")
+      expect(document.text).toContain("- Read [the guide](https://example.com)")
+
+      const note = await rpc.saveNote({ note: "**Saved** `plainly`.\n- Keep _this_ and snake_case_name." })
+      expect(note.excerpt).toBe("Saved plainly. Keep this and snake_case_name.")
+    } finally {
+      await stop?.()
+    }
+  })
+
   it("uses the conversation's workspace for explicit notes; inspecting and searching do not pin a read version", async () => {
     const f = fakeCtx({ version: "v1", dual_write: true, generate_memories: false })
     const stop = await setup(f.ctx)

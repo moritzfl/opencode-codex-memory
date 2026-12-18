@@ -80,6 +80,26 @@ function displayBody(kind: ItemKind, text: string): string {
   return text
 }
 
+function plainExcerpt(text: string, limit?: number): string {
+  const plain = text
+    .replace(/^[ \t]{0,3}(?:```|~~~)[^\n]*(?:\n|$)/gm, "")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/!\[([^\]]*)\]\[[^\]]*\]/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\[[^\]]*\]/g, "$1")
+    .replace(/^[ \t]{0,3}(?:#{1,6}[ \t]+|>[ \t]?|(?:[-+*]|\d+[.)])[ \t]+)/gm, "")
+    .replace(/``([^`\n]*)``/g, "$1")
+    .replace(/`([^`\n]*)`/g, "$1")
+    .replace(/(\*\*|__|~~)(?=\S)([^\n]*?\S)\1/g, "$2")
+    .replace(/\*(?=\S)([^*\n]*?\S)\*/g, "$1")
+    .replace(/(?<![A-Za-z0-9])_(?=\S)([^_\n]*?\S)_(?![A-Za-z0-9])/g, "$1")
+    .replace(/<((?:https?:\/\/|mailto:)[^>]+)>/g, "$1")
+    .replace(/\\([\\`*{}\[\]()#+\-.!_>])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim()
+  return limit === undefined ? plain : plain.slice(0, limit)
+}
+
 function describe(rel: string, kind: ItemKind, raw: string): LibraryItem {
   const body = displayBody(kind, raw).trim()
   const heading = (kind === "note" ? raw : body).match(/^#\s+(.+)$/m)?.[1]?.trim()
@@ -95,10 +115,7 @@ function describe(rel: string, kind: ItemKind, raw: string): LibraryItem {
   const description = kind === "skill" ? raw.match(/^description:[ \t]*["']?(.+?)["']?\r?$/m)?.[1] : undefined
   // Use the opening passage rather than flattening every heading into the library preview.
   const passage = body.replace(/^(?:#{1,6}[ \t]+[^\n]*\r?\n\s*)+/, "").split(/\r?\n\s*\r?\n/, 1)[0]!
-  const excerpt = (description && !/^[>|][-+]?$/.test(description) ? description : passage)
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 170)
+  const excerpt = plainExcerpt(description && !/^[>|][-+]?$/.test(description) ? description : passage, 170)
   const source =
     kind === "note"
       ? raw.match(/^# [^\n]*\r?\n\r?\n- created: [^\n]*\r?\n- session: (ses_[\w-]+)\r?(?:\n|$)/)
@@ -179,10 +196,7 @@ async function searchItem(
     const text = tail + (page === 0 ? displayBody(kind, first) : chunk(root, rel, page).raw)
     const index = text.toLowerCase().indexOf(query)
     if (index >= 0) {
-      item.excerpt = text
-        .slice(Math.max(0, index - 45), index + Math.max(query.length, 100))
-        .replace(/\s+/g, " ")
-        .trim()
+      item.excerpt = plainExcerpt(text.slice(Math.max(0, index - 45), index + Math.max(query.length, 100)))
       item.page = index < tail.length ? page - 1 : page
       return item
     }
@@ -260,7 +274,7 @@ export function savePanelNote(input: LibraryScope & { note: string }): LibraryIt
       kind: "note",
       title,
       date: datedName(rel)!.slice(0, 10),
-      excerpt: note.slice(0, 170),
+      excerpt: plainExcerpt(note, 170),
       ...(input.sessionID && { sessionID: input.sessionID }),
     }
   })
