@@ -21,6 +21,7 @@
 import { ensureMemoryLayout, buildMemorySystemPrompt, invalidateCache } from "../source.js"
 import { stripCitations, extractCitedSessionIds, hasCitationMarkup } from "../citation.js"
 import { MemoryStore, existingMemoryStores } from "../store.js"
+import { resetDbForBoot, retireDb } from "../db.js"
 import { runMemoryPipeline, runMemoryConsolidation } from "../pipeline.js"
 import { sessionMemoryVersion, withSessionMemoryVersion } from "../session-version.js"
 import {
@@ -72,16 +73,18 @@ import {
 import { recordInjection, resetInjectionStats } from "./injection.js"
 import { overlayV2CitationInstructions } from "./citation-overlay.js"
 import { estimateTokens } from "../token.js"
+import { asError, markRestartRequired } from "../restart-error.js"
 
 const backgroundTasks = new Set<Promise<void>>()
 const statusListeners = new Set<() => void>()
 const RETRY_RESULT_LIFETIME_MS = 2 * 60_000
 
 /**
- * The V2 host runs one plugin instance per location in the same process and
- * evicts idle locations independently. Process-wide state (lifecycle, shim
- * context, panel toggles) belongs to the set of live instances, not to
- * whichever location booted or disposed last.
+ * The V2 host runs one plugin instance per location and evicts idle locations
+ * independently. `setupRuntimeOwner` delegates fresh loader generations to one
+ * process-wide owner, so lifecycle, shim context, panel toggles, and live
+ * instances belong to that owner rather than to individual module graphs. The
+ * last global drain closes DB handles before another owner can be elected.
  */
 const liveInstances: V2Context[] = []
 let activeConfig: ReturnType<typeof reserveMemoryConfig> | undefined
@@ -138,6 +141,7 @@ export async function waitForV2BackgroundTasks(): Promise<void> {
 
 /** Test seam: reset module state between tests. */
 export function resetV2ModuleStateForTest(): void {
+  resetDbForBoot()
   statusListeners.clear()
   libraryRevision = 0
   if (statusNotifyTimer) clearTimeout(statusNotifyTimer)
@@ -277,6 +281,7 @@ export async function setup(ctx: V2Context): Promise<(() => void | Promise<void>
   // Reserve synchronously: setups can overlap before either finishes registering.
   const config = reserveMemoryConfig(activeConfig, ctx.options, ctx.location.directory)
   if (!activeConfig) {
+    resetDbForBoot()
     resetPluginLifecycle()
     resetInjectionStats()
     resetAgentHealth()
@@ -295,7 +300,16 @@ export async function setup(ctx: V2Context): Promise<(() => void | Promise<void>
       return releaseLocation(ctx)
     }
   } catch (error) {
-    await releaseLocation(ctx)
+    try {
+      await releaseLocation(ctx)
+    } catch (drainError) {
+      throw markRestartRequired(
+        new AggregateError(
+          [asError(error), asError(drainError)],
+          "Memory setup and drain failed; fully restart OpenCode before using this version.",
+        ),
+      )
+    }
     throw error
   }
 }
@@ -642,15 +656,31 @@ function releaseLocation(ctx: V2Context): Promise<void> | void {
   }
   beginPluginShutdown()
   draining = Promise.allSettled([abortActiveSubSessions(), waitForV2BackgroundTasks(), drainSessionStateWrites()]).then(
-    () => {
+    (results) => {
       setSessionStateHost(null)
       setSubSessionDirectory()
       setV2Context(null)
       clearMemoryRetryResult()
       clearRetryQueue()
       activeConfig = undefined
-      draining = undefined
+      const failures: Error[] = []
+      for (const result of results) {
+        if (result.status === "rejected") {
+          failures.push(asError(result.reason))
+        }
+      }
+      try {
+        retireDb()
+      } catch (error) {
+        failures.push(asError(error))
+      }
       invalidateCache()
+      if (failures.length > 0) {
+        // Keep this promise rejected so even a raw setup fails closed. The
+        // runtime owner likewise retains the failed owner until process restart.
+        throw markRestartRequired(new AggregateError(failures, "Memory runtime drain failed"))
+      }
+      draining = undefined
     },
   )
   return draining

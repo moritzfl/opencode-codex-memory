@@ -7,11 +7,11 @@ type SharedConfig = { home: string; options: Record<string, unknown> }
 /**
  * Structural form of a config value, independent of object identity.
  *
- * OpenCode 2.6 loads each location's plugin instance in its own module realm,
- * so the same config JSON arrives as objects with different prototypes (or a
- * null prototype). `isDeepStrictEqual` compares prototypes and rejects those
- * as conflicts. Canonicalizing by value keeps the "one global memory config"
- * invariant while accepting equivalent objects from any realm.
+ * OpenCode can deliver the same config JSON from different module realms, with
+ * different prototypes (or a null prototype). `isDeepStrictEqual` compares
+ * prototypes and rejects those as conflicts. Canonicalizing by value accepts
+ * equivalent objects across realms. `setupRuntimeOwner` delegates fresh loader
+ * generations to one process-wide owner before this guard is called.
  */
 function canonicalConfig(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalConfig).join(",")}]`

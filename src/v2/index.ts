@@ -3,8 +3,9 @@
  */
 import { Plugin } from "@opencode/plugin"
 import { setup } from "./plugin.js"
+import { setupRuntimeOwner } from "./runtime-owner.js"
 
 export default Plugin.define({
   id: "opencode-codex-memory",
-  setup,
+  setup: (ctx) => setupRuntimeOwner(ctx, setup),
 })

@@ -3,6 +3,7 @@ import fs from "fs"
 import path from "path"
 import { memoryDbPath, sessionMetaDbPath } from "./paths.js"
 import type { MemoryVersion } from "./options.js"
+import { asError, markRestartRequired } from "./restart-error.js"
 
 const SCHEMA_V1 = [
   `CREATE TABLE IF NOT EXISTS memory_stage1_outputs (
@@ -47,6 +48,7 @@ const SCHEMA_V1 = [
 ]
 
 const connections = new Map<string, Database>()
+let retired = false
 
 function openSqlite(dbPath: string): Database {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true })
@@ -60,13 +62,30 @@ function openSqlite(dbPath: string): Database {
     db.run("PRAGMA auto_vacuum=INCREMENTAL")
     runMigrations(db)
     return db
-  } catch (err) {
-    db.close()
-    throw err
+  } catch (openError) {
+    try {
+      db.close(true)
+    } catch (closeError) {
+      // The handle never reached the normal connection path. Retain it here,
+      // close the retirement gate, and preserve both sides of the double fault.
+      connections.set(dbPath, db)
+      retired = true
+      throw markRestartRequired(
+        new AggregateError(
+          [
+            asError(openError),
+            new Error(`Failed to close memory database ${dbPath} after open failure`, { cause: closeError }),
+          ],
+          `Failed to open and close memory database ${dbPath}; fully restart OpenCode before using this version.`,
+        ),
+      )
+    }
+    throw openError
   }
 }
 
 function connection(dbPath: string): Database {
+  if (retired) throw new Error("Memory database is retired until the next plugin boot")
   let db = connections.get(dbPath)
   if (!db) {
     db = openSqlite(dbPath)
@@ -131,6 +150,36 @@ function runMigrations(db: Database): void {
 }
 
 export function closeDb(): void {
-  for (const db of connections.values()) db.close()
-  connections.clear()
+  // Default close() uses sqlite3_close_v2: prepared statements keep the OS
+  // connection alive until GC. Finalize them so reload retirement releases fds.
+  // Attempt every handle; retain failures for retry and keep the gate closed.
+  const failures: Error[] = []
+  for (const [dbPath, db] of connections) {
+    try {
+      db.close(true)
+      connections.delete(dbPath)
+    } catch (cause) {
+      failures.push(new Error(`Failed to close memory database ${dbPath}`, { cause }))
+    }
+  }
+  if (failures.length > 0) {
+    retired = true
+    throw markRestartRequired(
+      new AggregateError(
+        failures,
+        `Failed to close ${failures.length} memory database(s); fully restart OpenCode before using this version.`,
+      ),
+    )
+  }
+}
+
+/** Close this generation's handles and reject late opens until the next boot. */
+export function retireDb(): void {
+  retired = true
+  closeDb()
+}
+
+/** Permit a new owner to open handles after the previous owner finished draining. */
+export function resetDbForBoot(): void {
+  retired = false
 }

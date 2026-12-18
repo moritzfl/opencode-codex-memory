@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "bun:test"
+import { Database } from "bun:sqlite"
 import assert from "node:assert/strict"
 import fs from "fs"
 import os from "os"
@@ -14,15 +15,26 @@ import { MemoryStore, PHASE2_COOLDOWN_MS } from "../src/store.js"
 import { parseMemoryStatus } from "../src/v2/status-rpc.js"
 import { memoryMessages, noticeDetail, retryActionLabel } from "../src/v2/panel-messages.js"
 import { diagnosticRows, isMemoryRunning } from "../src/v2/panel-status.js"
-import { openDb } from "../src/db.js"
+import { closeDb, openDb, resetDbForBoot } from "../src/db.js"
 import { withMemoryVersion } from "../src/memory-version.js"
 import { resetDiscoveryCacheForTest } from "../src/capture.js"
 import { memoryRetryStatus } from "../src/retry.js"
 import { noteProviderCapacityExhausted, PROVIDER_CAPACITY_BACKOFF_MS, resetRateLimitForTest } from "../src/ratelimit.js"
 import { hydrateSessionState, SESSION_METADATA_KEY } from "../src/session-state.js"
 import { sessionMemoryVersion } from "../src/session-version.js"
+import { isRestartRequired } from "../src/restart-error.js"
 
 const TEST_ROOT = path.join(os.tmpdir(), `ocm-v2plugin-${process.pid}`)
+
+function errorTree(value: unknown): string {
+  if (value === null || typeof value !== "object") return String(value)
+  const record = value as any
+  return [
+    typeof record.message === "string" ? record.message : String(value),
+    ...(Array.isArray(record.errors) ? record.errors.map(errorTree) : []),
+    record.cause ? errorTree(record.cause) : "",
+  ].join("\n")
+}
 
 function fakeCtx(options: Record<string, unknown> = {}, events: any[] = []) {
   const added: any[] = []
@@ -1242,6 +1254,174 @@ describe("v2 setup", () => {
     await cleanupA?.()
     expect(isPluginShuttingDown()).toBe(true)
     expect(signal.aborted).toBe(true)
+  })
+
+  it("closes the last location's DB handle and reopens a distinct handle on the next boot", async () => {
+    const first = fakeCtx()
+    const cleanup = await setup(first.ctx)
+    const db = openDb()
+    const statement = db.prepare("SELECT 1")
+    statement.get()
+    expect(openDb()).toBe(db)
+    await cleanup?.()
+    expect(statement.isFinalized).toBeTrue()
+    expect(() => db.prepare("SELECT 1").get()).toThrow()
+    expect(() => openDb()).toThrow(/retired/)
+
+    const next = fakeCtx()
+    const cleanupNext = await setup(next.ctx)
+    expect(openDb()).not.toBe(db)
+    await cleanupNext?.()
+  })
+
+  it("attempts every DB close and retains failed handles for retry", () => {
+    const first = openDb("v1")
+    const second = openDb("v2")
+    const firstStatement = first.prepare("SELECT 1")
+    const secondStatement = second.prepare("SELECT 1")
+    firstStatement.get()
+    secondStatement.get()
+    const mutable = first as any
+    const originalClose = mutable.close
+    mutable.close = () => {
+      throw new Error("injected close failure")
+    }
+
+    try {
+      let failure: unknown
+      try {
+        closeDb()
+      } catch (error) {
+        failure = error
+      }
+      expect(isRestartRequired(failure)).toBeTrue()
+      expect(failure).toBeInstanceOf(AggregateError)
+      expect((failure as AggregateError).errors).toHaveLength(1)
+      expect((failure as AggregateError).errors[0].message).toContain("memory.db")
+      expect(firstStatement.isFinalized).toBeFalse()
+      expect(secondStatement.isFinalized).toBeTrue()
+      expect(() => openDb("v1")).toThrow(/retired/)
+    } finally {
+      mutable.close = originalClose
+      closeDb()
+      resetDbForBoot()
+    }
+    expect(firstStatement.isFinalized).toBeTrue()
+  })
+
+  it("preserves open and close failures and retains the failed handle", () => {
+    const root = path.join(TEST_ROOT, "open-double-fault")
+    process.env.OPENCODE_CODEX_MEMORY_TEST_ROOT = root
+    const dbPath = path.join(root, "memory.db")
+    const prototype = Database.prototype as any
+    const originalRun = prototype.run
+    const originalClose = prototype.close
+    let opened: Database | undefined
+    let statement: { isFinalized: boolean } | undefined
+    prototype.run = function (this: Database, ...args: any[]) {
+      if (this.filename === dbPath && String(args[0]).startsWith("PRAGMA journal_mode")) {
+        opened = this
+        throw new Error("injected open failure")
+      }
+      return originalRun.apply(this, args)
+    }
+    prototype.close = function (this: Database, ...args: any[]) {
+      if (this.filename === dbPath) throw new Error("injected close failure")
+      return originalClose.apply(this, args)
+    }
+
+    let failure: unknown
+    try {
+      try {
+        openDb("v1")
+      } catch (error) {
+        failure = error
+      }
+      expect(isRestartRequired(failure)).toBeTrue()
+      expect(failure).toBeInstanceOf(AggregateError)
+      expect((failure as AggregateError).errors).toHaveLength(2)
+      expect(errorTree(failure)).toContain("injected open failure")
+      expect(errorTree(failure)).toContain("injected close failure")
+      expect(opened).toBeDefined()
+      statement = opened!.prepare("SELECT 1")
+      expect(() => openDb("v1")).toThrow(/retired/)
+    } finally {
+      prototype.run = originalRun
+      prototype.close = originalClose
+      closeDb()
+      resetDbForBoot()
+    }
+    expect(statement?.isFinalized).toBeTrue()
+    const replacement = openDb("v1")
+    expect(replacement).not.toBe(opened)
+    closeDb()
+  })
+
+  it("latches setup drain failures across fresh runtime generations", async () => {
+    const ownerAPath = "../src/v2/runtime-owner.js?setup-drain-a"
+    const ownerBPath = "../src/v2/runtime-owner.js?setup-drain-b"
+    const ownerA = (await import(ownerAPath)) as typeof import("../src/v2/runtime-owner.js")
+    const ownerB = (await import(ownerBPath)) as typeof import("../src/v2/runtime-owner.js")
+    ownerA.resetV2RuntimeOwnerForTest()
+    const first = fakeCtx()
+    const db = openDb()
+    const statement = db.prepare("SELECT 1")
+    statement.get()
+    const mutable = db as any
+    const originalClose = mutable.close
+    mutable.close = () => {
+      throw new Error("injected close failure")
+    }
+    first.ctx.rpc.register = async () => {
+      throw new Error("injected attach failure")
+    }
+    let fresh: typeof import("../src/v2/plugin.js") | undefined
+    let successorCleanup: (() => void | Promise<void>) | void = undefined
+
+    try {
+      let failure: unknown
+      try {
+        await ownerA.setupRuntimeOwner(first.ctx, setup)
+      } catch (error) {
+        failure = error
+      }
+      expect(isRestartRequired(failure)).toBeTrue()
+      expect(errorTree(failure)).toContain("injected attach failure")
+      expect(errorTree(failure)).toContain("injected close failure")
+      expect(errorTree(failure)).toContain("fully restart OpenCode")
+      const status = ownerA.runtimeOwnerStatusForTest()
+      expect(status.generation).not.toBeNull()
+      expect(status.active).toBe(0)
+      expect(status.retiring).toBeTrue()
+
+      const freshPath = "../src/v2/plugin.js?setup-drain-successor"
+      const freshPlugin = (await import(freshPath)) as typeof import("../src/v2/plugin.js")
+      fresh = freshPlugin
+      const next = fakeCtx()
+      let successorError: unknown
+      try {
+        successorCleanup = await ownerB.setupRuntimeOwner(next.ctx, freshPlugin.setup)
+      } catch (error) {
+        successorError = error
+      }
+      expect(isRestartRequired(successorError)).toBeTrue()
+      expect(errorTree(successorError)).toContain("fully restart OpenCode")
+      expect(Object.keys(next.rpcHandlers)).toHaveLength(0)
+      expect(statement.isFinalized).toBeFalse()
+      expect(() => openDb()).toThrow(/retired/)
+    } finally {
+      mutable.close = originalClose
+      try {
+        await successorCleanup?.()
+      } catch {}
+      closeDb()
+      fresh?.resetV2ModuleStateForTest()
+      resetV2ModuleStateForTest()
+      resetDbForBoot()
+      ownerA.resetV2RuntimeOwnerForTest()
+      ownerB.resetV2RuntimeOwnerForTest()
+    }
+    expect(statement.isFinalized).toBeTrue()
   })
 
   it("reports extraction claims and distinguishes disabled memory from read-only", async () => {
