@@ -69,7 +69,7 @@
     "@opencode/client": "2.6.1",
     "@opencode/plugin": "2.6.1",
     "diff": "9.0.0",
-    "isomorphic-git": "1.45.10",
+    "isomorphic-git": "1.45.14",
     "marked": "18.4.2",
     "xdg-basedir": "5.1.0",
     "zod": "4.6.7"
