@@ -271,11 +271,12 @@ describe("v2 setup", () => {
       "",
       "# Markdown recap",
       "**User request:** Use `bun test` and keep **bold** in `snake_case_name`.",
-      "- Read [the guide](https://example.com) and _this_.",
+      '- Read [the guide](https://example.com/a_(b) "title )") and _this_.',
       "",
       "## Details",
       "",
       "**Deep** `needle` stays.",
+      "Literal `a*b*c` and foo__bar__baz.",
       "",
     ].join("\n")
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true })
@@ -292,12 +293,132 @@ describe("v2 setup", () => {
       expect(hit.items[0].excerpt).not.toContain("**")
       expect(hit.items[0].excerpt).not.toContain("`")
 
+      const linkHit = await rpc.listMemory({ query: "example.com" })
+      expect(linkHit.items[0].excerpt).toContain("guide")
+      expect(linkHit.items[0].excerpt).toContain("https://example.com/a_(b)")
+      const titleHit = await rpc.listMemory({ query: "title )" })
+      expect(titleHit.items[0].excerpt).toContain("title )")
+      const codeHit = await rpc.listMemory({ query: "a*b*c" })
+      expect(codeHit.items[0].excerpt).toContain("a*b*c")
+      const identifierHit = await rpc.listMemory({ query: "foo__bar__baz" })
+      expect(identifierHit.items[0].excerpt).toContain("foo__bar__baz")
+
       const document = await rpc.readMemoryItem({ path: rel })
       expect(document.text).toContain("**User request:** Use `bun test`")
-      expect(document.text).toContain("- Read [the guide](https://example.com)")
+      expect(document.text).toContain('- Read [the guide](https://example.com/a_(b) "title )")')
 
       const note = await rpc.saveNote({ note: "**Saved** `plainly`.\n- Keep _this_ and snake_case_name." })
       expect(note.excerpt).toBe("Saved plainly. Keep this and snake_case_name.")
+
+      const literals = [
+        ["`a*b*c # comment *literal*`", "a*b*c # comment *literal*"],
+        ["\\*literal\\*", "*literal*"],
+        ["\\~", "~"],
+        ["\\<https://example.com>", "<https://example.com>"],
+        ["[guide](https://example.com/a_(b))", "guide"],
+        ['[guide](https://example.com "title )")', "guide"],
+        ["foo__bar__baz", "foo__bar__baz"],
+        ["```ts\nconst value = `a*b*c`; // # comment\n```", "const value = `a*b*c`; // # comment"],
+        [
+          "```ts\r\nconst value = `a*b*c`; // # comment\r\n```\r\nAfter **bold**",
+          "const value = `a*b*c`; // # comment After bold",
+        ],
+      ] as const
+      for (const [source, expected] of literals) {
+        const item = await rpc.saveNote({ note: source })
+        expect(item.excerpt).toBe(expected)
+      }
+    } finally {
+      await stop?.()
+    }
+  })
+
+  it("renders reference labels when definitions are outside the opening passage", async () => {
+    const f = fakeCtx({ generate_memories: false, use_memories: false })
+    const stop = await setup(f.ctx)
+    const rpc = f.rpcHandlers as Record<string, (input: Record<string, unknown>) => Promise<any>>
+    const root = path.join(TEST_ROOT, "memories")
+    const rel = "rollout_summaries/reference.md"
+    const raw = [
+      "session_id: ses_reference",
+      "updated_at: today",
+      "cwd: /repo",
+      "usage_count: 0",
+      "",
+      "# Reference recap",
+      "Read [the guide][ref] now.",
+      "",
+      "[ref]: https://example.com",
+      "",
+    ].join("\n")
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true })
+    fs.writeFileSync(path.join(root, rel), raw)
+    try {
+      const listing = await rpc.listMemory({ collection: "recap" })
+      expect(listing.items).toHaveLength(1)
+      expect(listing.items[0].excerpt).toBe("Read the guide now.")
+    } finally {
+      await stop?.()
+    }
+  })
+
+  it("keeps reference definition hits on their own page", async () => {
+    const f = fakeCtx({ generate_memories: false, use_memories: false })
+    const stop = await setup(f.ctx)
+    const rpc = f.rpcHandlers as Record<string, (input: Record<string, unknown>) => Promise<any>>
+    const root = path.join(TEST_ROOT, "memories")
+    const rel = "rollout_summaries/reference-page.md"
+    const pageBytes = 16 * 1024
+    const frontmatter = ["session_id: ses_ref_page", "updated_at: today", "cwd: /repo", "usage_count: 0", "", ""].join(
+      "\r\n",
+    )
+    const usage = "Ref [guide][ref]\r\n\r\n"
+    const definition = "[ref]: https://example.com\r\n"
+    const paddingLength = pageBytes - frontmatter.length - usage.length + 10
+    const raw = `${frontmatter}${usage}${"a".repeat(paddingLength)}\r\n\r\n${definition}`
+    const usagePage = Math.floor(raw.indexOf("Ref [guide]") / pageBytes)
+    const expectedPage = Math.floor(raw.indexOf("example.com") / pageBytes)
+    expect(usagePage).toBe(0)
+    expect(expectedPage).toBe(1)
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true })
+    fs.writeFileSync(path.join(root, rel), raw)
+    try {
+      const hit = await rpc.listMemory({ query: "example.com" })
+      expect(hit.items).toHaveLength(1)
+      expect(hit.items[0].excerpt).toBe("https://example.com")
+      expect(hit.items[0].page).toBe(expectedPage)
+    } finally {
+      await stop?.()
+    }
+  })
+
+  it("preserves code context and page numbers across library pages", async () => {
+    const f = fakeCtx({ generate_memories: false, use_memories: false })
+    const stop = await setup(f.ctx)
+    const rpc = f.rpcHandlers as Record<string, (input: Record<string, unknown>) => Promise<any>>
+    const root = path.join(TEST_ROOT, "memories")
+    const rel = "rollout_summaries/cross-page.md"
+    const pageBytes = 16 * 1024
+    const frontmatter = ["session_id: ses_pages", "updated_at: today", "cwd: /repo", "usage_count: 0", "", ""].join(
+      "\r\n",
+    )
+    const prefixLength = pageBytes - frontmatter.length - 5
+    const prefix = `${"a".repeat(prefixLength - 1)}\n`
+    const fence = "```ts\r\n"
+    const code = "# comment with enough literal context before `a*b*c` *literal*"
+    const raw = `${frontmatter}${prefix}${fence}${code}\r\n\`\`\`\r\nAfter **bold**.\r\n`
+    const expectedPage = Math.floor(raw.indexOf("a*b*c") / pageBytes)
+    expect(expectedPage).toBe(1)
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true })
+    fs.writeFileSync(path.join(root, rel), raw)
+    try {
+      const hit = await rpc.listMemory({ query: "a*b*c" })
+      expect(hit.items).toHaveLength(1)
+      const normalized = code
+      const index = normalized.indexOf("a*b*c")
+      const expected = normalized.slice(Math.max(0, index - 45), index + 100).trim()
+      expect(hit.items[0].excerpt).toBe(expected)
+      expect(hit.items[0].page).toBe(expectedPage)
     } finally {
       await stop?.()
     }

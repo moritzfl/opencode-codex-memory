@@ -1,5 +1,6 @@
 import fs from "node:fs"
 import path from "node:path"
+import { Marked, type Token, type Tokens } from "marked"
 import { setImmediate as yieldToHost } from "node:timers/promises"
 import { saveMemoryNote } from "../../tools/memory.js"
 import { safeResolveUnderRoot, withRegularFileNoFollow } from "../path-guard.js"
@@ -80,24 +81,93 @@ function displayBody(kind: ItemKind, text: string): string {
   return text
 }
 
-function plainExcerpt(text: string, limit?: number): string {
-  const plain = text
-    .replace(/^[ \t]{0,3}(?:```|~~~)[^\n]*(?:\n|$)/gm, "")
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/!\[([^\]]*)\]\[[^\]]*\]/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\[[^\]]*\]/g, "$1")
-    .replace(/^[ \t]{0,3}(?:#{1,6}[ \t]+|>[ \t]?|(?:[-+*]|\d+[.)])[ \t]+)/gm, "")
-    .replace(/``([^`\n]*)``/g, "$1")
-    .replace(/`([^`\n]*)`/g, "$1")
-    .replace(/(\*\*|__|~~)(?=\S)([^\n]*?\S)\1/g, "$2")
-    .replace(/\*(?=\S)([^*\n]*?\S)\*/g, "$1")
-    .replace(/(?<![A-Za-z0-9])_(?=\S)([^_\n]*?\S)_(?![A-Za-z0-9])/g, "$1")
-    .replace(/<((?:https?:\/\/|mailto:)[^>]+)>/g, "$1")
-    .replace(/\\([\\`*{}\[\]()#+\-.!_>])/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim()
+const markdown = new Marked()
+
+function renderTokens(tokens: Token[], query: string, block = false): string {
+  return tokens.map((token) => renderToken(token, query)).join(block ? "\n" : "")
+}
+
+function renderReferenceLabels(text: string): string {
+  return text.replace(/!\[([^\]]*)\]\[[^\]]*\]/g, "$1").replace(/\[([^\]]+)\]\[[^\]]*\]/g, "$1")
+}
+
+function renderToken(token: Token, query: string): string {
+  const item = token as Tokens.Generic
+  switch (item.type) {
+    case "code":
+    case "codespan":
+    case "escape":
+      return item.text ?? ""
+    case "link":
+    case "image": {
+      const label = item.tokens ? renderTokens(item.tokens, query) : item.text
+      if (item.autolink) return label
+      const destination = `${item.href ?? ""} ${item.title ?? ""}`.trim()
+      if (query && destination.toLowerCase().includes(query) && !label.toLowerCase().includes(query)) {
+        const title = item.title ? ` "${item.title}"` : ""
+        return `${label} (${item.href}${title})`
+      }
+      return label
+    }
+    case "list":
+      return item.items.map((entry: Token) => renderToken(entry, query)).join("\n")
+    case "blockquote":
+    case "list_item":
+      return renderTokens(item.tokens ?? [], query, true)
+    case "table":
+      return [item.header, ...item.rows]
+        .map((row: Tokens.TableCell[]) => row.map((cell) => renderTokens(cell.tokens, query)).join(" | "))
+        .join("\n")
+    case "space":
+    case "br":
+      return "\n"
+    case "def": {
+      const destination = `${item.href ?? ""} ${item.title ?? ""}`.trim()
+      return query && destination.toLowerCase().includes(query) ? destination : ""
+    }
+    case "hr":
+      return ""
+    case "html":
+      return item.text
+    default:
+      if (item.tokens) {
+        const inline = ["paragraph", "heading", "strong", "em", "del", "text"].includes(item.type)
+        return renderTokens(item.tokens, query, !inline)
+      }
+      return typeof item.text === "string" ? renderReferenceLabels(item.text) : ""
+  }
+}
+
+function plainExcerpt(text: string, limit?: number, query = ""): string {
+  const plain = renderTokens(markdown.lexer(text), query, true).replace(/\s+/g, " ").trim()
   return limit === undefined ? plain : plain.slice(0, limit)
+}
+
+function normalizeNewlines(text: string): { text: string; offsets: number[] } {
+  const parts: string[] = []
+  const offsets = [0]
+  for (let index = 0; index < text.length; index++) {
+    if (text[index] === "\r") {
+      if (text[index + 1] === "\n") index++
+      parts.push("\n")
+    } else {
+      parts.push(text[index]!)
+    }
+    offsets.push(index + 1)
+  }
+  return { text: parts.join(""), offsets }
+}
+
+function tokenAt(tokens: Token[], source: string, index: number): { token: Token; start: number } | undefined {
+  let cursor = 0
+  for (const token of tokens) {
+    if (!token.raw) continue
+    const start = source.indexOf(token.raw, cursor)
+    if (start < 0) return
+    const end = start + token.raw.length
+    if (index >= start && index < end) return { token, start }
+    cursor = end
+  }
 }
 
 function describe(rel: string, kind: ItemKind, raw: string): LibraryItem {
@@ -174,6 +244,14 @@ function chunk(root: string, rel: string, page: number) {
   })
 }
 
+function readDocument(root: string, rel: string, kind: ItemKind): { raw: string; text: string } {
+  const target = safeResolveUnderRoot(root, rel)
+  return withRegularFileNoFollow(target, fs.constants.O_RDONLY, (fd) => {
+    const raw = fs.readFileSync(fd, "utf8")
+    return { raw, text: displayBody(kind, raw) }
+  })
+}
+
 async function searchItem(
   root: string,
   rel: string,
@@ -181,27 +259,35 @@ async function searchItem(
   query: string,
   signal?: AbortSignal,
 ): Promise<LibraryItem | undefined> {
-  const { raw: first, pages } = chunk(root, rel, 0)
+  const { raw: first } = chunk(root, rel, 0)
   if (!first.trim() || first.includes("\0")) return
   if (kind === "handbook" && first.trim() === "# MEMORY.md\n\n_Searchable index of memories._") return
   const item = describe(rel, kind, first)
   if (!query || `${item.title}\n${item.excerpt}\n${rel}`.toLowerCase().includes(query)) return item
-  // Keep the search hit in its preview and open the matching page, even deep in the handbook.
-  let tail = ""
-  for (let page = 0; page < pages; page++) {
-    if (page && page % 16 === 0) {
-      await yieldToHost()
-      signal?.throwIfAborted()
-    }
-    const text = tail + (page === 0 ? displayBody(kind, first) : chunk(root, rel, page).raw)
-    const index = text.toLowerCase().indexOf(query)
-    if (index >= 0) {
-      item.excerpt = plainExcerpt(text.slice(Math.max(0, index - 45), index + Math.max(query.length, 100)))
-      item.page = index < tail.length ? page - 1 : page
-      return item
-    }
-    tail = text.slice(-Math.max(1, query.length - 1))
-  }
+
+  await yieldToHost()
+  signal?.throwIfAborted()
+  const document = readDocument(root, rel, kind)
+  const normalized = normalizeNewlines(document.text)
+  const index = normalized.text.toLowerCase().indexOf(query)
+  if (index < 0) return
+
+  const prefixLength = document.raw.length - document.text.length
+  const rawIndex = prefixLength + normalized.offsets[index]!
+  item.page = Math.floor(Buffer.byteLength(document.raw.slice(0, rawIndex), "utf8") / PAGE_BYTES)
+
+  await yieldToHost()
+  signal?.throwIfAborted()
+  const selected = tokenAt(markdown.lexer(normalized.text), normalized.text, index)
+  const rendered = selected ? renderToken(selected.token, query) : ""
+  const plainIndex = rendered.toLowerCase().indexOf(query)
+  const excerptIndex = plainIndex >= 0 ? plainIndex : index
+  const excerptText = plainIndex >= 0 ? rendered : normalized.text
+  item.excerpt = excerptText
+    .slice(Math.max(0, excerptIndex - 45), excerptIndex + Math.max(query.length, 100))
+    .replace(/\s+/g, " ")
+    .trim()
+  return item
 }
 
 export async function listMemory(
