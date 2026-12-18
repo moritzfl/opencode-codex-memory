@@ -80,7 +80,7 @@
     "@types/bun": "1.4.5",
     "prettier": "3.10.2",
     "solid-js": "1.9.21",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "peerDependencies": {
     "@opentui/core": ">=0.8.0",
