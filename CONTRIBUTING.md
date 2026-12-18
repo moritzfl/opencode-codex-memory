@@ -126,8 +126,9 @@ bun run live:e2e --version v2 # Memory V2 only
   behavior. Task guides in `docs/` hold configuration, storage, integrations,
   and troubleshooting; `ARCHITECTURE.md` holds implementation details.
 - Use **Memory V1/V2** for the learning implementations. Explain their
-  trade-offs where users choose between them. The supported host is
-  **OpenCode 2.4.4+**; do not add host-generation branches.
+  trade-offs where users choose between them. Server/TUI supports
+  **OpenCode 2.4.4+**; the Desktop Psychoscript panel requires **2.6.0+**.
+  Do not add host-generation branches.
 - Keep full setup examples copyable for the labeled OpenCode version. Label
   options-only snippets and link to where they belong in the config.
 - Keep operational instructions in one guide and link to them from the

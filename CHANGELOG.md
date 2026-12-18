@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-18
+
 ### Changed
 
+- Ported the Desktop Memory panel to OpenCode 2.6's Psychoscript plugin
+  runtime, including Library, Activity, Settings, note/search/reader flows,
+  and stacked library cards. The panel requires OpenCode 2.6.0 or newer;
+  server and terminal entrypoints retain OpenCode 2.4.4+ support.
 - Require Bun 1.4.0 or newer for source builds and standalone Bun hosts. Reload
   retirement relies on Bun 1.4's force-finalizing SQLite close behavior; Bun
   1.3.14 rejects it with `database is locked` while statements are outstanding.
@@ -1214,7 +1220,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Initial public development release. All stages (0–5) implemented and tested. Ready for manual end-to-end testing against the official opencode release.
 
-[Unreleased]: https://github.com/moritzfl/opencode-codex-memory/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/moritzfl/opencode-codex-memory/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/moritzfl/opencode-codex-memory/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/moritzfl/opencode-codex-memory/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.14.0...v1.0.0
 [0.14.0]: https://github.com/moritzfl/opencode-codex-memory/compare/v0.13.1...v0.14.0

@@ -66,7 +66,7 @@ Open **`/memory-inspect`** or choose **Inspect memory** from the command
 palette. The panel refreshes while open. Because memory is global, work from
 another window can appear here too.
 
-- **Desktop:** Click **Memory** above the composer, or add the
+- **Desktop (OpenCode 2.6+):** Click **Memory** above the composer, or add the
   **Memory** tab from the side panel’s **+** menu. Narrow windows open Memory
   in its own view. Configure the plugin globally in `opencode.json(c)` so
   Desktop can load its GUI. The panel appears in sessions on Desktop’s own
@@ -95,7 +95,7 @@ saved across restarts. If global learning is paused, the header says so.
 
 **Terminal**
 
-![OpenCode terminal Memory library showing a CSV export summary, saved note and session recap, with keyboard shortcuts for search and conversation learning.](screenshots/tui-memory-panel.png)
+![OpenCode terminal Memory library showing a CSV export summary, saved notes, a learned skill and session recap, with search and navigation shortcuts.](screenshots/tui-memory-panel.png)
 
 </details>
 

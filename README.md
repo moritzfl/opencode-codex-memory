@@ -11,7 +11,7 @@ decisions from past sessions, consolidate them into local Markdown files,
 and bring relevant context into new conversations.
 
 The [Memory panel](./docs/usage.md#memory-panel) opens directly in OpenCode
-Desktop and the terminal with `/memory-inspect`. It lets you search session
+Desktop 2.6+ and the terminal with `/memory-inspect`. It lets you search session
 recaps, save notes, and control learning for each conversation.
 
 The default setup requires [one plugin entry](#install) in OpenCode’s config.
@@ -21,16 +21,19 @@ No separate memory service, Codex subscription, or OpenAI account is required.
 
 ## Install
 
-Requires **OpenCode 2.4.4 or newer** (`opencode --version`). Source builds and
-standalone Bun hosts require **Bun 1.4.0 or newer**. Add this entry to
-`plugins` in your global `~/.config/opencode/opencode.jsonc` or `opencode.json`
-(under `$XDG_CONFIG_HOME/opencode` if set). Keep your existing settings and plugins.
+Requires **OpenCode 2.4.4 or newer** for the server and terminal
+(`opencode --version`). The Desktop Memory panel requires **OpenCode 2.6.0 or
+newer**; older supported hosts keep the server/TUI parts but do not load this
+Psychoscript GUI. Source builds and standalone Bun hosts require **Bun 1.4.0 or
+newer**. Add this entry to `plugins` in your global
+`~/.config/opencode/opencode.jsonc` or `opencode.json` (under
+`$XDG_CONFIG_HOME/opencode` if set). Keep your existing settings and plugins.
 Coming from an older host? See [Upgrading to 1.0](./docs/troubleshooting.md#upgrading-to-10).
 
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": [{ "package": "opencode-codex-memory@1.0.1" }],
+  "plugins": [{ "package": "opencode-codex-memory@1.0.2" }],
 }
 ```
 
@@ -50,7 +53,7 @@ only if you want to compare or switch.
 
 ## Try it
 
-Open [**`/memory-inspect`**](./docs/usage.md#memory-panel) in Desktop or the
+Open [**`/memory-inspect`**](./docs/usage.md#memory-panel) in Desktop 2.6+ or the
 terminal, then choose **Library → New note**. Or ask the agent, **“Remember
 that I deploy this project with `make release`.”** The saved note is searchable
 immediately. In a later conversation, ask **“What was I working on in this repo

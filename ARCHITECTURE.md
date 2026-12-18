@@ -6,12 +6,15 @@ This document explains _how the system is shaped and why_, and how to keep it
 aligned with upstream codex over time.
 
 For installation, configuration, and daily use, start with the
-[user documentation](./README.md#start-here). The supported host is
-**OpenCode 2.4.4+**; **Memory V1/V2** names the learning implementation
-selected by the plugin's `version` option.
+[user documentation](./README.md#start-here). The server and terminal support
+**OpenCode 2.4.4+**; the Desktop Psychoscript panel requires **OpenCode 2.6.0+**.
+**Memory V1/V2** names the learning implementation selected by the plugin's
+`version` option.
 
-OpenCode 2.4.4 is the minimum host. The session-metadata routing state, VCS
-branch hints, and provider service-tier option are available there.
+OpenCode 2.4.4 is the minimum server/TUI host. The session-metadata routing
+state, VCS branch hints, and provider service-tier option are available there.
+OpenCode 2.6 replaces the legacy Electron GUI runtime with Psychoscript; the
+server and TUI entrypoints continue to work on older supported hosts.
 
 For the conceptual tour — learning, remembering, forgetting, and the trade-offs
 behind each — see
@@ -417,7 +420,7 @@ location count reaches zero.
 | Host APIs                      | The adapter uses host model calls and session APIs (D3–D5). CI exercises the packed plugin on OpenCode 2.                                                                                                                                                                                                 |
 | Git baseline                   | `isomorphic-git` maintains a single baseline without a Git executable. Each replacement drops the previous snapshot; concurrent note edits remain visible to the next diff.                                                                                                                               |
 | Capacity                       | Without live provider rate-limit data, the plugin backs off for an hour after a capacity error, per model or phase default. A phase waits only if its whole chain is backed off. Capacity failures do not spend extraction retries. OpenCode Console/Go usage limits are not provider rate-limit windows. |
-| Reload and multiple locations  | All live locations in one process share a home and configuration. Closing the last one drains work. Cancellation releases jobs without normal failure backoff; a helper whose shutdown cannot be confirmed can hold its lease until expiry.                                                               |
+| Reload and multiple locations  | See “Reload and multiple locations” above. Closing the last location drains work.                                                                                                                                                                                                                         |
 | Version selection              | A SQLite stamp replaces Codex's thread-extension runtime state. The plugin also synchronizes it to OpenCode session metadata for forks (D5).                                                                                                                                                              |
 | External context               | Web and MCP tool calls are observable. A direct `fetch()` inside OpenCode 2 Code Mode does not emit a tool event, so `disable_on_external_context` cannot detect it.                                                                                                                                      |
 | Extraction provider visibility | OpenCode 2 prefers the registered service's cancellable `generate.text`; it resolves providers globally. The adapter uses location-context generation when the service API is unavailable.                                                                                                                |

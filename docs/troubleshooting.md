@@ -41,7 +41,7 @@ eligibility.
 
 | Symptom                                                                     | Check or action                                                                                                                                                                                                                              |
 | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Config changed, but behavior did not                                        | Check the plugin's effective options and warnings. Put options inside the plugin entry and [apply the config](configuration.md#apply-and-verify-changes) on the server you're connected to.                                                  |
+| Config changed, but behavior did not                                        | Check effective options and [apply the config](configuration.md#apply-and-verify-changes). Fully restart OpenCode after changing memory options.                                                                                             |
 | Unexpected memory version, `v1` header, or `v2_ready: false`                | Check [which store this conversation uses](memory-versions.md#how-reading-and-learning-are-selected) or [V2 readiness and summary format](memory-versions.md#2-check-readiness-and-the-new-summary).                                         |
 | `discovery` failed or the panel says **Unavailable**                        | Check OpenCode's server as described below. Existing memory can still be recalled.                                                                                                                                                           |
 | `discovery` says `ok`, but `v2_discovery_source` is `observed`              | Only this process's observed sessions were listed. Check `v2_discovery_warning` for the global discovery failure; the memory panel also reports it.                                                                                          |
@@ -55,11 +55,12 @@ eligibility.
 
 ### Desktop panel is missing or says “Memory unavailable”
 
-OpenCode Desktop loads the panel from the server it runs. Select that
-server and check **Settings → Extensions → Plugins**. The plugin must be
-configured globally and its Desktop UI enabled. If the panel opens but can't
-connect, choose **Try connection again**. ACP and browser clients can use
-the [memory tools](usage.md#tools-the-agent-can-use) without a panel.
+OpenCode Desktop 2.6+ loads the panel from the server it runs. On older
+supported hosts, server/TUI memory remains available but this Psychoscript GUI
+does not load. Select that server and check **Settings → Extensions → Plugins**.
+The plugin must be configured globally and its Desktop UI enabled. If the panel
+opens but can't connect, choose **Try connection again**. ACP and browser clients
+can use the [memory tools](usage.md#tools-the-agent-can-use) without a panel.
 
 ### Configuration reload conflicts
 
@@ -99,7 +100,9 @@ launch it as a standalone Node application.
 
 1. If your host is older than OpenCode 2.4.4, keep the plugin at `0.14.0`
    until you can upgrade OpenCode. See the [OpenCode migration guide](https://opencode.ai/docs/migrate-v1)
-   if you're coming from OpenCode 1.
+   if you're coming from OpenCode 1. The Desktop Memory panel additionally
+   requires OpenCode 2.6.0 or newer; older supported hosts retain server/TUI
+   functionality but do not load the Psychoscript GUI.
 2. Update the package pin in your [global config](configuration.md#where-to-put-options).
    If you use the legacy `plugin` field, move this entry to `plugins` and keep
    its options in the entry's `options` object. Keep a single entry for this plugin.
@@ -111,7 +114,7 @@ launch it as a standalone Node application.
 1. Check the [npm release](https://www.npmjs.com/package/opencode-codex-memory)
    and [changelog](../CHANGELOG.md).
 2. Change only the package pin in your existing plugin entry, for example
-   `opencode-codex-memory@1.0.1`. Keep your options.
+   `opencode-codex-memory@1.0.2`. Keep your options.
 3. [Apply the configuration](configuration.md#apply-and-verify-changes) and
    check memory status.
 

@@ -61,14 +61,16 @@ via the drift script before proposing structural changes.
 - OpenCode 2 is the only supported host. The server entry lives in `src/v2/`
   and reuses the shared pipeline through `src/v2/shim.ts`. User-facing controls:
   `docs/usage.md#memory-panel`. V2 agents are provisioned at runtime; V2 action
-  names use `edit` for write/patch. `bun run contract` must pass.
+  names use `edit` for write/patch. `bun run contract` must pass on the
+  server/TUI floor and on OpenCode 2.6+ for the Desktop GUI.
   The package `./tui` export is `src/tui.ts`, forwarding to `src/v2/tui.tsx`.
   `setup()` must only claim slots (Solid-scoped APIs like `keymap.layer` belong
   in slot components), the TUI bundle may import only `@opencode/plugin/tui` +
   `solid-js` + `@opentui/solid`, and `bun run build` compiles the JSX via
-  `scripts/build-tui.ts`. Desktop uses `src/v2/gui.tsx` and the
-  `./gui-experimental` export. The clients share `status-rpc.ts`,
-  `library-rpc.ts`, and `panel-library.ts` under `src/v2/`.
+  `scripts/build-tui.ts`. Desktop uses the folder-based Psychoscript plugin in
+  `src/v2/gui/` and the `./gui-experimental` export. The clients share
+  `status-rpc.ts` and `library-rpc.ts` under `src/v2/`; terminal library state
+  lives in `panel-library.ts`, while Desktop state lives in `gui/model.js`.
 
 ## Packaging & releases
 

@@ -8,8 +8,10 @@ and off.
 
 ## Where to put options
 
-OpenCode 2.4.4 or newer is required. Edit the existing plugin entry in your
-global `~/.config/opencode/opencode.jsonc` or `opencode.json`. Put options
+OpenCode 2.4.4 or newer is required for the server and terminal. The Desktop
+Memory panel requires OpenCode 2.6.0 or newer; older hosts keep the server and
+TUI parts but do not load this Psychoscript GUI. Edit the existing plugin entry
+in your global `~/.config/opencode/opencode.jsonc` or `opencode.json`. Put options
 inside its `options` object. This example changes the idle threshold to two hours:
 
 ```jsonc
@@ -17,7 +19,7 @@ inside its `options` object. This example changes the idle threshold to two hour
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
     {
-      "package": "opencode-codex-memory@1.0.1",
+      "package": "opencode-codex-memory@1.0.2",
       "options": {
         "min_rollout_idle_hours": 2,
       },
