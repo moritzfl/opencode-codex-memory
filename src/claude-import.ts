@@ -2,7 +2,7 @@ import fs from "fs"
 import path from "path"
 import os from "os"
 import { memoryRoot } from "./paths.js"
-import { safeResolveUnderRoot, writeRegularFileNoFollow } from "./path-guard.js"
+import { safeResolveUnderRoot, withRegularFileNoFollow, writeRegularFileNoFollow } from "./path-guard.js"
 
 /**
  * Claude Code memory import — port of codex's external-agent memory sync
@@ -13,7 +13,7 @@ import { safeResolveUnderRoot, writeRegularFileNoFollow } from "./path-guard.js"
  * `extensions/external_agent_import/resources/<key>/` with `scope.json`, and
  * seeds `instructions.md` so phase-2 consolidation merges them. Never writes
  * back to Claude. Never touches Claude session transcripts except to resolve
- * a project cwd (newest *.jsonl with an absolute, existing cwd).
+ * a project cwd from a bounded prefix of recent *.jsonl files.
  *
  * Codex selects projects via a migration UI; this plugin has no such surface.
  * When enabled, continuous phase-2 sync imports every project that has a
@@ -24,6 +24,8 @@ export const EXTENSION_NAME = "external_agent_import"
 const PROJECT_SCOPE_FILE = "scope.json"
 const PROJECTS_SUBDIR = "projects"
 const MEMORY_SUBDIR = "memory"
+const MAX_SCOPE_SESSIONS_PER_PROJECT = 4
+const MAX_SCOPE_PREFIX_BYTES = 64 * 1024
 
 // Byte-identical intent to codex EXTENSION_INSTRUCTIONS (memory_import.rs).
 // Keep interpretation rules aligned; do not invent opencode-only semantics.
@@ -81,10 +83,13 @@ export function resolveClaudeHome(opts: ClaudeImportOptions): string {
 }
 
 function isSafeProjectKey(key: string): boolean {
-  if (!key || key === "." || key === "..") return false
-  if (key.startsWith(".")) return false
+  if (!key || key.startsWith(".") || path.basename(key) !== key) return false
   if (key.includes("/") || key.includes("\\") || key.includes("\0")) return false
   return true
+}
+
+export function isClaudeProjectList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((key) => typeof key === "string" && isSafeProjectKey(key))
 }
 
 function isMarkdownFile(filePath: string): boolean {
@@ -104,84 +109,63 @@ function lstatKind(p: string): "missing" | "file" | "dir" | "other" {
   }
 }
 
-/**
- * Resolve project cwd from Claude session jsonl under the project root.
- * Mirrors codex project_cwd_from_sessions: newest *.jsonl first, first absolute
- * cwd that canonicalizes to an existing directory wins.
- */
+/** Keep only the newest candidates, with descending filename as the mtime tie-breaker. */
 export function projectCwdFromSessions(projectRoot: string): string | null {
-  const entries = fs.readdirSync(projectRoot, { withFileTypes: true })
-  const sessions = entries
-    .filter((e) => e.isFile() && e.name.endsWith(".jsonl"))
-    .map((e) => {
-      const full = path.join(projectRoot, e.name)
-      let mtimeMs = 0
-      try {
-        mtimeMs = fs.statSync(full).mtimeMs
-      } catch {}
-      return { full, mtimeMs }
-    })
-    .sort((a, b) => b.mtimeMs - a.mtimeMs)
-
-  for (const { full } of sessions) {
+  const sessions: Array<{ full: string; mtimeMs: number }> = []
+  for (const entry of fs.readdirSync(projectRoot, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue
+    const full = path.join(projectRoot, entry.name)
+    let mtimeMs = 0
     try {
-      for (const line of readLines(full)) {
-        const trimmed = line.trim()
-        if (!trimmed) continue
-        let record: unknown
-        try {
-          record = JSON.parse(trimmed)
-        } catch {
-          continue
+      mtimeMs = fs.lstatSync(full).mtimeMs
+    } catch {}
+    sessions.push({ full, mtimeMs })
+    sessions.sort((a, b) => b.mtimeMs - a.mtimeMs || (a.full < b.full ? 1 : a.full > b.full ? -1 : 0))
+    if (sessions.length > MAX_SCOPE_SESSIONS_PER_PROJECT) sessions.pop()
+  }
+
+  if (!sessions.length) return null
+  // One extra byte distinguishes an unterminated final record at EOF from a partial record.
+  const prefix = Buffer.allocUnsafe(MAX_SCOPE_PREFIX_BYTES + 1)
+  for (const { full } of sessions) {
+    let size: number
+    try {
+      size = withRegularFileNoFollow(full, fs.constants.O_RDONLY, (fd) => {
+        let offset = 0
+        while (offset < prefix.length) {
+          const read = fs.readSync(fd, prefix, offset, prefix.length - offset, null)
+          if (!read) break
+          offset += read
         }
-        if (!record || typeof record !== "object") continue
-        const cwd = (record as { cwd?: unknown }).cwd
-        if (typeof cwd !== "string" || !path.isAbsolute(cwd)) continue
-        try {
-          const canonical = fs.realpathSync.native(cwd)
-          if (fs.statSync(canonical).isDirectory()) return canonical
-        } catch {
-          continue
-        }
-      }
+        return offset
+      })
     } catch {
       continue
     }
+    const truncated = size > MAX_SCOPE_PREFIX_BYTES
+    const end = truncated ? prefix.lastIndexOf("\n", MAX_SCOPE_PREFIX_BYTES - 1) : size
+    if (end < 0) return null
+    for (const line of prefix.toString("utf8", 0, end).split("\n")) {
+      if (!line.trim()) continue
+      try {
+        const cwd = JSON.parse(line)?.cwd
+        if (typeof cwd !== "string" || !path.isAbsolute(cwd)) continue
+        const canonical = fs.realpathSync.native(cwd)
+        if (fs.statSync(canonical).isDirectory()) return canonical
+      } catch {
+        continue
+      }
+    }
+    // The unread suffix could establish a different scope than an older session.
+    if (truncated) return null
   }
   return null
-}
-
-/**
- * Stream a file's lines in fixed chunks (codex reads through a BufReader).
- * Session transcripts can be hundreds of MB and the cwd sits near the top;
- * stopping iteration closes the file without reading the rest.
- */
-function* readLines(file: string): Generator<string> {
-  const fd = fs.openSync(file, "r")
-  try {
-    const decoder = new TextDecoder()
-    const chunk = Buffer.allocUnsafe(64 * 1024)
-    let pending = ""
-    for (;;) {
-      const read = fs.readSync(fd, chunk, 0, chunk.length, null)
-      if (read === 0) break
-      pending += decoder.decode(chunk.subarray(0, read), { stream: true })
-      const parts = pending.split(/\r?\n/)
-      pending = parts.pop() ?? ""
-      yield* parts
-    }
-    pending += decoder.decode()
-    if (pending) yield pending
-  } finally {
-    fs.closeSync(fd)
-  }
 }
 
 function collectMarkdownFiles(
   sourceRoot: string,
   currentDir: string,
   projectKey: string,
-  projectCwd: string | null,
   out: ExternalMemoryFile[],
 ): void {
   // A partial scan is not a deletion signal. Codex propagates discovery errors
@@ -193,7 +177,7 @@ function collectMarkdownFiles(
     // codex skips symlinks entirely
     if (entry.isSymbolicLink()) continue
     if (entry.isDirectory()) {
-      collectMarkdownFiles(sourceRoot, full, projectKey, projectCwd, out)
+      collectMarkdownFiles(sourceRoot, full, projectKey, out)
       continue
     }
     if (!entry.isFile() || !isMarkdownFile(full)) continue
@@ -204,7 +188,7 @@ function collectMarkdownFiles(
     if (parts.some((p) => p === ".." || p.startsWith("."))) continue
     out.push({
       projectKey,
-      projectCwd,
+      projectCwd: null,
       sourcePath: full,
       relativePath: parts.join("/"),
     })
@@ -212,7 +196,7 @@ function collectMarkdownFiles(
 }
 
 /** Discover every Markdown file under each Claude project memory directory. */
-export function discoverExternalMemoryFiles(claudeHome: string): ExternalMemoryFile[] {
+export function discoverExternalMemoryFiles(claudeHome: string, allowlist?: ReadonlySet<string>): ExternalMemoryFile[] {
   const projectsRoot = path.join(claudeHome, PROJECTS_SUBDIR)
   if (lstatKind(projectsRoot) !== "dir") return []
 
@@ -221,12 +205,15 @@ export function discoverExternalMemoryFiles(claudeHome: string): ExternalMemoryF
   projectEntries.sort((a, b) => a.name.localeCompare(b.name))
   for (const entry of projectEntries) {
     if (!entry.isDirectory() || entry.isSymbolicLink()) continue
-    if (!isSafeProjectKey(entry.name)) continue
+    if (!isSafeProjectKey(entry.name) || (allowlist && !allowlist.has(entry.name))) continue
     const projectRoot = path.join(projectsRoot, entry.name)
     const memoryRootDir = path.join(projectRoot, MEMORY_SUBDIR)
     if (lstatKind(memoryRootDir) !== "dir") continue
+    const start = files.length
+    collectMarkdownFiles(memoryRootDir, memoryRootDir, entry.name, files)
+    if (files.length === start) continue
     const projectCwd = projectCwdFromSessions(projectRoot)
-    collectMarkdownFiles(memoryRootDir, memoryRootDir, entry.name, projectCwd, files)
+    for (let i = start; i < files.length; i++) files[i].projectCwd = projectCwd
   }
 
   files.sort((a, b) => {
@@ -406,6 +393,9 @@ export function syncClaudeImport(opts: ClaudeImportOptions): ClaudeImportSyncRes
     failures: [],
   }
   if (!opts.enabled) return empty
+  if (opts.projects !== undefined && !isClaudeProjectList(opts.projects)) {
+    throw new Error("invalid Claude memory project selection")
+  }
 
   const claudeHome = resolveClaudeHome(opts)
   try {
@@ -414,43 +404,33 @@ export function syncClaudeImport(opts: ClaudeImportOptions): ClaudeImportSyncRes
     return empty // Unreachable home is the documented quiet no-op.
   }
 
-  const allFiles = discoverExternalMemoryFiles(claudeHome)
-  const byProject = groupByProject(allFiles)
-  const sourceKeys = new Set(byProject.keys())
-
-  const allowlist = opts.projects && opts.projects.length > 0 ? new Set(opts.projects.filter(isSafeProjectKey)) : null
-
-  // Desired set: allowlist, or every source project (cwd checked per project).
-  const desired = new Set<string>()
-  if (allowlist) {
-    for (const k of allowlist) desired.add(k)
-  } else {
-    for (const k of sourceKeys) desired.add(k)
-  }
+  const allowlist = opts.projects?.length ? new Set(opts.projects) : undefined
+  const byProject = groupByProject(discoverExternalMemoryFiles(claudeHome, allowlist))
+  const owned = new Set(ownedProjectKeys())
 
   let changed = false
   const synchronizedProjects: string[] = []
   const skippedNoCwd: string[] = []
   const failures: Array<{ projectKey: string; message: string }> = []
 
-  for (const projectKey of [...desired].sort()) {
-    const projectFiles = byProject.get(projectKey)
-    if (!projectFiles || projectFiles.length === 0) {
-      // Selected/desired but missing from source → drop our copy (forgetting).
-      try {
-        if (removeProjectResources(projectKey)) {
-          changed = true
-          synchronizedProjects.push(projectKey)
-        }
-      } catch (err) {
-        failures.push({
-          projectKey,
-          message: `failed to remove missing project ${projectKey}: ${err instanceof Error ? err.message : String(err)}`,
-        })
+  // Prune only exact names with a regular scope.json. Remove stale names first
+  // so a case-only rename cannot delete the replacement on a case-insensitive disk.
+  for (const projectKey of owned) {
+    if (byProject.has(projectKey)) continue
+    try {
+      if (removeProjectResources(projectKey)) {
+        changed = true
+        synchronizedProjects.push(projectKey)
       }
-      continue
+    } catch (err) {
+      failures.push({
+        projectKey,
+        message: `failed to prune owned project ${projectKey}: ${err instanceof Error ? err.message : String(err)}`,
+      })
     }
+  }
 
+  for (const [projectKey, projectFiles] of byProject) {
     const projectCwd = projectFiles[0]?.projectCwd ?? null
     if (!projectCwd) {
       skippedNoCwd.push(projectKey)
@@ -472,7 +452,7 @@ export function syncClaudeImport(opts: ClaudeImportOptions): ClaudeImportSyncRes
     }
 
     try {
-      if (!projectNeedsImport(projectKey, projectCwd, projectFiles)) continue
+      if (owned.has(projectKey) && !projectNeedsImport(projectKey, projectCwd, projectFiles)) continue
       replaceProjectResources(projectKey, projectCwd, projectFiles)
       changed = true
       synchronizedProjects.push(projectKey)
@@ -484,23 +464,7 @@ export function syncClaudeImport(opts: ClaudeImportOptions): ClaudeImportSyncRes
     }
   }
 
-  // Owned projects no longer desired (allowlist shrink / removed source in all-mode).
-  for (const owned of ownedProjectKeys()) {
-    if (desired.has(owned)) continue
-    try {
-      if (removeProjectResources(owned)) {
-        changed = true
-        if (!synchronizedProjects.includes(owned)) synchronizedProjects.push(owned)
-      }
-    } catch (err) {
-      failures.push({
-        projectKey: owned,
-        message: `failed to prune owned project ${owned}: ${err instanceof Error ? err.message : String(err)}`,
-      })
-    }
-  }
-
-  if (synchronizedProjects.length > 0 || ownedProjectKeys().length > 0) {
+  if (synchronizedProjects.length > 0 || owned.size > 0) {
     try {
       if (writeInstructionsIfChanged()) changed = true
     } catch (err) {

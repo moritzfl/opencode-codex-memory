@@ -1,3 +1,4 @@
+import { isClaudeProjectList } from "./claude-import.js"
 import { closeDb } from "./db.js"
 import { dataRoot, resolveHomePath, setConfiguredHome } from "./paths.js"
 import { pluginOptions, recordConfigWarning, clearConfigWarnings, resetPluginOptions, modelList } from "./options.js"
@@ -182,16 +183,20 @@ export function applyPluginOptions(opts: Record<string, unknown>): void {
       if ("claude_home" in o && (typeof o.claude_home !== "string" || o.claude_home.length === 0)) {
         recordConfigWarning("claude_import.claude_home must be a non-empty string; using ~/.claude")
       }
+      let enabled = o.enabled === true
       let projects: string[] | undefined
       if ("projects" in o) {
-        if (Array.isArray(o.projects) && o.projects.every((p) => typeof p === "string")) {
-          projects = (o.projects as string[]).filter((p) => p.length > 0)
+        if (isClaudeProjectList(o.projects)) {
+          projects = [...o.projects]
         } else {
-          recordConfigWarning("claude_import.projects must be an array of strings; ignoring allowlist")
+          recordConfigWarning(
+            "claude_import.projects must be an array of strings naming individual, non-hidden folders; import disabled",
+          )
+          enabled = false
         }
       }
       pluginOptions.claude_import = {
-        enabled: o.enabled === true,
+        enabled,
         ...(typeof o.claude_home === "string" && o.claude_home.length > 0 ? { claude_home: o.claude_home } : {}),
         ...(projects && projects.length > 0 ? { projects } : {}),
       }

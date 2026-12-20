@@ -18,11 +18,11 @@
 #   read-path, or job-level partitioning. See consolidation.md mapping note.
 
 # codex commit this map was last verified against.
-codex_ref: 405de5bd73a459e005c330a20a3fee576d0ad1bc
-codex_ref_date: 2026-12-13
-# Latest audit: steer/interrupt, skills/auth and Git metadata refactors; core memory store/lease files unchanged.
-# ext/memories adds step_store to context contribution; Git collection moves through rollout.
-# Loader-generation ownership and DB statement/handle retirement are OpenCode-only adaptations; no upstream port applied.
+codex_ref: ad29dc197acc3e38c27f01969b6826214825e188
+codex_ref_date: 2026-12-20
+# Latest audit: ported bounded Claude scope lookup, project validation and stale-first cleanup (#68286).
+# Linear window search and string ID sorting already match; citation and pollution changes refactor turn state.
+# Codex exec read flags, private image references and command-history redaction are host-specific.
 
 # Upstream directories/files to watch for ANY change since codex_ref.
 # The drift script diffs these path prefixes between codex_ref..HEAD.
@@ -65,6 +65,7 @@ watch_paths:
   - codex-rs/external-agent-migration/src/detect/memory.rs
   - codex-rs/external-agent-migration/src/memory.rs
   - codex-rs/external-agent-migration/src/memory_import.rs
+  - codex-rs/external-agent-migration/src/sessions/records_cla.rs
   - codex-rs/app-server/src/external_agent_migration/processor.rs
   - codex-rs/app-server/src/external_agent_migration/protocol.rs
   - codex-rs/app-server-protocol/src/protocol/v2/config.rs
@@ -365,6 +366,9 @@ mappings:
       Codex now extracts from legacy and paginated threads alike; the port was
       already history-mode agnostic because these APIs expose the session
       transcript independently of Codex's rollout storage mode.
+      The OpenCode adapter keeps text content and omits image parts and MCP
+      result metadata, including authentication challenges. Codex's private
+      rollout image references never enter this transcript.
       Compaction summaries (assistant rows with summary=true) are dropped like
       codex drops Compacted items (rollout policy + phase1.rs); OpenCode 2
       compaction rows carry no text and add nothing. Exception: without a
@@ -479,15 +483,15 @@ mappings:
       the session id and a collapsed/trimmed slug (codex: base62 x31 hash,
       every non-alnum char to "_"); only names differ, content is the same.
       raw_memories.md and selection sort by session id in byte order, like
-      codex sort_by_key(thread_id).
+      codex sort_by_cached_key(thread_id).
   - ours: src/claude-import.ts
     theirs: codex-rs/external-agent-migration/src/memory_import.rs
     note: >
       Port of codex's Claude (external-agent) memory import into
       extensions/external_agent_import/. Also tracks memory.rs for discovery.
       Discover ~/.claude/projects/<key>/memory markdown (skip symlinks), resolve
-      project cwd from newest session *.jsonl with an absolute existing cwd
-      (project_cwd_from_sessions), whole-project replace with scope.json +
+      project cwd from complete records in the first 64 KiB of up to four newest
+      *.jsonl files (project_cwd_from_sessions), whole-project replace with scope.json +
       EXTENSION_INSTRUCTIONS (byte-equality change detection, source-gone
       removes resources). Discovery I/O errors propagate before pruning;
       unavailable cwd only removes unscoped targets (a regular scope.json
@@ -497,9 +501,13 @@ mappings:
       allowlist; omit = all with cwd); unreachable Claude home is a quiet no-op
       (not fatal); no state-DB enqueue (sync runs inside the claimed phase-2 job
       after baseline, before diff, same ordering as codex-interop import);
-      project keys rejected if path-unsafe or hidden (path-guard); instructions
-      add optional [from claude] provenance tag. Default-off via claude_import
-      plugin option (codex: migration feature / include_memory detect gate).
+      invalid or hidden keys disable the entire selection. Only selected projects
+      with Markdown need session reads. Use the first existing absolute cwd
+      without requiring a migratable message and timestamp (records_cla.rs).
+      An unresolved truncated prefix stops fallback to older sessions. Prune
+      stale owned names before writing replacements, including case-only renames.
+      Instructions add optional [from claude] provenance tag. Continuous import
+      stays opt-in; Codex #68286 enables the user-selected migration feature by default.
       No port needed (audited 2026-10-25): codex #56462 adds a cross-process
       MemoryWorkspaceLock because its imports run outside consolidation; here
       the sync runs inside the claimed phase-2 job. Codex #56414 imports into
@@ -658,6 +666,8 @@ mappings:
       extractor is tool-less because extraction goes through generate.text.
       generate_memories=false pauses the whole write pipeline, while codex only
       stamps new threads disabled.
+      OpenCode exposes use_memories as a plugin option; Codex exec's per-invocation
+      read flags and managed policy checks are specific to its CLI config layers.
       DELIBERATE OPENCODE ADAPTATION: src/v2/runtime-owner.ts delegates fresh
       loader generations to one process-wide owner. Overlapping reloads keep the
       current owner; every overlapping cleanup joins one barrier before a new
@@ -737,8 +747,10 @@ mappings:
       without adding another quote layer. A value on the line after the
       separator follows codex's `\s*` separator + `[^\s"']{8,}` value rule
       (short YAML block keys stay intact, as in codex).
-      Not beyond codex (user decision 2026-09-23): sk-proj-/github_pat_/AIza/
-      JWT/URL-userinfo formats pass through, as they do upstream.
+      Memory uses redact_secrets upstream. The separate redact_command_history
+      sanitizer applies to unified exec launches. Preserve the memory policy
+      (user decision 2026-09-23): sk-proj-/github_pat_/AIza/JWT/URL-userinfo
+      formats pass through, as they do in upstream memory extraction.
       Bearer matches codex (word-boundary, space/tab only, 16+ body, trailing
       =*, applied before key patterns). AKIA still omits codex's \b anchor.
       isMemoryExcludedFragment lives here too (upstream: memories/write

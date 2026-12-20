@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Claude Code imports now handle project renames that change only capitalization
+  and preserve unrelated files when a selected source disappears. Invalid project
+  lists disable import and leave existing copies untouched.
+- Claude Code imports check only the first 64 KiB of up to four recent sessions
+  per project. If a truncated session leaves the working directory unclear,
+  the last scoped copy stays in place.
+
 ## [1.0.3] - 2026-12-18
 
 ### Fixed

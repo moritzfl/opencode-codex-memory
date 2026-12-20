@@ -80,6 +80,18 @@ describe("discoverExternalMemoryFiles", () => {
     const files = discoverExternalMemoryFiles(CLAUDE_HOME)
     expect(files.map((f: { relativePath: string }) => f.relativePath)).toEqual(["MEMORY.md"])
   })
+
+  it("only scans sessions for selected projects with importable Markdown", () => {
+    const root = path.dirname(seedProject("empty", "cwd", { "ignore.txt": "ignored" }))
+    const excluded = path.dirname(seedProject("excluded", "other", { "MEMORY.md": "ignored" }))
+    const spy = spyOn(fs, "readdirSync")
+    try {
+      expect(mod().discoverExternalMemoryFiles(CLAUDE_HOME, new Set(["empty"]))).toEqual([])
+      expect(spy.mock.calls.some(([dir]) => dir === root || dir === excluded)).toBe(false)
+    } finally {
+      spy.mockRestore()
+    }
+  })
 })
 
 describe("syncClaudeImport", () => {
@@ -163,6 +175,42 @@ describe("syncClaudeImport", () => {
     expect(
       fs.existsSync(path.join(pluginMemoryRoot(), "extensions", "external_agent_import", "resources", "project-a")),
     ).toBe(false)
+  })
+
+  it("removes stale names before importing a case-only rename", () => {
+    const { syncClaudeImport, ownedProjectKeys } = mod()
+    const options = { enabled: true, claude_home: CLAUDE_HOME }
+    const old = path.dirname(seedProject("project-a", "cwd-a", { "MEMORY.md": "A" }))
+    syncClaudeImport(options)
+    const temp = path.join(CLAUDE_HOME, "projects", "intermediate")
+    fs.renameSync(old, temp)
+    fs.renameSync(temp, path.join(CLAUDE_HOME, "projects", "Project-a"))
+
+    expect(syncClaudeImport(options).synchronizedProjects).toEqual(["project-a", "Project-a"])
+    expect(ownedProjectKeys()).toEqual(["Project-a"])
+    expect(syncClaudeImport(options).changed).toBe(false)
+  })
+
+  it("leaves unowned resources alone when an allowlisted source is missing", () => {
+    const target = path.join(pluginMemoryRoot(), "extensions/external_agent_import/resources/metadata")
+    fs.mkdirSync(target, { recursive: true })
+    fs.writeFileSync(path.join(target, "keep.md"), "keep")
+    fs.mkdirSync(CLAUDE_HOME)
+    const result = mod().syncClaudeImport({ enabled: true, claude_home: CLAUDE_HOME, projects: ["metadata"] })
+    expect(result.changed).toBe(false)
+    expect(fs.readFileSync(path.join(target, "keep.md"), "utf8")).toBe("keep")
+  })
+
+  it("rejects an invalid selection before writing or pruning any project", () => {
+    const { syncClaudeImport, ownedProjectKeys } = mod()
+    const options = { enabled: true, claude_home: CLAUDE_HOME }
+    seedProject("old", "cwd-a", { "MEMORY.md": "A" })
+    syncClaudeImport(options)
+    seedProject("new", "cwd-b", { "MEMORY.md": "B" })
+    for (const key of ["", ".", "..", ".hidden", "new/", "sub/dir", "sub\\dir", "/new"]) {
+      expect(() => syncClaudeImport({ ...options, projects: ["new", key] })).toThrow("project")
+    }
+    expect(ownedProjectKeys()).toEqual(["old"])
   })
 
   it("skips projects without a resolvable cwd and does not create them", () => {
@@ -293,16 +341,49 @@ describe("syncClaudeImport", () => {
 })
 
 describe("projectCwdFromSessions", () => {
-  it("finds the cwd across chunk boundaries and CRLF lines without reading whole files", () => {
-    const projectRoot = path.join(TEST_ROOT, "project")
-    const cwd = path.join(TEST_ROOT, "cwd")
-    fs.mkdirSync(projectRoot, { recursive: true })
-    fs.mkdirSync(cwd, { recursive: true })
-    const filler = JSON.stringify({ type: "summary", text: "x".repeat(70 * 1024) })
-    fs.writeFileSync(
-      path.join(projectRoot, "s.jsonl"),
-      `${filler}\r\n${JSON.stringify({ cwd: "relative/dir" })}\r\n${JSON.stringify({ type: "user", cwd })}\r\n`,
-    )
-    expect(mod().projectCwdFromSessions(projectRoot)).toBe(fs.realpathSync.native(cwd))
+  it("checks only the four newest sessions, breaking mtime ties by descending filename", () => {
+    const root = path.dirname(seedProject("project-a", "cwd-a", { "MEMORY.md": "A" }))
+    const session = path.join(root, "session.jsonl")
+    fs.utimesSync(session, 1000, 1000)
+    for (let i = 0; i < 4; i++) fs.writeFileSync(path.join(root, `${i}.jsonl`), "{}")
+    expect(mod().projectCwdFromSessions(root)).toBeNull()
+    fs.unlinkSync(path.join(root, "0.jsonl"))
+    expect(mod().projectCwdFromSessions(root)).toBe(fs.realpathSync.native(path.join(TEST_ROOT, "cwd-a")))
+
+    const latest = path.join(root, "z.jsonl")
+    fs.writeFileSync(latest, JSON.stringify({ cwd: root }))
+    fs.utimesSync(latest, 1000, 1000)
+    expect(mod().projectCwdFromSessions(root)).toBe(fs.realpathSync.native(root))
+  })
+
+  it("uses complete records within 64 KiB, including a final record at EOF", () => {
+    const root = path.dirname(seedProject("project-a", "cwd-a", { "MEMORY.md": "A" }))
+    const session = path.join(root, "session.jsonl")
+    const record = JSON.stringify({ cwd: root })
+    const prefix = `${JSON.stringify({ cwd: "relative" })}\r\n${record}\r\n`
+    fs.writeFileSync(session, prefix + " ".repeat(65535 - Buffer.byteLength(prefix)) + "é")
+    expect(mod().projectCwdFromSessions(root)).toBe(fs.realpathSync.native(root))
+    const exact = " ".repeat(65536 - Buffer.byteLength(record)) + record
+    fs.writeFileSync(session, exact)
+    expect(mod().projectCwdFromSessions(root)).toBe(fs.realpathSync.native(root))
+    fs.writeFileSync(session, exact + "\n")
+    expect(mod().projectCwdFromSessions(root)).toBeNull()
+  })
+
+  it("keeps the previous copy when a truncated session could change the scope", () => {
+    const { syncClaudeImport } = mod()
+    const memory = seedProject("project-a", "cwd-a", { "MEMORY.md": "A" })
+    const root = path.dirname(memory)
+    const options = { enabled: true, claude_home: CLAUDE_HOME }
+    syncClaudeImport(options)
+    fs.utimesSync(path.join(root, "session.jsonl"), 1000, 1000)
+    fs.writeFileSync(path.join(memory, "MEMORY.md"), "changed")
+    fs.writeFileSync(path.join(root, "new.jsonl"), "{}\n" + " ".repeat(65536) + "\n" + JSON.stringify({ cwd: root }))
+
+    const result = syncClaudeImport(options)
+    expect(result.skippedNoCwd).toEqual(["project-a"])
+    expect(result.changed).toBe(false)
+    const target = path.join(pluginMemoryRoot(), "extensions/external_agent_import/resources/project-a")
+    expect(fs.readFileSync(path.join(target, "MEMORY.md"), "utf8")).toBe("A")
   })
 })

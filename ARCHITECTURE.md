@@ -367,12 +367,15 @@ phase 2 instead of a migration UI:
 
 - Reads `~/.claude/projects/<key>/memory/**/*.md` (optional `claude_home` /
   `projects` allowlist).
-- Resolves `cwd` from newest project `*.jsonl` with an absolute existing cwd
-  (codex `project_cwd_from_sessions`); no-cwd projects are skipped.
+- Resolves `cwd` from complete records in the first 64 KiB of each of the
+  four newest project `*.jsonl` files. An inconclusive truncated prefix
+  stops the search. An unresolved project keeps its last scoped copy.
 - Whole-project replace into
   `extensions/external_agent_import/resources/<key>/` plus `scope.json`
   (`{ "cwd": "..." }`) and codex-aligned `instructions.md`.
-- Source gone / dropped from allowlist → remove resources (forgetting signal).
+- A malformed allowlist disables import. After discovery, remove stale
+  directories with a regular `scope.json` before writing current projects,
+  so a case-only rename works on case-insensitive filesystems.
 - Unreachable Claude home is a no-op, never a mass-delete.
 - Same extension name and layout as Codex, so a consolidator trained on either
   system can merge the files. No write-back to Claude; no second memory root.

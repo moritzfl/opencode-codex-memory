@@ -146,6 +146,15 @@ describe("memory_search match modes (codex parity)", () => {
     expect(r.metadata.matches[0].match_line_number).toBe(1)
   })
 
+  it("keeps the shortest window for each end while retaining overlapping matches", async () => {
+    fs.writeFileSync(path.join(TEST_ROOT, "memories", "window.md"), "alpha\nalpha\nneedle\nmiddle\nalpha\n")
+    const hit = await search({ queries: ["alpha", "needle"], match_mode: "all_within_lines", line_count: 3 })
+    expect(hit.metadata.matches).toMatchObject([
+      { match_line_number: 2, content: "alpha\nneedle" },
+      { match_line_number: 3, content: "needle\nmiddle\nalpha" },
+    ])
+  })
+
   it("all_within_lines matches a window and keeps only minimal windows", async () => {
     const root = path.join(TEST_ROOT, "memories")
     fs.writeFileSync(path.join(root, "window.md"), "alpha\nfiller\nbeta\nnothing\n")
@@ -783,6 +792,22 @@ describe("memory_inspect", () => {
     expect(pluginOptions.version).toBe("v1")
     expect(pluginOptions.codex_interop.import).toBe(false)
     expect(pluginOptions.claude_import.enabled).toBe(false)
+  })
+
+  it("disables Claude import on malformed selections instead of importing all projects", () => {
+    const { applyPluginOptions } = require("../src/options-runtime.js")
+    const { pluginOptions, getConfigWarnings } = require("../src/options.js")
+    try {
+      for (const projects of ["all", [null], [""], ["a", "../b"]]) {
+        applyPluginOptions({ claude_import: { enabled: true, projects } })
+        expect(pluginOptions.claude_import.enabled).toBe(false)
+        expect(getConfigWarnings().join("\n")).toContain("claude_import.projects")
+      }
+      applyPluginOptions({ claude_import: { enabled: true, projects: [] } })
+      expect(pluginOptions.claude_import).toEqual({ enabled: true })
+    } finally {
+      applyPluginOptions({})
+    }
   })
 
   it("normalizes comma-separated model fallback chains and rejects empty ones", async () => {
