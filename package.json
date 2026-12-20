@@ -1,7 +1,7 @@
 {
   "name": "opencode-codex-memory",
   "version": "1.0.3",
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "description": "Persistent memory plugin for opencode — ports codex's two-phase memory system (extraction → consolidation → injection → citation feedback)",
   "type": "module",
   "main": "./dist/src/index.js",
@@ -78,10 +78,10 @@
     "@opencode/theme": "2.6.6",
     "@opentui/core": "0.9.19",
     "@opentui/solid": "0.9.19",
-    "@types/bun": "1.4.5",
-    "prettier": "3.10.2",
+    "@types/bun": "1.5.0",
+    "prettier": "3.10.3",
     "solid-js": "1.9.21",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "peerDependencies": {
     "@opentui/core": ">=0.8.0",
