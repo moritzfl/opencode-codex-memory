@@ -244,7 +244,8 @@ function dbHandles(pid: number, home: string) {
   const lines = output.split("\n").filter((line) => {
     if (!line.includes(path.join(home, "memory.db"))) return false
     const fd = line.trim().split(/\s+/)[3] ?? ""
-    return /^\d+u$/.test(fd)
+    // Linux may append a lock mode, e.g. "15ur" = read/write + read lock.
+    return /^\d+u[NrRwWuUxX]?$/.test(fd)
   })
   const mainPath = path.join(home, "memory.db")
   const mainCount = lines.filter((line) => line.endsWith(mainPath)).length
