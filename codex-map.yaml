@@ -24,11 +24,11 @@
 #   read-path, or job-level partitioning. See consolidation.md mapping note.
 
 # codex commit this map was last verified against.
-codex_ref: ad29dc197acc3e38c27f01969b6826214825e188
-codex_ref_date: 2026-12-20
-# Latest audit: ported bounded Claude scope lookup, project validation and stale-first cleanup (#68286).
-# Linear window search and string ID sorting already match; citation and pollution changes refactor turn state.
-# Codex exec read flags, private image references and command-history redaction are host-specific.
+codex_ref: 11be221f5a8623e7a9e32b446a26106eec7ccca4
+codex_ref_date: 2026-12-23
+# Latest audit: review evidence lives in the drift PR; automation changed references only.
+# Implementation changes are explicit in the PR diff; deliberate divergences stay in mapping notes.
+# Reference-only describes diff contents, not whether upstream needs implementation work.
 
 # Upstream directories/files to watch for ANY change since codex_ref.
 # The drift script diffs these path prefixes between codex_ref..HEAD.
