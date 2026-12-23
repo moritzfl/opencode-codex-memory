@@ -121,6 +121,8 @@ jobs:
           fi
 
           cp codex-map.yaml "$trusted/codex-map.yaml"
+          node "$helper" audit-pack "$RUNNER_TEMP/codex-upstream" "$trusted/codex-map.yaml" \
+            "$previous_ref" "$upstream_ref" "$RUNNER_TEMP/codex-audit.txt"
           set +e
           CODEX_REPO="$RUNNER_TEMP/codex-upstream" bash "$trusted/scripts/check-codex-drift.sh" > "$RUNNER_TEMP/drift-before.txt" 2>&1
           status=$?
@@ -222,13 +224,13 @@ jobs:
           pr_number="$(gh pr list --base main --head "$DRIFT_BRANCH" --state open --json number --jq '.[0].number // empty')"
           if [[ -n "$pr_number" ]]; then
             gh pr view "$pr_number" --json body --jq .body > "$RUNNER_TEMP/codex-drift-existing-body.md"
-            node "$helper" pr-body "$PREVIOUS_REF" "$UPSTREAM_REF" "$RUNNER_TEMP/drift-before.txt" \
-              "$RUNNER_TEMP/codex-drift-files.z" "$RUNNER_TEMP/codex-drift-body.md" \
+            node "$helper" pr-body-audit "$PREVIOUS_REF" "$UPSTREAM_REF" "$RUNNER_TEMP/drift-before.txt" \
+              "$RUNNER_TEMP/codex-audit.txt" "$RUNNER_TEMP/codex-drift-files.z" "$RUNNER_TEMP/codex-drift-body.md" \
               "$RUNNER_TEMP/codex-drift-existing-body.md"
             gh pr edit "$pr_number" --body-file "$RUNNER_TEMP/codex-drift-body.md"
           else
-            node "$helper" pr-body "$PREVIOUS_REF" "$UPSTREAM_REF" "$RUNNER_TEMP/drift-before.txt" \
-              "$RUNNER_TEMP/codex-drift-files.z" "$RUNNER_TEMP/codex-drift-body.md"
+            node "$helper" pr-body-audit "$PREVIOUS_REF" "$UPSTREAM_REF" "$RUNNER_TEMP/drift-before.txt" \
+              "$RUNNER_TEMP/codex-audit.txt" "$RUNNER_TEMP/codex-drift-files.z" "$RUNNER_TEMP/codex-drift-body.md"
             gh pr create --base main --head "$DRIFT_BRANCH" --title "Review Codex upstream drift" \
               --body-file "$RUNNER_TEMP/codex-drift-body.md"
             created=true
