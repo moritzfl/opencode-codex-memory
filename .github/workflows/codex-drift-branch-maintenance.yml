@@ -1,0 +1,168 @@
+name: Maintain Codex drift branch
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "47 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: codex-drift-maintenance-${{ github.repository }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "26.13.1"
+  DRIFT_BRANCH: drift/codex-upstream
+  UPSTREAM_REPOSITORY: https://github.com/openai/codex.git
+
+jobs:
+  maintain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: !!bool false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Obtain current upstream Codex
+        run: |
+          cp scripts/codex-drift-automation.ts "$RUNNER_TEMP/codex-drift-automation.ts"
+          git clone --filter=blob:none --no-checkout "$UPSTREAM_REPOSITORY" "$RUNNER_TEMP/codex-upstream"
+          git -C "$RUNNER_TEMP/codex-upstream" checkout --detach origin/main
+      - name: Align, supersede, or request conflict resolution
+        id: maintain
+        env:
+          GH_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh api /rate_limit >/dev/null
+          gh auth setup-git
+          git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+          if ! git ls-remote --exit-code --heads origin "refs/heads/$DRIFT_BRANCH" >/dev/null 2>&1; then
+            echo "No remote $DRIFT_BRANCH branch."
+            exit 0
+          fi
+          pr_number="$(gh pr list --base main --head "$DRIFT_BRANCH" --state open --json number --jq '.[0].number // empty')"
+          if [[ -z "$pr_number" ]]; then
+            echo "No open PR for $DRIFT_BRANCH."
+            exit 0
+          fi
+          git fetch --no-tags origin "refs/heads/$DRIFT_BRANCH:refs/remotes/origin/$DRIFT_BRANCH"
+          old_sha="$(git rev-parse "refs/remotes/origin/$DRIFT_BRANCH")"
+          main_sha="$(git rev-parse origin/main)"
+          echo "pr_number=$pr_number" >> "$GITHUB_OUTPUT"
+          echo "old_sha=$old_sha" >> "$GITHUB_OUTPUT"
+          echo "main_sha=$main_sha" >> "$GITHUB_OUTPUT"
+
+          git diff --name-only "origin/main...origin/$DRIFT_BRANCH" > "$RUNNER_TEMP/drift-files.txt"
+          reference_only=false
+          if [[ "$(wc -l < "$RUNNER_TEMP/drift-files.txt" | tr -d ' ')" == "1" ]] && [[ "$(cat "$RUNNER_TEMP/drift-files.txt")" == "codex-map.yaml" ]]; then
+            reference_only=true
+          fi
+          echo "reference_only=$reference_only" >> "$GITHUB_OUTPUT"
+
+          if git merge-base --is-ancestor origin/main "origin/$DRIFT_BRANCH"; then
+            echo "$DRIFT_BRANCH already contains origin/main."
+            exit 0
+          fi
+
+          pinned_ref="$(node scripts/codex-drift-automation.ts reference codex-map.yaml)"
+          if ! git -C "$RUNNER_TEMP/codex-upstream" cat-file -e "${pinned_ref}^{commit}" 2>/dev/null; then
+            echo "::error::Pinned Codex ref $pinned_ref is absent from current upstream."
+            exit 2
+          fi
+          set +e
+          CODEX_REPO="$RUNNER_TEMP/codex-upstream" bash scripts/check-codex-drift.sh > "$RUNNER_TEMP/main-drift-report.txt" 2>&1
+          aligned_status=$?
+          set -e
+          if [[ "$aligned_status" -ne 0 && "$aligned_status" -ne 1 ]]; then
+            echo "::error::Main drift check exited $aligned_status; refusing branch maintenance."
+            cat "$RUNNER_TEMP/main-drift-report.txt"
+            exit "$aligned_status"
+          fi
+          if [[ "$reference_only" == true && "$aligned_status" == 0 ]]; then
+            gh pr close "$pr_number" --comment "Superseded by main: the current Codex reference is already aligned on \`$main_sha\`; this PR changed only \`codex-map.yaml\`."
+            git push origin --delete "$DRIFT_BRANCH"
+            echo "closed_superseded=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          git switch --track -c "$DRIFT_BRANCH" "origin/$DRIFT_BRANCH"
+          if git merge-base --is-ancestor HEAD origin/main; then
+            git merge --ff-only origin/main
+            git push origin "HEAD:refs/heads/$DRIFT_BRANCH"
+            echo "fast_forwarded=true" >> "$GITHUB_OUTPUT"
+          else
+            if ! GIT_EDITOR=: git \
+              -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              rebase origin/main; then
+              if git ls-files -u | grep -q .; then
+                echo "conflict=true" >> "$GITHUB_OUTPUT"
+                git rebase --abort || true
+                exit 0
+              fi
+              git rebase --abort || true
+              echo "::error::Automatic rebase failed without conflicts."
+              exit 1
+            fi
+            git push "--force-with-lease=refs/heads/$DRIFT_BRANCH:$old_sha" origin "HEAD:refs/heads/$DRIFT_BRANCH"
+            echo "rebased=true" >> "$GITHUB_OUTPUT"
+          fi
+
+          if git diff --quiet origin/main HEAD && [[ "$reference_only" == true ]]; then
+            gh pr close "$pr_number" --comment "Closed automatically after rebasing onto main: the branch has no remaining diff, and its original diff changed only \`codex-map.yaml\`."
+            git push origin --delete "$DRIFT_BRANCH"
+            echo "closed_rebased=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Request Copilot rebase task
+        if: steps.maintain.outputs.conflict == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COPILOT_AGENT_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN }}
+          PR_NUMBER: ${{ steps.maintain.outputs.pr_number }}
+          MAIN_SHA: ${{ steps.maintain.outputs.main_sha }}
+          HEAD_SHA: ${{ steps.maintain.outputs.old_sha }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${COPILOT_AGENT_TOKEN:-}" ]]; then
+            echo "::error::Rebase conflict on $DRIFT_BRANCH and COPILOT_AGENT_TOKEN is not configured."
+            exit 1
+          fi
+          helper="$RUNNER_TEMP/codex-drift-automation.ts"
+          gh pr view "$PR_NUMBER" --json body --jq .body > "$RUNNER_TEMP/rebase-body.md"
+          if [[ "$(node "$helper" rebase-task-status "$RUNNER_TEMP/rebase-body.md" "$HEAD_SHA")" == current ]]; then
+            echo "::notice::Copilot rebase task already requested for $HEAD_SHA."
+            exit 0
+          fi
+          node "$helper" rebase-task-payload \
+            "$GITHUB_REPOSITORY" "$PR_NUMBER" "$DRIFT_BRANCH" "$MAIN_SHA" "$RUNNER_TEMP/rebase-task.json"
+          set +e
+          GH_TOKEN="[REDACTED:known:4475f3ac494e]" gh api --method POST "/agents/repos/$GITHUB_REPOSITORY/tasks" \
+            --input "$RUNNER_TEMP/rebase-task.json" > "$RUNNER_TEMP/rebase-response.json" 2> "$RUNNER_TEMP/rebase-error.txt"
+          task_status=$?
+          set -e
+          if [[ "$task_status" -ne 0 ]]; then
+            if ! grep -Eq 'HTTP (403|422)([^0-9]|$)' "$RUNNER_TEMP/rebase-error.txt"; then
+              cat "$RUNNER_TEMP/rebase-error.txt" >&2
+              exit 1
+            fi
+            node "$helper" rebase-task-comment-payload \
+              "$GITHUB_REPOSITORY" "$PR_NUMBER" "$DRIFT_BRANCH" "$MAIN_SHA" "$RUNNER_TEMP/rebase-comment.json"
+            GH_TOKEN="[REDACTED:known:4475f3ac494e]" gh api --method POST "/repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+              --input "$RUNNER_TEMP/rebase-comment.json" > "$RUNNER_TEMP/rebase-comment-response.json"
+          fi
+          gh pr view "$PR_NUMBER" --json body --jq .body > "$RUNNER_TEMP/rebase-body-marked.md"
+          node "$helper" mark-rebase-task "$RUNNER_TEMP/rebase-body-marked.md" "$HEAD_SHA" \
+            "$RUNNER_TEMP/rebase-body-final.md"
+          gh pr edit "$PR_NUMBER" --body-file "$RUNNER_TEMP/rebase-body-final.md"
+          echo "::notice::Requested Copilot to rebase $DRIFT_BRANCH onto $MAIN_SHA and push; task marker recorded for $HEAD_SHA."

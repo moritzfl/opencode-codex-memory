@@ -54,10 +54,12 @@ Deterministic drift detection and classification work without Copilot. Without a
 PR publication and CI dispatch fall back to `GITHUB_TOKEN`; this can require approval
 for bot-authored PRs, and the Copilot Agent Task is skipped. Aligned reruns never
 create reference commits; they can publish an existing branch diff when its PR is missing.
-The fixed drift branch fast-forwards when strictly stale and otherwise automatically
-rebases onto `origin/main`, preserving all branch commits. Conflicts abort and fail with
-manual resolution instructions. Only that rebase uses `--force-with-lease` with the
-captured old remote SHA; all other pushes are regular fast-forwards.
+A dedicated maintenance workflow runs on pushes to `main`, on schedule, and on manual dispatch. The fixed drift branch
+fast-forwards when strictly stale and otherwise rebases onto `origin/main`, preserving all branch commits. Rebase
+conflicts request a separate same-branch coding task limited to conflict resolution, format/typecheck/tests, and pushing
+without merge. Only the successful rebase uses `--force-with-lease` with the captured old remote SHA; all other pushes
+are regular fast-forwards. A reference-only PR is automatically closed and its branch deleted only when main is already
+aligned or a completed rebase leaves no diff; implementation, test, tooling, and other changes remain open.
 
 To prefer a PAT for PR creation/update and CI dispatch, and to attempt actual same-branch
 coding execution whenever drift publication confirms a PR:
@@ -74,8 +76,8 @@ with GitHub Auto model selection, the exact drift head ref, `base_ref: main`, an
 `create_pull_request: false`. The full-head-SHA `copilot-task-requested:` marker
 deduplicates successful requests; an old assignment marker does not suppress a task.
 The Agent Tasks POST uses `COPILOT_AGENT_TOKEN` exclusively and never falls back to an
-assignee/reviewer API. CI dispatch remains limited to newly created PRs and pushed
-reference updates.
+assignee/reviewer API. Manual CI dispatch is limited to newly created PRs and pushed reference updates made with
+`GITHUB_TOKEN`; PAT-authored branch activity relies on normal CI events to avoid duplicates.
 
 GitHub Agent Tasks is a public preview available to Copilot Pro, Pro+, and Max, subject
 to repository policy and model availability. `head_ref` plus `base_ref` targets coding

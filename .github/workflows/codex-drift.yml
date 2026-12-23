@@ -59,6 +59,8 @@ jobs:
 
       - name: Align the fixed drift branch with main
         id: branch
+        env:
+          GH_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           git fetch origin "+refs/heads/main:refs/remotes/origin/main"
@@ -85,7 +87,8 @@ jobs:
                   fi
                   git rebase --abort || true
                   if [[ "$rebase_has_conflicts" == "true" ]]; then
-                    echo "::error::$DRIFT_BRANCH has conflicts with origin/main. Rebase aborted; resolve manually with git rebase origin/main, then push the preserved branch commits."
+                    echo "::error::$DRIFT_BRANCH has conflicts with origin/main. Rebase aborted; dispatching dedicated maintenance for Copilot conflict resolution."
+                    gh workflow run codex-drift-branch-maintenance.yml --ref main || echo "::warning::Could not dispatch drift branch maintenance; its next main-push/schedule run will retry."
                   else
                     echo "::error::Automatic rebase of $DRIFT_BRANCH onto origin/main failed without conflicts. Rebase aborted; retry manually and inspect the error above."
                   fi
@@ -247,7 +250,12 @@ jobs:
           (steps.publish.outputs.created == 'true' || steps.push.outputs.reference_updated == 'true')
         env:
           GH_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN || secrets.GITHUB_TOKEN }}
+          COPILOT_AGENT_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN }}
         run: |
+          if [[ -n "${COPILOT_AGENT_TOKEN:-}" ]]; then
+            echo "::notice::PAT-authored branch activity triggers normal CI; skipping duplicate dispatch for $DRIFT_BRANCH."
+            exit 0
+          fi
           if ! gh workflow run ci.yml --ref "$DRIFT_BRANCH"; then
             echo "::error::Failed to dispatch CI for $DRIFT_BRANCH."
             exit 1
