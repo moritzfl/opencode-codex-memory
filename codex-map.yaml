@@ -24,11 +24,11 @@
 #   read-path, or job-level partitioning. See consolidation.md mapping note.
 
 # codex commit this map was last verified against.
-codex_ref: 11be221f5a8623e7a9e32b446a26106eec7ccca4
+codex_ref: 49f90c0444d93352a54c69bc9c0537495ca58a3c
 codex_ref_date: 2026-12-23
-# Latest audit: review evidence lives in the drift PR; automation changed references only.
-# Implementation changes are explicit in the PR diff; deliberate divergences stay in mapping notes.
-# Reference-only describes diff contents, not whether upstream needs implementation work.
+# Latest audit: reviewed the 11be221f5a86..49f90c0444d9 range; no watched memory code changed.
+# Upstream 49f90c0444d9 changed skill discovery only; 11be221f5a86 touched exec-server tests.
+# No implementation or deliberate-divergence changes are required for this range.
 
 # Upstream directories/files to watch for ANY change since codex_ref.
 # The drift script diffs these path prefixes between codex_ref..HEAD.
