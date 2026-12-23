@@ -57,23 +57,39 @@ jobs:
           git clone --filter=blob:none --no-checkout "$UPSTREAM_REPOSITORY" "$RUNNER_TEMP/codex-upstream"
           git -C "$RUNNER_TEMP/codex-upstream" checkout --detach origin/main
 
-      - name: Check out the fixed drift branch without resetting it
+      - name: Align the fixed drift branch with main
+        id: branch
         run: |
+          set -euo pipefail
           git fetch origin "+refs/heads/main:refs/remotes/origin/main"
+          old_sha=
+          rebased=false
+          needs_push=false
           if git ls-remote --exit-code --heads origin "refs/heads/$DRIFT_BRANCH" >/dev/null 2>&1; then
             git fetch origin "+refs/heads/$DRIFT_BRANCH:refs/remotes/origin/$DRIFT_BRANCH"
+            old_sha="$(git rev-parse "refs/remotes/origin/$DRIFT_BRANCH")"
             git checkout -b "$DRIFT_BRANCH" --track "origin/$DRIFT_BRANCH"
+            if ! git merge-base --is-ancestor origin/main HEAD; then
+              if git merge-base --is-ancestor HEAD origin/main; then
+                git merge --ff-only origin/main
+                needs_push=true
+              else
+                echo "$DRIFT_BRANCH diverged from origin/main; rebasing all branch commits."
+                if ! GIT_EDITOR=: git rebase origin/main; then
+                  git rebase --abort || true
+                  echo "::error::$DRIFT_BRANCH has conflicts with origin/main. Rebase aborted; resolve manually with git rebase origin/main, then push the preserved branch commits."
+                  exit 1
+                fi
+                rebased=true
+                needs_push=true
+              fi
+            fi
           else
             git checkout -b "$DRIFT_BRANCH" origin/main
           fi
-          if ! git merge-base --is-ancestor origin/main HEAD; then
-            if git merge-base --is-ancestor HEAD origin/main; then
-              git merge --ff-only origin/main
-            else
-              echo "::error::Fixed branch diverged from main; manual rebase required. No reset or force-push."
-              exit 1
-            fi
-          fi
+          echo "old_sha=$old_sha" >> "$GITHUB_OUTPUT"
+          echo "rebased=$rebased" >> "$GITHUB_OUTPUT"
+          echo "needs_push=$needs_push" >> "$GITHUB_OUTPUT"
 
       - name: Distinguish aligned, drift, and setup error
         id: drift
@@ -151,12 +167,24 @@ jobs:
             exit 1
           fi
 
-      - name: Fast-forward the fixed branch
+      - name: Push the aligned fixed branch
         id: push
-        if: steps.drift.outputs.status == '1'
+        if: steps.drift.outputs.status == '1' || steps.branch.outputs.needs_push == 'true'
+        env:
+          BRANCH_OLD_SHA: ${{ steps.branch.outputs.old_sha }}
+          BRANCH_REBASED: ${{ steps.branch.outputs.rebased }}
         run: |
-          git push origin "HEAD:refs/heads/$DRIFT_BRANCH"
-          echo "reference_updated=true" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          if [[ "$BRANCH_REBASED" == "true" ]]; then
+            git push \
+              "--force-with-lease=refs/heads/$DRIFT_BRANCH:$BRANCH_OLD_SHA" \
+              origin "HEAD:refs/heads/$DRIFT_BRANCH"
+          else
+            git push origin "HEAD:refs/heads/$DRIFT_BRANCH"
+          fi
+          if [[ "${{ steps.drift.outputs.status }}" == "1" ]]; then
+            echo "reference_updated=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Create or update one reviewable PR
         id: publish

@@ -54,6 +54,10 @@ Deterministic drift detection and classification work without Copilot. Without a
 PR publication and CI dispatch fall back to `GITHUB_TOKEN`; this can require approval
 for bot-authored PRs, and the Copilot Agent Task is skipped. Aligned reruns never
 create reference commits; they can publish an existing branch diff when its PR is missing.
+The fixed drift branch fast-forwards when strictly stale and otherwise automatically
+rebases onto `origin/main`, preserving all branch commits. Conflicts abort and fail with
+manual resolution instructions. Only that rebase uses `--force-with-lease` with the
+captured old remote SHA; all other pushes are regular fast-forwards.
 
 To prefer a PAT for PR creation/update and CI dispatch, and to attempt actual same-branch
 coding execution whenever drift publication confirms a PR:

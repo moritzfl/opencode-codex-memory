@@ -23,9 +23,12 @@ drift, automation creates a reference commit only after an aligned rerun, changi
 only `codex_ref`, `codex_ref_date`, and the standard three-line audit note. Aligned
 detection never creates a commit. If the fixed branch already has a diff, publication
 still creates a missing PR or updates the existing PR using the aligned report.
-Branch updates fast-forward without resetting human commits; diverged branches fail
-for manual rebase. Automation never ports production code, force-pushes, or
-auto-merges. The PR contains upstream compare/report evidence.
+Branch updates fast-forward when strictly stale and otherwise rebase diverged
+branches onto `origin/main`, preserving human/Copilot commits. Rebase conflicts
+abort and fail with manual conflict-resolution instructions. Automation never
+ports production code or auto-merges. Rebased branches use only a guarded
+`--force-with-lease` for the captured old remote SHA; all other pushes are regular
+fast-forwards. The PR contains upstream compare/report evidence.
 
 A configured `COPILOT_AGENT_TOKEN` is preflighted and preferred to create/update PRs,
 dispatch CI, and perform assignment operations. Without it, publication and CI fall
