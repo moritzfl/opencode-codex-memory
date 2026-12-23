@@ -3,6 +3,8 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 export const MAP_PATH = "codex-map.yaml"
+export const SUMMARY_START = "<!-- codex-drift-summary:start -->"
+export const SUMMARY_END = "<!-- codex-drift-summary:end -->"
 export const REPORT_START = "<!-- codex-drift-report:start -->"
 export const REPORT_END = "<!-- codex-drift-report:end -->"
 export const CLASSIFICATION_START = "<!-- codex-drift-classification:start -->"
@@ -132,12 +134,26 @@ function escapeHtml(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 }
 
+function changedWatchPaths(report: string): string[] {
+  const paths = new Set<string>()
+  for (const line of report.split(/\r?\n/)) {
+    const path = /^\s+([^|]+?)\s+\|\s+\d+(?:\s+[+\-]+)?\s*$/.exec(line)?.[1]?.trim()
+    if (path && !path.includes("files changed") && !path.includes("file changed")) paths.add(path)
+  }
+  return [...paths].sort()
+}
+
+function compactPaths(paths: readonly string[], limit = 8): string {
+  if (!paths.length) return "none parseable from the report (see details)"
+  return `${paths.slice(0, limit).map(formatFile).join(", ")}${paths.length > limit ? `, and ${paths.length - limit} more` : ""}`
+}
+
 function renderAutomaticTask(): string {
   return [
     COPILOT_START,
-    "### Automatic Copilot Agent Task",
+    "### Copilot Agent Task",
     "",
-    "When scheduled drift publication confirms this PR, the workflow automatically requests a **MAI Code 2** coding-agent task against the exact drift branch if `COPILOT_AGENT_TOKEN` is configured and its account can use GitHub Agent Tasks. The full-head-SHA marker deduplicates requests for the same head; pull_request classification and body-only edits do not themselves trigger tasks. GitHub Agent Tasks is a public preview with plan/policy constraints; a configured PAT returning 403/422 fails the workflow visibly.",
+    "An automated **MAI Code 2** task is requested for branch `drift/codex-upstream` when enabled. See the [drift automation docs](../blob/main/CONTRIBUTING.md#one-time-copilot-drift-automation-setup).",
     COPILOT_END,
   ].join("\n")
 }
@@ -146,29 +162,51 @@ export function renderPrBody(input: { baseRef: string; upstreamRef: string; repo
   assertRef(input.baseRef)
   assertRef(input.upstreamRef)
   const compare = `https://github.com/openai/codex/compare/${input.baseRef}...${input.upstreamRef}`
-  const report = [
-    REPORT_START,
+  const watched = changedWatchPaths(input.report)
+  const referenceOnly = normalizeFiles(input.files).every((file) => file === MAP_PATH)
+  const summary = [
+    SUMMARY_START,
     "## Codex upstream drift",
     "",
-    "Automation only updates references; it never ports production code. Review and merge are manual.",
+    "### Summary",
     "",
-    `- Previous reference: \`${input.baseRef}\``,
-    `- Current upstream: \`${input.upstreamRef}\``,
+    `- **Previous reference:** \`${input.baseRef}\``,
+    `- **Current upstream:** \`${input.upstreamRef}\``,
+    `- **Watched paths changed:** ${watched.length} — ${compactPaths(watched)}`,
+    `- **Automated local change:** only \`${MAP_PATH}\` reference, date, and standard audit note changed; no production code was ported by drift automation.`,
+    `- **Review status:** upstream changes are not yet approved for implementation parity.`,
+    `- **Diff classification:** ${referenceOnly ? "reference-only" : "implementation/non-reference changes present"}.`,
+    "",
     `- [Compare upstream changes](${compare})`,
     "",
-    "Review the compare and drift report. Port intentional changes explicitly or record deliberate divergences in mapping notes; a reference bump is not audit approval.",
+    "### What needs review",
     "",
-    "### Upstream drift report",
+    "The reference bump is not approval. Review the compare and changed watched paths, then determine whether implementation or test changes are needed. The reviewer or Copilot Agent Task should add them on this PR branch when required; record deliberate divergences in mapping notes and do not merge before that review.",
+    SUMMARY_END,
+  ].join("\n")
+  const report = [
+    REPORT_START,
+    "### Upstream report",
     "",
-    `<details><summary>Drift-script output</summary><pre>${escapeHtml(cleanReport(input.report))}</pre></details>`,
+    `<details><summary>Show bounded drift report</summary><pre>${escapeHtml(cleanReport(input.report))}</pre></details>`,
     REPORT_END,
   ].join("\n")
-  return `${report}\n\n${renderClassification(input.files)}\n\n${renderAutomaticTask()}\n`
+  return `${summary}\n\n### Exact diff classification\n\n${renderClassification(input.files)}\n\n${report}\n\n${renderAutomaticTask()}\n`
 }
 
 /** Update automation-owned blocks without overwriting reviewer additions elsewhere in the PR body. */
 export function updatePrBody(existingBody: string, generatedBody: string): string {
   let updated = existingBody
+  const generatedSummary = ownedBlock(generatedBody, SUMMARY_START, SUMMARY_END)
+  if (updated.includes(SUMMARY_START) || updated.includes(SUMMARY_END)) {
+    updated = replaceOwnedBlock(updated, SUMMARY_START, SUMMARY_END, generatedSummary)
+  } else {
+    const reportStart = updated.indexOf(REPORT_START)
+    updated =
+      reportStart >= 0
+        ? `${updated.slice(0, reportStart)}${generatedSummary}\n\n${updated.slice(reportStart)}`
+        : `${generatedSummary}\n\n${updated}`
+  }
   for (const [start, end] of [
     [REPORT_START, REPORT_END],
     [CLASSIFICATION_START, CLASSIFICATION_END],
