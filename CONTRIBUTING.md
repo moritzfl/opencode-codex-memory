@@ -52,26 +52,34 @@ runtime. Those are fine **only** when they are deliberate and recorded as a
 
 Deterministic drift detection and classification work without Copilot. Without a PAT,
 PR publication and CI dispatch fall back to `GITHUB_TOKEN`; this can require approval
-for bot-authored PRs, and Copilot assignment is skipped. Aligned reruns never create
-reference commits; they can publish an existing branch diff when its PR is missing.
+for bot-authored PRs, and the Copilot Agent Task is skipped. Aligned reruns never
+create reference commits; they can publish an existing branch diff when its PR is missing.
 
-To prefer a PAT for PR creation/update, CI dispatch, and assignment whenever drift
-publication confirms a PR, including assignment retries:
+To prefer a PAT for PR creation/update and CI dispatch, and to attempt actual same-branch
+coding execution whenever drift publication confirms a PR:
 
-1. Create a fine-grained PAT scoped only to this repository. Grant **metadata: read**
-   and **actions, contents, issues, and pull requests: read/write**. The token owner
-   must have Copilot cloud-agent access.
+1. Create a user-to-server PAT scoped only to this repository. Grant the Agent Tasks
+   permissions plus **metadata: read** and **actions, contents, issues, and pull
+   requests: read/write**. The token owner must have Copilot coding-agent access.
 2. Add the PAT as the repository Actions secret `COPILOT_AGENT_TOKEN`. Never commit
    or print the token.
 
 The workflow preflights a configured PAT with `/rate_limit` before drift processing;
-invalid credentials fail clearly. The full-head-SHA marker deduplicates successful
-requests for the same head; failures without a marker retry on later publication. CI
-dispatch remains limited to newly created PRs and pushed reference updates.
+invalid credentials fail clearly. Task requests use `POST /agents/repos/{owner}/{repo}/tasks`
+with the MAI Code 2 model, the exact drift head ref, `base_ref: main`, and
+`create_pull_request: false`. The full-head-SHA `copilot-task-requested:` marker
+deduplicates successful requests; an old assignment marker does not suppress a task.
+The Agent Tasks POST uses `COPILOT_AGENT_TOKEN` exclusively and never falls back to an
+assignee/reviewer API. CI dispatch remains limited to newly created PRs and pushed
+reference updates.
 
-Issues API agent assignment is a public preview. Model availability depends on plan
-and policy; live Pro verification is still required, and this setup is not a claim
-that it has been verified. Assignment API failures remain visible in the workflow.
+GitHub Agent Tasks is a public preview available to Copilot Pro, Pro+, and Max, subject
+to repository policy and model availability. `head_ref` plus `base_ref` targets coding
+execution on the existing PR branch; this is distinct from the Issues assignee API, which
+can request review/assignment without guaranteeing a coding-agent session or edit. A live
+run is still required to verify account, repository-policy, endpoint, and **MAI Code 2**
+availability. A configured PAT that receives 403, 422, or any other API failure makes the
+workflow fail visibly, with no silent assignee/reviewer fallback.
 
 ## Development
 

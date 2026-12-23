@@ -214,43 +214,44 @@ jobs:
             exit 1
           fi
 
-      - name: Request Copilot assignment for the confirmed PR
+      - name: Request Copilot Agent Task for the confirmed PR
         if: ${{ !cancelled() && steps.publish.outputs.pr_number != '' }}
         env:
-          GH_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           COPILOT_AGENT_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN }}
           PR_NUMBER: ${{ steps.publish.outputs.pr_number }}
           REFERENCE_HEAD_SHA: ${{ steps.publish.outputs.reference_head_sha }}
         run: |
           helper="$RUNNER_TEMP/codex-drift-automation.ts"
           if [[ -z "${COPILOT_AGENT_TOKEN:-}" ]]; then
-            echo "::notice::COPILOT_AGENT_TOKEN is not configured; skipping Copilot assignment. Deterministic drift PR automation is complete."
+            echo "::notice::COPILOT_AGENT_TOKEN is not configured; skipping Copilot Agent Task. Deterministic drift PR automation is complete."
             exit 0
           fi
 
-          current_head="$(gh pr view "$PR_NUMBER" --json headRefOid --jq .headRefOid)"
+          current_head="$(GH_TOKEN="$GH_TOKEN" gh pr view "$PR_NUMBER" --json headRefOid --jq .headRefOid)"
           if [[ "$current_head" != "$REFERENCE_HEAD_SHA" ]]; then
-            echo "::notice::PR head changed during publication; skipping assignment for the newer head."
+            echo "::notice::PR head changed during publication; refusing Agent Task for the newer head until the next drift publication run."
             exit 0
           fi
-          gh pr view "$PR_NUMBER" --json body --jq .body > "$RUNNER_TEMP/codex-drift-assignment-body.md"
-          assignment_status="$(node "$helper" assignment-status "$RUNNER_TEMP/codex-drift-assignment-body.md" "$current_head")"
-          if [[ "$assignment_status" == "current" ]]; then
-            echo "::notice::Copilot assignment was already requested for $current_head; skipping duplicate."
+          GH_TOKEN="$GH_TOKEN" gh pr view "$PR_NUMBER" --json body --jq .body > "$RUNNER_TEMP/codex-drift-task-body.md"
+          task_status="$(node "$helper" task-status "$RUNNER_TEMP/codex-drift-task-body.md" "$current_head")"
+          if [[ "$task_status" == "current" ]]; then
+            echo "::notice::Copilot Agent Task was already requested for $current_head; skipping duplicate."
             exit 0
           fi
 
-          node "$helper" assignment-payload "$GITHUB_REPOSITORY" main "$RUNNER_TEMP/codex-drift-assignment-payload.json"
+          node "$helper" task-payload "$GITHUB_REPOSITORY" "$PR_NUMBER" "$DRIFT_BRANCH" "$RUNNER_TEMP/codex-drift-task-payload.json"
+          # Agent Tasks requires a user-to-server PAT; never substitute GITHUB_TOKEN or fall back to assignee APIs.
           if ! GH_TOKEN="$COPILOT_AGENT_TOKEN" gh api --method POST \
-            "/repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/assignees" \
-            --input "$RUNNER_TEMP/codex-drift-assignment-payload.json" \
-            > "$RUNNER_TEMP/codex-drift-assignment-response.json"; then
-            echo "::error::Copilot cloud-agent assignment API failed for $current_head."
+            "/agents/repos/$GITHUB_REPOSITORY/tasks" \
+            --input "$RUNNER_TEMP/codex-drift-task-payload.json" \
+            > "$RUNNER_TEMP/codex-drift-task-response.json"; then
+            echo "::error::GitHub Agent Tasks request failed for PR #$PR_NUMBER at $current_head. Confirm public-preview access, plan/policy, token permissions, and API availability."
             exit 1
           fi
 
-          gh pr view "$PR_NUMBER" --json body --jq .body > "$RUNNER_TEMP/codex-drift-assigned-body.md"
-          node "$helper" mark-assigned "$RUNNER_TEMP/codex-drift-assigned-body.md" "$current_head" \
-            "$RUNNER_TEMP/codex-drift-marked-body.md"
-          gh pr edit "$PR_NUMBER" --body-file "$RUNNER_TEMP/codex-drift-marked-body.md"
-          echo "::notice::Requested Copilot MAI Code 2 assignment for $current_head."
+          GH_TOKEN="$GH_TOKEN" gh pr view "$PR_NUMBER" --json body --jq .body > "$RUNNER_TEMP/codex-drift-tasked-body.md"
+          node "$helper" mark-task "$RUNNER_TEMP/codex-drift-tasked-body.md" "$current_head" \
+            "$RUNNER_TEMP/codex-drift-marked-task-body.md"
+          GH_TOKEN="$GH_TOKEN" gh pr edit "$PR_NUMBER" --body-file "$RUNNER_TEMP/codex-drift-marked-task-body.md"
+          echo "::notice::Requested Copilot MAI Code 2 Agent Task for PR #$PR_NUMBER at $current_head."
