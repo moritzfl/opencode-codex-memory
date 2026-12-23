@@ -82,6 +82,12 @@ in the panel or ask the agent, **“Check my memory status.”**
 - [Contributing](./CONTRIBUTING.md) — development setup and the Codex parity policy.
 - [Architecture](./ARCHITECTURE.md) — implementation map and host adaptations.
 
+The scheduled Codex drift workflow keeps its fixed branch aligned with `main`:
+strictly stale branches fast-forward, while diverged branches automatically rebase
+and preserve human/Copilot commits. Rebase conflicts abort and fail with manual
+resolution instructions. A rebase pushes only with `--force-with-lease` for the
+captured old remote SHA; every other update is a regular fast-forward push.
+
 ## License
 
 Apache 2.0 — the same license as [OpenAI Codex](https://github.com/openai/codex),
