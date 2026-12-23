@@ -62,15 +62,15 @@ captured old remote SHA; all other pushes are regular fast-forwards.
 To prefer a PAT for PR creation/update and CI dispatch, and to attempt actual same-branch
 coding execution whenever drift publication confirms a PR:
 
-1. Create a user-to-server PAT scoped only to this repository. Grant the Agent Tasks
-   permissions plus **metadata: read** and **actions, contents, issues, and pull
+1. Create a user-to-server PAT scoped only to this repository. Grant **Agent tasks:
+   read/write**, plus **metadata: read** and **actions, contents, issues, and pull
    requests: read/write**. The token owner must have Copilot coding-agent access.
 2. Add the PAT as the repository Actions secret `COPILOT_AGENT_TOKEN`. Never commit
    or print the token.
 
 The workflow preflights a configured PAT with `/rate_limit` before drift processing;
 invalid credentials fail clearly. Task requests use `POST /agents/repos/{owner}/{repo}/tasks`
-with the MAI Code 2 model, the exact drift head ref, `base_ref: main`, and
+with GitHub Auto model selection, the exact drift head ref, `base_ref: main`, and
 `create_pull_request: false`. The full-head-SHA `copilot-task-requested:` marker
 deduplicates successful requests; an old assignment marker does not suppress a task.
 The Agent Tasks POST uses `COPILOT_AGENT_TOKEN` exclusively and never falls back to an
@@ -81,9 +81,9 @@ GitHub Agent Tasks is a public preview available to Copilot Pro, Pro+, and Max, 
 to repository policy and model availability. `head_ref` plus `base_ref` targets coding
 execution on the existing PR branch; this is distinct from the Issues assignee API, which
 can request review/assignment without guaranteeing a coding-agent session or edit. A live
-run is still required to verify account, repository-policy, endpoint, and **MAI Code 2**
-availability. A configured PAT that receives 403, 422, or any other API failure makes the
-workflow fail visibly, with no silent assignee/reviewer fallback.
+run is still required to verify account, repository-policy, and endpoint availability. If the endpoint
+returns 403 or 422, automation posts an `@copilot` comment that
+starts a same-branch coding task with GitHub Auto model selection. Other API failures still fail visibly.
 
 ## Development
 
