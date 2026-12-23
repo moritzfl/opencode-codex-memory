@@ -231,7 +231,7 @@ jobs:
               "/repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
               --input "$RUNNER_TEMP/codex-maintenance-task-comment.json" \
               > "$RUNNER_TEMP/codex-maintenance-task-comment-response.json"
-            echo "::notice::Agent Tasks returned 403/422; requested Copilot audit fallback for PR #$PR_NUMBER using GitHub Auto model selection."
+            echo "::notice::Agent Tasks returned 403/422. Grant COPILOT_AGENT_TOKEN Agent tasks: write to avoid PAT-authored comments. Requested the explicitly labeled automated-CI Copilot fallback for PR #$PR_NUMBER using GitHub Auto."
           else
             echo "::notice::Requested Copilot audit task for PR #$PR_NUMBER at $current_head using GitHub Auto model selection."
           fi

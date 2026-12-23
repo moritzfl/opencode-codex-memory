@@ -75,8 +75,9 @@ invalid credentials fail clearly. Task requests use `POST /agents/repos/{owner}/
 with GitHub Auto model selection, the exact drift head ref, `base_ref: main`, and
 `create_pull_request: false`. The full-head-SHA `copilot-task-requested:` marker
 deduplicates successful requests; an old assignment marker does not suppress a task.
-The Agent Tasks POST uses `COPILOT_AGENT_TOKEN` exclusively and never falls back to an
-assignee/reviewer API. Manual CI dispatch is limited to newly created PRs and pushed reference updates made with
+The Agent Tasks POST uses `COPILOT_AGENT_TOKEN` exclusively and never falls back to `GITHUB_TOKEN` or an
+assignee/reviewer API. When it succeeds, Copilot work appears as the Copilot agent rather than as a human-authored
+`@copilot` request. Manual CI dispatch is limited to newly created PRs and pushed reference updates made with
 `GITHUB_TOKEN`; PAT-authored branch activity relies on normal CI events to avoid duplicates.
 
 GitHub Agent Tasks is a public preview available to Copilot Pro, Pro+, and Max, subject
@@ -84,8 +85,11 @@ to repository policy and model availability. `head_ref` plus `base_ref` targets 
 execution on the existing PR branch; this is distinct from the Issues assignee API, which
 can request review/assignment without guaranteeing a coding-agent session or edit. A live
 run is still required to verify account, repository-policy, and endpoint availability. If the endpoint
-returns 403 or 422, automation posts an `@copilot` comment that
-starts a same-branch coding task with GitHub Auto model selection. Other API failures still fail visibly.
+returns 403 or 422, automation posts an `@copilot` comment prefixed
+`[Automated drift CI fallback — GitHub Agent Tasks API unavailable]`. GitHub attributes PAT-authored comments to the
+token owner even when the text identifies CI as the originator; server-to-server `GITHUB_TOKEN` cannot start Agent
+Tasks. Therefore, to avoid the human-bot impression, prefer a PAT with **Agent tasks: write** so direct API creation
+succeeds. GitHub Auto selects the model, and other API failures fail visibly.
 
 ## Development
 

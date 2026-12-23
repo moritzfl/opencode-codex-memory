@@ -351,7 +351,7 @@ describe("automatic Copilot Agent Task", () => {
 
   test("fallback comment starts same-branch coding without pinning a model", () => {
     const comment = createTaskCommentPayload("moritzfl/opencode-codex-memory", 44, "drift/codex-upstream")
-    expect(comment.body).toMatch(/^@copilot /)
+    expect(comment.body).toMatch(/^\[Automated drift CI fallback — GitHub Agent Tasks API unavailable\] @copilot /)
     expect(comment.body).toContain("Pull request: #44")
     expect(comment.body).toContain("drift/codex-upstream")
     expect(comment.body).toContain("GitHub's Auto model selection")

@@ -274,7 +274,7 @@ function renderAutomaticTask(): string {
     COPILOT_START,
     "### Copilot Agent Task",
     "",
-    "Automation requests same-branch Copilot review using GitHub Auto selection, with @copilot fallback on 403/422. Main-branch maintenance automatically rebases this branch; conflict-only tasks are limited to rebasing, testing, and pushing without merge. Reference-only PRs close automatically when main is aligned or rebasing leaves no diff. See the [drift automation docs](../blob/main/CONTRIBUTING.md#one-time-copilot-drift-automation-setup).",
+    "Automation requests same-branch Copilot review through the user-to-server Agent Tasks API with GitHub Auto selection. On 403/422 only, it posts an explicitly labeled automated-CI @copilot fallback; that comment is attributed to the PAT owner. Main-branch maintenance automatically rebases this branch; conflict-only tasks are limited to rebasing, testing, and pushing without merge. Reference-only PRs close automatically when main is aligned or rebasing leaves no diff. See the [drift automation docs](../blob/main/CONTRIBUTING.md#one-time-copilot-drift-automation-setup).",
     COPILOT_END,
   ].join("\n")
 }
@@ -437,7 +437,7 @@ export function createTaskPayload(targetRepo: string, prNumber: number, headRef:
 export function createTaskCommentPayload(targetRepo: string, prNumber: number, headRef: string) {
   assertTaskTarget(targetRepo, prNumber, headRef)
   return {
-    body: `@copilot ${COPILOT_COMMENT_INSTRUCTIONS} Repository: ${targetRepo}. Pull request: #${prNumber}. Work on head branch ${headRef}.`,
+    body: `[Automated drift CI fallback — GitHub Agent Tasks API unavailable] @copilot ${COPILOT_COMMENT_INSTRUCTIONS} Repository: ${targetRepo}. Pull request: #${prNumber}. Work on head branch ${headRef}.`,
   }
 }
 
@@ -456,7 +456,7 @@ export function createRebaseTaskCommentPayload(targetRepo: string, prNumber: num
   assertTaskTarget(targetRepo, prNumber, headRef)
   assertRef(mainSha)
   return {
-    body: `@copilot ${COPILOT_REBASE_INSTRUCTIONS} Repository: ${targetRepo}. Pull request: #${prNumber}. Work on head branch ${headRef}. Rebase it onto main commit ${mainSha}, then push the same branch. Use GitHub's Auto model selection.`,
+    body: `[Automated drift CI fallback — GitHub Agent Tasks API unavailable] @copilot ${COPILOT_REBASE_INSTRUCTIONS} Repository: ${targetRepo}. Pull request: #${prNumber}. Work on head branch ${headRef}. Rebase it onto main commit ${mainSha}, then push the same branch. Use GitHub's Auto model selection.`,
   }
 }
 
