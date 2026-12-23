@@ -18,14 +18,25 @@ assumed:
 - `scripts/check-codex-drift.sh` — reports moved/renamed upstream files and any
   changes to codex memory code since `codex_ref`.
 
-The scheduled drift workflow opens or updates one `drift/codex-upstream` PR. After
-an aligned rerun, automation commits only `codex_ref`, `codex_ref_date`, and the
-standard three-line audit note; it fast-forwards without resetting human commits
-and fails on diverged branches for manual rebase. It never ports production code,
-force-pushes, or auto-merges. The PR contains upstream compare/report evidence.
-After actual PR creation/reference updates only, it requests MAI Code 2 cloud-agent
-assignment when `COPILOT_AGENT_TOKEN` is configured; a full-head-SHA marker prevents
-duplicates, and human branch/body-only updates are not assigned. See
+The scheduled drift workflow opens or updates one `drift/codex-upstream` PR. On
+drift, automation creates a reference commit only after an aligned rerun, changing
+only `codex_ref`, `codex_ref_date`, and the standard three-line audit note. Aligned
+detection never creates a commit. If the fixed branch already has a diff, publication
+still creates a missing PR or updates the existing PR using the aligned report.
+Branch updates fast-forward without resetting human commits; diverged branches fail
+for manual rebase. Automation never ports production code, force-pushes, or
+auto-merges. The PR contains upstream compare/report evidence.
+
+A configured `COPILOT_AGENT_TOKEN` is preflighted and preferred to create/update PRs,
+dispatch CI, and perform assignment operations. Without it, publication and CI fall
+back to `GITHUB_TOKEN`; fallback can require approval for bot-authored PRs, and
+assignment is skipped.
+
+CI dispatch runs only for a newly created PR or pushed reference update. Whenever
+drift publication confirms a PR, Copilot assignment is attempted when the PAT is
+configured. The full-head-SHA marker deduplicates successful requests for the same
+head; earlier failures without a marker retry on later publication. Pull-request
+classification and body-only edits do not themselves enter publication. See
 `CONTRIBUTING.md` for one-time setup and preview limitations.
 
 Its classifier relabels actual files after edits: reference-only means only

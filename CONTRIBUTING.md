@@ -48,11 +48,15 @@ runtime. Those are fine **only** when they are deliberate and recorded as a
    and similar). Still keep any divergence from mapped behavior deliberate
    and noted in `codex-map.yaml` if you touch those paths.
 
-## One-time Copilot drift assignment setup
+## One-time Copilot drift automation setup
 
-Deterministic drift detection, PR creation, and classification work without Copilot.
-To enable automatic MAI Code 2 cloud-agent assignment after drift PR creation or
-reference-branch updates:
+Deterministic drift detection and classification work without Copilot. Without a PAT,
+PR publication and CI dispatch fall back to `GITHUB_TOKEN`; this can require approval
+for bot-authored PRs, and Copilot assignment is skipped. Aligned reruns never create
+reference commits; they can publish an existing branch diff when its PR is missing.
+
+To prefer a PAT for PR creation/update, CI dispatch, and assignment whenever drift
+publication confirms a PR, including assignment retries:
 
 1. Create a fine-grained PAT scoped only to this repository. Grant **metadata: read**
    and **actions, contents, issues, and pull requests: read/write**. The token owner
@@ -60,10 +64,14 @@ reference-branch updates:
 2. Add the PAT as the repository Actions secret `COPILOT_AGENT_TOKEN`. Never commit
    or print the token.
 
+The workflow preflights a configured PAT with `/rate_limit` before drift processing;
+invalid credentials fail clearly. The full-head-SHA marker deduplicates successful
+requests for the same head; failures without a marker retry on later publication. CI
+dispatch remains limited to newly created PRs and pushed reference updates.
+
 Issues API agent assignment is a public preview. Model availability depends on plan
 and policy; live Pro verification is still required, and this setup is not a claim
-that it has been verified. Without the secret, the scheduled workflow skips assignment
-with a notice. Assignment API failures remain visible in the workflow.
+that it has been verified. Assignment API failures remain visible in the workflow.
 
 ## Development
 
