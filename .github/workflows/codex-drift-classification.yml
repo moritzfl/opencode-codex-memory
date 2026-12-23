@@ -1,0 +1,48 @@
+name: Codex drift PR classification
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: codex-drift-classification-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "26.13.1"
+
+jobs:
+  classify:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'drift/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out trusted base tooling
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Recalculate classification from actual PR files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch origin "$HEAD_SHA"
+          git diff --name-only -z "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/codex-drift-files.z"
+          gh pr view "$PR_NUMBER" --json body --jq .body > "$RUNNER_TEMP/codex-drift-body.md"
+          node scripts/codex-drift-automation.ts classify \
+            "$RUNNER_TEMP/codex-drift-body.md" "$RUNNER_TEMP/codex-drift-files.z" \
+            "$RUNNER_TEMP/codex-drift-classified-body.md"
+          gh pr edit "$PR_NUMBER" --body-file "$RUNNER_TEMP/codex-drift-classified-body.md"

@@ -2,15 +2,21 @@
 #
 # Provenance map: opencode-codex-memory is a TypeScript port of codex's Rust memory
 # system. This file is the single source of truth for "which codex file does
-# each of our files come from" and "which codex commit did we last audit".
+# each of our files come from" and "which codex commit we last checked".
 #
-# Update flow:
+# Manual update flow:
 #   1. Point CODEX_REPO at a codex checkout.
 #   2. Run scripts/check-codex-drift.sh
 #   3. Port intentional upstream changes; record deliberate divergences in `note`.
 #   4. Bump `codex_ref` / `codex_ref_date` and replace the audit note below.
 #      Keep at most three lines on memory-relevant findings from that audit.
 #      Keep lasting decisions in mapping notes and audit history in Git.
+# Automated drift PRs change only the ref/date and standard three-line note after
+# an aligned rerun and a map-only automation commit. Review evidence and file-based
+# classification live in the PR; reference-only is not audit approval or proof that
+# no port is needed. Automation never ports code. After PR creation/reference updates
+# it requests MAI Code 2 cloud-agent assignment only when COPILOT_AGENT_TOKEN is
+# configured; see CONTRIBUTING.md for one-time setup and preview/plan limitations.
 #
 # Design invariant (do not break without codex breaking it first):
 #   Memory is GLOBAL. Project/cwd separation exists ONLY as a soft routing hint

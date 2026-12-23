@@ -14,9 +14,24 @@ This plugin mirrors codex's Rust memory implementation. Alignment is tracked, no
 assumed:
 
 - `codex-map.yaml` — provenance map: each source file → its codex origin, plus the
-  codex commit last audited (`codex_ref`).
+  codex reference last checked (`codex_ref`) and its audit-note evidence.
 - `scripts/check-codex-drift.sh` — reports moved/renamed upstream files and any
   changes to codex memory code since `codex_ref`.
+
+The scheduled drift workflow opens or updates one `drift/codex-upstream` PR. After
+an aligned rerun, automation commits only `codex_ref`, `codex_ref_date`, and the
+standard three-line audit note; it fast-forwards without resetting human commits
+and fails on diverged branches for manual rebase. It never ports production code,
+force-pushes, or auto-merges. The PR contains upstream compare/report evidence.
+After actual PR creation/reference updates only, it requests MAI Code 2 cloud-agent
+assignment when `COPILOT_AGENT_TOKEN` is configured; a full-head-SHA marker prevents
+duplicates, and human branch/body-only updates are not assigned. See
+`CONTRIBUTING.md` for one-time setup and preview limitations.
+
+Its classifier relabels actual files after edits: reference-only means only
+`codex-map.yaml` changed and implementation changed=no; any other file, including
+tests/tooling, means implementation/non-reference changed=yes. This classifies diff
+contents, not whether upstream needs implementation work.
 
 Before changing anything in the memory pipeline:
 
@@ -24,9 +39,10 @@ Before changing anything in the memory pipeline:
 2. Run `CODEX_REPO=/path/to/codex ./scripts/check-codex-drift.sh`.
 3. If it reports drift, read the upstream diff and either port it intentionally or
    record a deliberate divergence in that mapping's `note:`.
-4. Bump `codex_ref` / `codex_ref_date` once re-audited. Replace the map's audit
-   note with at most three lines on memory-relevant findings from this check.
+4. For a manual audit, bump `codex_ref` / `codex_ref_date` once re-audited and
+   replace the map's audit note with at most three lines of memory-relevant findings.
    Keep lasting decisions in mapping notes and older audits in Git history.
+   Automated reference updates are not manual audit approval.
 
 Do not put alignment _status_ in prose (it rots). Facts live in `codex-map.yaml`;
 this file only points at the procedure.

@@ -48,6 +48,23 @@ runtime. Those are fine **only** when they are deliberate and recorded as a
    and similar). Still keep any divergence from mapped behavior deliberate
    and noted in `codex-map.yaml` if you touch those paths.
 
+## One-time Copilot drift assignment setup
+
+Deterministic drift detection, PR creation, and classification work without Copilot.
+To enable automatic MAI Code 2 cloud-agent assignment after drift PR creation or
+reference-branch updates:
+
+1. Create a fine-grained PAT scoped only to this repository. Grant **metadata: read**
+   and **actions, contents, issues, and pull requests: read/write**. The token owner
+   must have Copilot cloud-agent access.
+2. Add the PAT as the repository Actions secret `COPILOT_AGENT_TOKEN`. Never commit
+   or print the token.
+
+Issues API agent assignment is a public preview. Model availability depends on plan
+and policy; live Pro verification is still required, and this setup is not a claim
+that it has been verified. Without the secret, the scheduled workflow skips assignment
+with a notice. Assignment API failures remain visible in the workflow.
+
 ## Development
 
 Use the Bun version in [`package.json`](package.json) (`packageManager`)

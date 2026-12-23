@@ -1,0 +1,235 @@
+name: Codex upstream drift
+
+on:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: codex-upstream-drift-${{ github.repository }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "26.13.1"
+  DRIFT_BRANCH: drift/codex-upstream
+  UPSTREAM_REPOSITORY: https://github.com/openai/codex.git
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Stage trusted base tooling
+        run: |
+          mkdir -p "$RUNNER_TEMP/codex-drift-trusted/scripts"
+          cp scripts/check-codex-drift.sh "$RUNNER_TEMP/codex-drift-trusted/scripts/check-codex-drift.sh"
+          cp scripts/codex-drift-automation.ts "$RUNNER_TEMP/codex-drift-automation.ts"
+
+      - name: Obtain current upstream Codex
+        run: |
+          git clone --filter=blob:none --no-checkout "$UPSTREAM_REPOSITORY" "$RUNNER_TEMP/codex-upstream"
+          git -C "$RUNNER_TEMP/codex-upstream" checkout --detach origin/main
+
+      - name: Check out the fixed drift branch without resetting it
+        run: |
+          git fetch origin "+refs/heads/main:refs/remotes/origin/main"
+          if git ls-remote --exit-code --heads origin "refs/heads/$DRIFT_BRANCH" >/dev/null 2>&1; then
+            git fetch origin "+refs/heads/$DRIFT_BRANCH:refs/remotes/origin/$DRIFT_BRANCH"
+            git checkout -b "$DRIFT_BRANCH" --track "origin/$DRIFT_BRANCH"
+          else
+            git checkout -b "$DRIFT_BRANCH" origin/main
+          fi
+          if ! git merge-base --is-ancestor origin/main HEAD; then
+            if git merge-base --is-ancestor HEAD origin/main; then
+              git merge --ff-only origin/main
+            else
+              echo "::error::Fixed branch diverged from main; manual rebase required. No reset or force-push."
+              exit 1
+            fi
+          fi
+
+      - name: Distinguish aligned, drift, and setup error
+        id: drift
+        run: |
+          helper="$RUNNER_TEMP/codex-drift-automation.ts"
+          trusted="$RUNNER_TEMP/codex-drift-trusted"
+          upstream_ref="$(git -C "$RUNNER_TEMP/codex-upstream" rev-parse HEAD)"
+          previous_ref="$(node "$helper" reference codex-map.yaml)"
+          echo "upstream_ref=$upstream_ref" >> "$GITHUB_OUTPUT"
+          echo "previous_ref=$previous_ref" >> "$GITHUB_OUTPUT"
+
+          if ! git -C "$RUNNER_TEMP/codex-upstream" cat-file -e "${previous_ref}^{commit}" 2>/dev/null; then
+            echo "::error::Pinned Codex ref $previous_ref is absent; refusing to hide setup drift with a reference bump."
+            exit 2
+          fi
+
+          cp codex-map.yaml "$trusted/codex-map.yaml"
+          set +e
+          CODEX_REPO="$RUNNER_TEMP/codex-upstream" bash "$trusted/scripts/check-codex-drift.sh" > "$RUNNER_TEMP/drift-before.txt" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/drift-before.txt"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          case "$status" in
+            0) echo "Aligned (0): no drift PR update needed." ;;
+            1) echo "Drift (1): preparing a reviewable reference update." ;;
+            2)
+              echo "::error::Drift script setup/map error (2); no reference was changed."
+              exit 2
+              ;;
+            *)
+              echo "::error::Unexpected drift script exit $status; no reference was changed."
+              exit 2
+              ;;
+          esac
+
+      - name: Update references and require an aligned map-only automation commit
+        if: steps.drift.outputs.status == '1'
+        env:
+          UPSTREAM_REF: ${{ steps.drift.outputs.upstream_ref }}
+        run: |
+          helper="$RUNNER_TEMP/codex-drift-automation.ts"
+          trusted="$RUNNER_TEMP/codex-drift-trusted"
+          node "$helper" update-reference codex-map.yaml "$UPSTREAM_REF" "$(date -u +%F)"
+
+          cp codex-map.yaml "$trusted/codex-map.yaml"
+          set +e
+          CODEX_REPO="$RUNNER_TEMP/codex-upstream" bash "$trusted/scripts/check-codex-drift.sh" > "$RUNNER_TEMP/drift-after.txt" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/drift-after.txt"
+          if [[ "$status" -ne 0 ]]; then
+            echo "::error::Post-update drift exit $status: moved paths or map/implementation review remain. No push or PR."
+            exit 1
+          fi
+
+          changed="$(git diff HEAD --name-only)"
+          untracked="$(git ls-files --others --exclude-standard)"
+          if [[ "$changed" != "codex-map.yaml" || -n "$untracked" ]]; then
+            echo "::error::Automation generated files other than codex-map.yaml; refusing to commit or publish."
+            exit 1
+          fi
+          if git diff --quiet HEAD -- codex-map.yaml; then
+            echo "::error::Drift cleared without a reference diff; refusing to publish an empty automation commit."
+            exit 1
+          fi
+
+          git add -- codex-map.yaml
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "chore: update Codex reference ${UPSTREAM_REF:0:12}"
+          generated="$(git diff-tree --no-commit-id --name-only -r HEAD)"
+          if [[ "$generated" != "codex-map.yaml" ]]; then
+            echo "::error::Automation commit is not codex-map.yaml-only; refusing to push."
+            exit 1
+          fi
+
+      - name: Fast-forward the fixed branch
+        if: steps.drift.outputs.status == '1'
+        run: git push origin "HEAD:refs/heads/$DRIFT_BRANCH"
+
+      - name: Create or update one reviewable PR
+        id: publish
+        if: steps.drift.outputs.status == '1'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PREVIOUS_REF: ${{ steps.drift.outputs.previous_ref }}
+          UPSTREAM_REF: ${{ steps.drift.outputs.upstream_ref }}
+        run: |
+          helper="$RUNNER_TEMP/codex-drift-automation.ts"
+          git fetch origin "+refs/heads/main:refs/remotes/origin/main"
+          git diff --name-only -z "origin/main...HEAD" > "$RUNNER_TEMP/codex-drift-files.z"
+          if [[ ! -s "$RUNNER_TEMP/codex-drift-files.z" ]]; then
+            echo "No remaining PR diff; nothing to publish."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          pr_number="$(gh pr list --base main --head "$DRIFT_BRANCH" --state open --json number --jq '.[0].number // empty')"
+          if [[ -n "$pr_number" ]]; then
+            gh pr view "$pr_number" --json body --jq .body > "$RUNNER_TEMP/codex-drift-existing-body.md"
+            node "$helper" pr-body "$PREVIOUS_REF" "$UPSTREAM_REF" "$RUNNER_TEMP/drift-before.txt" \
+              "$RUNNER_TEMP/codex-drift-files.z" "$RUNNER_TEMP/codex-drift-body.md" \
+              "$RUNNER_TEMP/codex-drift-existing-body.md"
+            gh pr edit "$pr_number" --body-file "$RUNNER_TEMP/codex-drift-body.md"
+          else
+            node "$helper" pr-body "$PREVIOUS_REF" "$UPSTREAM_REF" "$RUNNER_TEMP/drift-before.txt" \
+              "$RUNNER_TEMP/codex-drift-files.z" "$RUNNER_TEMP/codex-drift-body.md"
+            gh pr create --base main --head "$DRIFT_BRANCH" --title "Review Codex upstream drift" \
+              --body-file "$RUNNER_TEMP/codex-drift-body.md"
+          fi
+          if [[ -z "$pr_number" ]]; then
+            pr_number="$(gh pr list --base main --head "$DRIFT_BRANCH" --state open --json number --jq '.[0].number // empty')"
+          fi
+          if [[ -z "$pr_number" ]]; then
+            echo "::error::Could not resolve the drift PR number after publishing."
+            exit 1
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "pr_number=$pr_number" >> "$GITHUB_OUTPUT"
+          echo "reference_head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Dispatch CI for the published reference branch
+        if: steps.drift.outputs.status == '1' && steps.publish.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh workflow run ci.yml --ref "$DRIFT_BRANCH"; then
+            echo "::error::Failed to dispatch CI for $DRIFT_BRANCH."
+            exit 1
+          fi
+
+      - name: Request Copilot assignment only for the published reference head
+        if: steps.drift.outputs.status == '1' && steps.publish.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COPILOT_AGENT_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN }}
+          PR_NUMBER: ${{ steps.publish.outputs.pr_number }}
+          REFERENCE_HEAD_SHA: ${{ steps.publish.outputs.reference_head_sha }}
+        run: |
+          helper="$RUNNER_TEMP/codex-drift-automation.ts"
+          if [[ -z "${COPILOT_AGENT_TOKEN:-}" ]]; then
+            echo "::notice::COPILOT_AGENT_TOKEN is not configured; skipping Copilot assignment. Deterministic drift PR automation is complete."
+            exit 0
+          fi
+
+          current_head="$(gh pr view "$PR_NUMBER" --json headRefOid --jq .headRefOid)"
+          if [[ "$current_head" != "$REFERENCE_HEAD_SHA" ]]; then
+            echo "::notice::PR head changed after the reference update; skipping assignment for a human branch update."
+            exit 0
+          fi
+          gh pr view "$PR_NUMBER" --json body --jq .body > "$RUNNER_TEMP/codex-drift-assignment-body.md"
+          assignment_status="$(node "$helper" assignment-status "$RUNNER_TEMP/codex-drift-assignment-body.md" "$current_head")"
+          if [[ "$assignment_status" == "current" ]]; then
+            echo "::notice::Copilot assignment was already requested for $current_head; skipping duplicate."
+            exit 0
+          fi
+
+          node "$helper" assignment-payload "$GITHUB_REPOSITORY" main "$RUNNER_TEMP/codex-drift-assignment-payload.json"
+          if ! GH_TOKEN="$COPILOT_AGENT_TOKEN" gh api --method POST \
+            "/repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/assignees" \
+            --input "$RUNNER_TEMP/codex-drift-assignment-payload.json" \
+            > "$RUNNER_TEMP/codex-drift-assignment-response.json"; then
+            echo "::error::Copilot cloud-agent assignment API failed for $current_head."
+            exit 1
+          fi
+
+          gh pr view "$PR_NUMBER" --json body --jq .body > "$RUNNER_TEMP/codex-drift-assigned-body.md"
+          node "$helper" mark-assigned "$RUNNER_TEMP/codex-drift-assigned-body.md" "$current_head" \
+            "$RUNNER_TEMP/codex-drift-marked-body.md"
+          gh pr edit "$PR_NUMBER" --body-file "$RUNNER_TEMP/codex-drift-marked-body.md"
+          echo "::notice::Requested Copilot MAI Code 2 assignment for $current_head."
