@@ -78,13 +78,6 @@ jobs:
           fi
           echo "reference_only=$reference_only" >> "$GITHUB_OUTPUT"
 
-          already_aligned=false
-          if git merge-base --is-ancestor origin/main "origin/$DRIFT_BRANCH"; then
-            already_aligned=true
-            echo "already_aligned=true" >> "$GITHUB_OUTPUT"
-            echo "$DRIFT_BRANCH already contains origin/main; checking whether its audit and PR remain current."
-          fi
-
           pinned_ref="$(node "$RUNNER_TEMP/codex-drift-automation.ts" reference "$RUNNER_TEMP/codex-map-trusted.yaml")"
           if ! git -C "$RUNNER_TEMP/codex-upstream" cat-file -e "${pinned_ref}^{commit}" 2>/dev/null; then
             echo "::error::Pinned Codex ref $pinned_ref is absent from current upstream."
@@ -119,47 +112,22 @@ jobs:
             fi
           fi
 
-          final_sha="$old_sha"
-          if [[ "$already_aligned" == false ]]; then
-            git switch --track -c "$DRIFT_BRANCH" "origin/$DRIFT_BRANCH"
-            if git merge-base --is-ancestor HEAD origin/main; then
-              git merge --ff-only origin/main
-              git push origin "HEAD:refs/heads/$DRIFT_BRANCH"
-              final_sha="$(git rev-parse HEAD)"
-              echo "fast_forwarded=true" >> "$GITHUB_OUTPUT"
-            else
-              if ! GIT_EDITOR=: git \
-                -c user.name="github-actions[bot]" \
-                -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-                rebase origin/main; then
-                if git ls-files -u | grep -q .; then
-                  echo "conflict=true" >> "$GITHUB_OUTPUT"
-                  git rebase --abort || true
-                  exit 0
-                fi
-                git rebase --abort || true
-                echo "::error::Automatic rebase failed without conflicts."
-                exit 1
-              fi
-              # A bot push runs the branch's workflows with secrets and without approval, so never push changed ones.
-              if ! git diff --quiet origin/main HEAD -- .github; then
-                echo "::warning::$DRIFT_BRANCH changes .github/; leaving the rebase to a human."
-                exit 0
-              fi
-              git push "--force-with-lease=refs/heads/$DRIFT_BRANCH:$old_sha" origin "HEAD:refs/heads/$DRIFT_BRANCH"
-              final_sha="$(git rev-parse HEAD)"
-              echo "rebased=true" >> "$GITHUB_OUTPUT"
-            fi
-
-            if git diff --quiet origin/main HEAD && [[ "$reference_only" == true ]]; then
-              jq -n --arg body "[Automated drift CI] Closed automatically after rebasing onto main: the branch has no remaining diff, and its original diff changed only \`codex-map.yaml\`." '{body: $body}' > "$RUNNER_TEMP/close-comment.json"
-              gh api --method POST "/repos/$GITHUB_REPOSITORY/issues/$pr_number/comments" --input "$RUNNER_TEMP/close-comment.json" > /dev/null
-              gh api --method PATCH "/repos/$GITHUB_REPOSITORY/pulls/$pr_number" -f state=closed > /dev/null
-              git push origin --delete "$DRIFT_BRANCH"
-              echo "closed_rebased=true" >> "$GITHUB_OUTPUT"
+          # Like Renovate, leave a branch alone unless it conflicts. The rebase is a trial and is never pushed.
+          git switch --detach "origin/$DRIFT_BRANCH"
+          if ! GIT_EDITOR=: git \
+            -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            rebase origin/main; then
+            if git ls-files -u | grep -q .; then
+              echo "conflict=true" >> "$GITHUB_OUTPUT"
+              git rebase --abort || true
               exit 0
             fi
+            git rebase --abort || true
+            echo "::error::Trial rebase failed without conflicts."
+            exit 1
           fi
+          final_sha="$old_sha"
 
           echo "final_sha=$final_sha" >> "$GITHUB_OUTPUT"
           echo "head_sha=$final_sha" >> "$GITHUB_OUTPUT"

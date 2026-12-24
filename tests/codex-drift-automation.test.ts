@@ -346,7 +346,7 @@ describe("Copilot drift result workflow", () => {
     const read = (name: string) => fs.readFileSync(path.join(import.meta.dir, "../.github/workflows", name), "utf8")
     expect(read("ci.yml")).toContain("permissions:\n  contents: read")
     // Bot pushes run workflows without approval, so changed ones are never pushed.
-    for (const name of ["codex-drift.yml", "codex-drift-branch-maintenance.yml"]) {
+    for (const name of ["codex-drift.yml"]) {
       expect(read(name)).toMatch(/git diff --quiet origin\/main HEAD -- \.github[\s\S]*?git push/)
     }
     expect(workflow).toContain("GH_REPO: ${{ github.repository }}")
@@ -571,5 +571,50 @@ REPOSITORY=r GITHUB_REPOSITORY=r BRANCH=b DRIFT_BRANCH=b GITHUB_OUTPUT=/dev/null
       const output = execFileSync("bash", ["-c", `${stubs}\n${snippet}\necho PROCEEDS`], { encoding: "utf8" })
       expect([name, status, output.includes("PROCEEDS")]).toEqual([name, status, proceeds])
     }
+  }
+})
+
+test("maintenance rebases a drift branch only when it conflicts, and never pushes that", () => {
+  const content = fs.readFileSync(
+    path.join(import.meta.dir, "../.github/workflows/codex-drift-branch-maintenance.yml"),
+    "utf8",
+  )
+
+  const lines = content.split("\n")
+  const start = lines.findIndex((line) => line.includes("# Like Renovate, leave a branch alone"))
+  const indent = lines[start].indexOf("#")
+  const end = lines.findIndex((line, i) => i > start && line === `${" ".repeat(indent)}fi`)
+  const snippet = lines.slice(start, end + 1).join("\n")
+  // A branch that is only behind stays as it is; one that no longer rebases is reported.
+  for (const [file, conflict] of [
+    ["other", false],
+    ["reference", true],
+  ] as const) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "drift-trial-"))
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" })
+    const commit = (name: string, text: string) => {
+      fs.writeFileSync(`${dir}/${name}`, text)
+      git("add", name)
+      git("commit", "-qm", name)
+    }
+    git("init", "-qb", "main")
+    commit("reference", "1")
+    git("switch", "-qc", "drift")
+    commit("reference", "2")
+    git("switch", "-q", "main")
+    commit(file, "3")
+    git("update-ref", "refs/remotes/origin/main", "main")
+    git("update-ref", "refs/remotes/origin/drift", "drift")
+    const before = git("rev-parse", "drift")
+
+    execFileSync("bash", ["-c", `set -euo pipefail\n${snippet}`], {
+      cwd: dir,
+      env: { ...process.env, DRIFT_BRANCH: "drift", GITHUB_OUTPUT: `${dir}/output` },
+      stdio: "pipe",
+    })
+    expect(fs.existsSync(`${dir}/output`)).toBe(conflict)
+    expect(git("rev-parse", "drift")).toBe(before)
+    expect(snippet).not.toContain("git push")
   }
 })

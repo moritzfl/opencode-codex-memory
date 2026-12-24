@@ -68,13 +68,14 @@ GitHub holds workflows for approval after Copilot pushes. The result workflow th
 "What this PR changes", but only when the branch itself changed nothing in `.github/`; otherwise it asks for approval.
 Bot pushes run workflows without approval, so publication and maintenance never push a branch that changes `.github/`.
 
-A dedicated maintenance workflow runs on pushes to `main`, on schedule, and on manual dispatch. The fixed drift branch
-fast-forwards when strictly stale and otherwise rebases onto `origin/main`, preserving all branch commits. Rebase
-conflicts request a separate same-branch coding task limited to conflict resolution, format/typecheck/tests, and pushing
-without merge. A push to `main` never requests an audit; it only asks Copilot to resolve such a conflict,
-for example after a new drift baseline lands on `main`. Only the successful rebase uses `--force-with-lease` with the captured old remote SHA; all other pushes
-are regular fast-forwards. A reference-only PR is automatically closed and its branch deleted only when main is already
-aligned or a completed rebase leaves no diff; implementation, test, tooling, and other changes remain open.
+A dedicated maintenance workflow runs on pushes to `main`, on schedule, and on manual dispatch. Like Renovate, it leaves a
+branch behind `main` alone unless it no longer rebases cleanly. It only tries the rebase and never pushes it; a conflict
+requests a separate same-branch coding task limited to conflict resolution, format/typecheck/tests, and pushing without
+merge. A push to `main` never requests an audit; it only asks Copilot to resolve such a conflict, for example after a new
+drift baseline lands on `main`. The daily publisher run fast-forwards or rebases the branch onto `origin/main`, preserving
+all branch commits; only that rebase uses `--force-with-lease` with the captured old remote SHA, and all other pushes are
+regular fast-forwards. A reference-only PR is automatically closed and its branch deleted only when main is already
+aligned; implementation, test, tooling, and other changes remain open.
 
 Each PR description reads top-down for a reviewer: a one-line status, Copilot's findings, what
 changed upstream, what the PR changes, then collapsed evidence. Copilot's run log does not
