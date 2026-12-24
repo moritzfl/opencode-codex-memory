@@ -348,28 +348,32 @@ function mergeBlockers(findings: readonly string[], copilot: Check | undefined, 
   ]
 }
 
-/** What is still running, or what is left for the reader to do. */
+/** Copilot's verdict first, then whatever is still pending. Blockers are listed separately. */
 function progress(findings: readonly string[], copilot: Check | undefined, checks: readonly Check[]) {
   const verification = verificationChecks(checks)
+  const approval = verification.find((check) => check.conclusion === "action_required")
   const running = verification.filter((check) => checkState(check) === "running")
-  if (copilot && copilot.status !== "completed") {
-    return `⏳ **Copilot is still working** (${checkLink({ ...copilot, name: "follow" })})`
-  }
-  if (!copilot && !findings.length) return "⏳ **Waiting for Copilot's audit**"
-  if (running.length) return `⏳ **${plural(running.length, "check")} still running**`
-  if (!verification.length) return "⏳ **Waiting for checks**"
-  if (!findings.length) return "Copilot left **no findings**, so judge the changes yourself"
-  return recommendation.test(findings[0])
+  const verdict = recommendation.test(findings[0] ?? "")
     ? "Copilot **recommends merging**"
-    : "Copilot gave **no recommendation**, so judge the changes yourself"
+    : findings.length
+      ? "Copilot gave **no recommendation**, so judge the changes yourself"
+      : copilot?.status === "completed" && "Copilot left **no findings**, so judge the changes yourself"
+  const pending = approval
+    ? `⚠️ **Your action:** ${checkLink({ ...approval, name: "approve the workflows" })} to run the checks`
+    : copilot && copilot.status !== "completed"
+      ? `⏳ **Copilot is still working** (${checkLink({ ...copilot, name: "follow" })})`
+      : !copilot && !findings.length
+        ? "⏳ **Waiting for Copilot's audit**"
+        : running.length
+          ? `⏳ **${plural(running.length, "check")} still running**`
+          : !verification.length && "⏳ **Waiting for checks**"
+  return [verdict, pending].filter(Boolean).join(" · ")
 }
 
 /** The comment only points at the description, which holds everything. */
 function resultHeadline(findings: readonly string[], copilot: Check | undefined, checks: readonly Check[]) {
   const blockers = mergeBlockers(findings, copilot, checks)
   if (blockers.length) return `**Do not merge yet:** ${plural(blockers.length, "blocker")}.`
-  const approval = verificationChecks(checks).find((check) => check.conclusion === "action_required")
-  if (approval) return `⚠️ **Your action:** ${checkLink({ ...approval, name: "approve the workflows" })}.`
   return `${progress(findings, copilot, checks)}.`
 }
 
@@ -394,7 +398,7 @@ function statusBlock(
         ">",
         ...items,
       ].join("\n")
-    : `> 🤖 Automated PR · ${action ?? progress(findings, copilot, checks)} · ${change}`
+    : `> 🤖 Automated PR · ${progress(findings, copilot, checks)} · ${change}`
 
   const notes = findings.filter((note, index) => !blockerPrefix.test(note) && (index > 0 || !recommendation.test(note)))
   const unverified = notes

@@ -202,6 +202,9 @@ describe("review status", () => {
     expect(status({ findings, copilot })).toContain("Waiting for checks")
     expect(status({ findings, checks: [{ ...passing, conclusion: "failure" }] })).toContain("**Check failed:** test")
     expect(status({ findings, checks: [{ ...passing, conclusion: "action_required" }] })).toContain("Your action")
+    expect(status({ findings, checks: [{ ...passing, conclusion: "action_required" }] })).toContain(
+      "recommends merging** · ⚠️",
+    )
     expect(status({ findings, copilot: { ...copilot, conclusion: "failure" }, checks })).toContain(
       "audit did not finish",
     )
