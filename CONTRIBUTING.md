@@ -65,7 +65,7 @@ reference, date and audit note in `codex-map.yaml` and `main`'s reference has mo
 current reference, in the same PR, followed by a new audit. Anything else, including mapping notes, is kept and rebased.
 
 GitHub holds workflows for approval after Copilot pushes. The result workflow then starts CI itself and rebuilds
-"What this PR changes", but only when the branch's `.github/` is identical to `main`'s; otherwise it asks for approval.
+"What this PR changes", but only when the branch itself changed nothing in `.github/`; otherwise it asks for approval.
 Bot pushes run workflows without approval, so publication and maintenance never push a branch that changes `.github/`.
 
 A dedicated maintenance workflow runs on pushes to `main`, on schedule, and on manual dispatch. The fixed drift branch

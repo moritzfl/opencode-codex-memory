@@ -339,8 +339,9 @@ describe("Copilot drift result workflow", () => {
     expect(workflow).toContain('--method PATCH "/repos/$GITHUB_REPOSITORY/pulls/$pr_number"')
     expect(workflow).toContain("cmp -s")
     expect(workflow).toContain('contains("<!-- copilot-drift-result")')
-    // CI starts by itself only when the branch has main's workflows, and stays read-only.
-    expect(workflow).toMatch(/"\$head_tree" == "\$main_tree" \]\]; then\n +gh workflow run ci\.yml/)
+    // CI starts by itself only when the branch left the workflows alone, and stays read-only.
+    expect(workflow).toContain('.filename, .previous_filename // empty | select(startswith(".github/"))')
+    expect(workflow).toMatch(/-z "\$workflow_changes" \]\]; then\n +gh workflow run ci\.yml/)
     expect(workflow).toContain('node "$helper" classify')
     const read = (name: string) => fs.readFileSync(path.join(import.meta.dir, "../.github/workflows", name), "utf8")
     expect(read("ci.yml")).toContain("permissions:\n  contents: read")

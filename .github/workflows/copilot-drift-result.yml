@@ -95,7 +95,7 @@ jobs:
             # Not raw+json: gh rewrites control-character escapes in anything it takes for JSON.
             gh api -H "Accept: application/vnd.github.raw" \
               "/repos/$GITHUB_REPOSITORY/contents/codex-map.yaml?ref=$head_sha" > "$map_file"
-            # Copilot's pushes wait for approval. Start CI here when the branch has main's workflows,
+            # Copilot's pushes wait for approval. Start CI here unless the branch changed workflows,
             # so a changed workflow never runs before a human has looked at it.
             runs_file="$RUNNER_TEMP/copilot-drift-workflow-runs-$pr_number.json"
             gh run list --repo "$GITHUB_REPOSITORY" --branch "$head_ref" --limit 50 \
@@ -103,8 +103,8 @@ jobs:
             held="$(jq -c --arg head "$head_sha" '[.[] | select(.headSha == $head and .conclusion == "action_required")
               | {id: .databaseId, name: .workflowName, status: "completed", conclusion, details_url: .url}]' "$runs_file")"
             if [[ "$held" != "[]" ]]; then
-              head_tree="$(gh api "/repos/$GITHUB_REPOSITORY/git/trees/$head_sha" --jq '.tree[] | select(.path == ".github") | .sha')"
-              main_tree="$(gh api "/repos/$GITHUB_REPOSITORY/git/trees/main" --jq '.tree[] | select(.path == ".github") | .sha')"
+              workflow_changes="$(gh api --paginate "/repos/$GITHUB_REPOSITORY/pulls/$pr_number/files?per_page=100" \
+                --jq '.[] | .filename, .previous_filename // empty | select(startswith(".github/"))')"
               started="$(jq -r --arg head "$head_sha" 'first(.[] | select(.headSha == $head and .workflowName == "CI"
                 and .event == "workflow_dispatch") | .databaseId) // empty' "$runs_file")"
               busy="$(jq -c 'first(.[] | select(.event == "dynamic" and .status != "completed")
@@ -116,7 +116,7 @@ jobs:
                 # Show CI as pending until its jobs report checks.
                 jq -e --arg run "/runs/$started/" 'any(.check_runs[]; (.details_url // "") | contains($run))' \
                   "$checks_file" > /dev/null || held='[{"id":0,"name":"CI","status":"queued"}]'
-              elif [[ -n "$head_tree" && "$head_tree" == "$main_tree" ]]; then
+              elif [[ -z "$workflow_changes" ]]; then
                 gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$head_ref"
                 echo "Started ci.yml for Copilot's head $head_sha."
                 held='[{"id":0,"name":"CI","status":"queued"}]'
