@@ -618,3 +618,10 @@ test("maintenance rebases a drift branch only when it conflicts, and never pushe
     expect(snippet).not.toContain("git push")
   }
 })
+
+test("drift pushes use the bot token, not the checkout's", () => {
+  for (const name of ["codex-drift.yml", "codex-drift-branch-maintenance.yml"]) {
+    const content = fs.readFileSync(path.join(import.meta.dir, "../.github/workflows", name), "utf8")
+    expect(content).toMatch(/uses: actions\/checkout@[\s\S]{0,300}persist-credentials: !!bool false/)
+  }
+})
