@@ -123,6 +123,11 @@ jobs:
                 echo "::error::Automatic rebase failed without conflicts."
                 exit 1
               fi
+              # A bot push runs the branch's workflows with secrets and without approval, so never push changed ones.
+              if ! git diff --quiet origin/main HEAD -- .github; then
+                echo "::warning::$DRIFT_BRANCH changes .github/; leaving the rebase to a human."
+                exit 0
+              fi
               git push "--force-with-lease=refs/heads/$DRIFT_BRANCH:$old_sha" origin "HEAD:refs/heads/$DRIFT_BRANCH"
               final_sha="$(git rev-parse HEAD)"
               echo "rebased=true" >> "$GITHUB_OUTPUT"

@@ -195,6 +195,11 @@ jobs:
           BRANCH_REBASED: ${{ steps.branch.outputs.rebased }}
         run: |
           set -euo pipefail
+          # A bot push runs the branch's workflows with secrets and without approval, so never push changed ones.
+          if ! git diff --quiet origin/main HEAD -- .github; then
+            echo "::error::$DRIFT_BRANCH changes .github/; review it and push by hand."
+            exit 1
+          fi
           if [[ "$BRANCH_REBASED" == "true" ]]; then
             git push \
               "--force-with-lease=refs/heads/$DRIFT_BRANCH:$BRANCH_OLD_SHA" \

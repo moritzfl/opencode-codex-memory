@@ -9,6 +9,10 @@ on:
     - cron: "15 5 * * 1"
   workflow_dispatch:
 
+# Drift automation also starts this on Copilot's branches, so it must stay read-only.
+permissions:
+  contents: read
+
 env:
   NODE_VERSION: "26.13.1"
   BUN_VERSION: "1.4.0" # Keep in sync with package.json engines.bun.
