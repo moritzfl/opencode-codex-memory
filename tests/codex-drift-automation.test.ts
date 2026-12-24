@@ -324,6 +324,7 @@ describe("Copilot drift result workflow", () => {
     expect(workflow).toContain("gh run list --workflow ci.yml --branch")
     expect(workflow).toContain("gh workflow run ci.yml --ref")
     expect(workflow).toContain("! grep -Fxq")
+    expect(workflow).toContain("GH_REPO: ${{ github.repository }}")
     expect(workflow).toContain("contents/scripts/codex-drift-automation.ts?ref=main")
     expect(workflow).toContain('node "$helper" result')
     expect(workflow).not.toContain("actions/checkout")
