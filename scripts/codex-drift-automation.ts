@@ -155,6 +155,18 @@ export function updateReferenceBlock(source: string, ref: string, date: string):
   return source.slice(0, start) + replacement + source.slice(start + matches[0][0].length)
 }
 
+/**
+ * Like Renovate: rebuild a branch from main when its map changes only generated lines and main's reference
+ * has moved since. Mapping notes are hand-written, so any other difference is work to keep.
+ */
+export function isRebuildable(base: string, main: string, head: string): boolean {
+  const block = new RegExp(REFERENCE_BLOCK, "m")
+  const [before, after] = [block.exec(base)?.[0], block.exec(main)?.[0]]
+  return (
+    !!before && !!after && before !== after && block.test(head) && base.replace(block, "") === head.replace(block, "")
+  )
+}
+
 export function readCodexReference(source: string): string {
   const matches = [...source.matchAll(/^codex_ref: ((?:[0-9a-f]{40}|[0-9a-f]{64}))\r?$/gm)]
   if (matches.length !== 1) throw new Error(`Expected exactly one full codex_ref; found ${matches.length}`)
@@ -789,6 +801,11 @@ function main(args: string[]): void {
     console.log(readCodexReference(read(rest[0])))
     return
   }
+  if (command === "rebuildable" && rest.length === 3) {
+    const [base, main, head] = rest.map(read)
+    console.log(isRebuildable(base, main, head) ? "true" : "false")
+    return
+  }
   if (command === "audit-pack" && rest.length === 5) {
     const [repoPath, mapPath, baseRef, upstreamRef, outputPath] = rest
     fs.writeFileSync(outputPath, `${renderAuditPack(repoPath, read(mapPath), baseRef, upstreamRef)}\n`)
@@ -902,7 +919,7 @@ function main(args: string[]): void {
     return
   }
   throw new Error(
-    "Usage: reference <map> | audit-pack <repo> <map> <base> <head> <out> | audit-pack-body <repo> <map> <body> <out> | update-audit <body> <audit> <out> | update-reference <map> <ref> <date> | classify <body> <files-z> <commits> <map> <head-sha> <out> | findings <map> | result <body> <files-z> <map> <checks> <head-sha> <out> <comment-out> | pr-body <base> <head> <report> <files-z> <out> [existing-body] | pr-body-audit <base> <head> <report> <audit> <files-z> <out> [existing-body] | task-status <body> <head> | mark-task <body> <head> <out> | rebase-task-status <body> <head> | mark-rebase-task <body> <head> <out> | task-payload <owner/repo> <pr-number> <head-ref> <out> | task-comment-payload <owner/repo> <pr-number> <head-ref> <out> | rebase-task-payload <owner/repo> <pr-number> <head-ref> <main-sha> <out> | rebase-task-comment-payload <owner/repo> <pr-number> <head-ref> <main-sha> <out>",
+    "Usage: reference <map> | rebuildable <base-map> <main-map> <head-map> | audit-pack <repo> <map> <base> <head> <out> | audit-pack-body <repo> <map> <body> <out> | update-audit <body> <audit> <out> | update-reference <map> <ref> <date> | classify <body> <files-z> <commits> <map> <head-sha> <out> | findings <map> | result <body> <files-z> <map> <checks> <head-sha> <out> <comment-out> | pr-body <base> <head> <report> <files-z> <out> [existing-body] | pr-body-audit <base> <head> <report> <audit> <files-z> <out> [existing-body] | task-status <body> <head> | mark-task <body> <head> <out> | rebase-task-status <body> <head> | mark-rebase-task <body> <head> <out> | task-payload <owner/repo> <pr-number> <head-ref> <out> | task-comment-payload <owner/repo> <pr-number> <head-ref> <out> | rebase-task-payload <owner/repo> <pr-number> <head-ref> <main-sha> <out> | rebase-task-comment-payload <owner/repo> <pr-number> <head-ref> <main-sha> <out>",
   )
 }
 

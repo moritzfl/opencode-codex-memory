@@ -41,6 +41,7 @@ import {
   updateReview,
   updatePrBody,
   updateReferenceBlock,
+  isRebuildable,
 } from "../scripts/codex-drift-automation.js"
 
 const oldRef = "a".repeat(40)
@@ -501,4 +502,18 @@ test("long audit notes are collapsed behind the short ones", () => {
   expect(visible).toContain(
     "## Copilot's findings\n\n- No change is needed.\n\n<details>\n<summary>Copilot's full audit notes",
   )
+})
+
+test("only a branch holding nothing but an outdated reference is rebuilt", () => {
+  const base = fs.readFileSync(mapPath, "utf8")
+  const main = updateReferenceBlock(base, "b".repeat(40), "2026-12-24")
+  const branch = updateReferenceBlock(base, "c".repeat(40), "2026-12-24")
+  const audited = branch.replace(STANDARD_AUDIT_NOTE.join("\n"), "# Latest audit: Recommendation: merge.")
+  expect(isRebuildable(base, main, audited)).toBe(true)
+  expect(isRebuildable(base, main, main)).toBe(true)
+  // Nothing moved on main, so there is nothing to rebuild for.
+  expect(isRebuildable(base, base, branch)).toBe(false)
+  // Mapping edits are hand-written work.
+  expect(isRebuildable(base, main, branch.replace("watch_paths:", "watch_paths:\n  - extra"))).toBe(false)
+  expect(isRebuildable(base, main, "codex_ref: x\n")).toBe(false)
 })
