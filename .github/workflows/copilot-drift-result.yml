@@ -5,6 +5,9 @@ on:
     types: [completed]
   push:
     branches: [main]
+  workflow_run:
+    workflows: [CI]
+    types: [requested, completed]
   schedule:
     - cron: "*/10 * * * *"
   workflow_dispatch:

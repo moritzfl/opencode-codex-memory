@@ -140,14 +140,14 @@ describe("local Codex audit pack", () => {
 describe("drift PR classification", () => {
   test("uses the binary file-based contract", () => {
     const referenceOnly = renderPrBody({ baseRef: oldRef, upstreamRef: newRef, report: "drift", files: [MAP_PATH] })
-    expect(referenceOnly).toContain("Reference-only: no code changes")
+    expect(referenceOnly).toContain("· no code changes")
     const implementation = renderPrBody({
       baseRef: oldRef,
       upstreamRef: newRef,
       report: "drift",
       files: [MAP_PATH, "tools/review.ts", "tests/review.test.ts"],
     })
-    expect(implementation).toContain("Implementation included: changes code, tests")
+    expect(implementation).toContain("· changes code, tests")
     expect(implementation).toContain("**Tests:** `tests/review.test.ts`")
   })
 
@@ -165,15 +165,15 @@ describe("drift PR classification", () => {
     const relabeled = classifyPrBody(withHumanText, [MAP_PATH, "src/memory.ts"], newRef, commits)
     expect(relabeled.startsWith("Reviewer prefix\n")).toBe(true)
     expect(relabeled.endsWith("Reviewer suffix\n")).toBe(true)
-    expect(relabeled).toContain("Copilot recommends merging")
+    expect(relabeled).toContain("Copilot **recommends merging**")
     expect(relabeled).toContain("- **Keep IDs** (bbbbbbb)\n  Resumed sessions lost them.")
     expect(relabeled).toContain("**Code and configuration:** `src/memory.ts`")
     expect(relabeled).not.toContain("update Codex reference")
     expect(relabeled).not.toContain("Co-authored")
 
     const nextHead = classifyPrBody(relabeled, [MAP_PATH], newestRef)
-    expect(nextHead).toContain("Only the tracking record")
-    expect(nextHead).toContain("Audit pending")
+    expect(nextHead).toContain("the record of the reviewed Codex version")
+    expect(nextHead).toContain("Waiting for Copilot")
     expect(nextHead).toContain(`${VERDICT_HEAD_PREFIX}${newestRef} -->`)
     expect(nextHead.split(VERDICT_START)).toHaveLength(2)
     expect(() => classifyPrBody("no marker", [MAP_PATH], newRef)).toThrow("Expected one ordered")
@@ -192,19 +192,20 @@ describe("review status", () => {
 
   test("recommends merging only when Copilot recorded it and checks passed", () => {
     const checks = [passing]
-    expect(status({ findings, copilot, checks })).toContain("Copilot recommends merging: your approval is needed")
+    expect(status({ findings, copilot, checks })).toContain("Copilot **recommends merging**")
     expect(status({ findings, copilot, checks })).toContain("## Copilot's findings\n\n- No code change is needed.")
     // Copilot's own commit moves the head past the check it ran on.
-    expect(status({ findings, checks })).toContain("Copilot recommends merging")
-    expect(status({ copilot, checks })).toContain("Copilot left no findings")
-    expect(status({ findings: ["Recommendation: do not merge yet"], copilot, checks })).toContain("advises not")
-    expect(status({ checks })).toContain("Audit pending")
-    expect(status({ findings, copilot })).toContain("Checks pending")
-    expect(status({ findings, checks: [{ ...passing, conclusion: "failure" }] })).toContain("1 check failed")
-    expect(status({ findings, copilot: { ...copilot, conclusion: "failure" }, checks })).toContain("did not finish")
-    expect(renderResultComment([MAP_PATH], newRef, { findings, copilot, checks })).toContain(
-      "<!-- copilot-drift-result -->",
+    expect(status({ findings, checks })).toContain("Copilot **recommends merging**")
+    expect(status({ copilot, checks })).toContain("Copilot left **no findings**")
+    expect(status({ findings: ["Recommendation: do not merge yet"], copilot, checks })).toContain("> [!CAUTION]")
+    expect(status({ checks })).toContain("Waiting for Copilot")
+    expect(status({ findings, copilot })).toContain("Waiting for checks")
+    expect(status({ findings, checks: [{ ...passing, conclusion: "failure" }] })).toContain("**Check failed:** test")
+    expect(status({ findings, checks: [{ ...passing, conclusion: "action_required" }] })).toContain("Your action")
+    expect(status({ findings, copilot: { ...copilot, conclusion: "failure" }, checks })).toContain(
+      "audit did not finish",
     )
+    expect(renderResultComment({ findings, copilot, checks })).toContain("<!-- copilot-drift-result -->")
   })
 
   test("reads findings from the audit note and ignores the automation placeholder", () => {
@@ -219,6 +220,19 @@ describe("review status", () => {
       ),
     ).toEqual(["Recommendation: merge", "No watched memory code changed.", "Nothing to port."])
     expect(parseFindings("codex_ref: x\n")).toEqual([])
+    const blocked = parseFindings(
+      map(["# Latest audit: Recommendation: do not merge yet. Blocker: IDs are lost.", "# Fix: port the change."]),
+    )
+    expect(blocked).toEqual(["Recommendation: do not merge yet", "Blocker: IDs are lost. Fix: port the change."])
+    expect(renderResultComment({ findings: blocked })).toContain("**Do not merge yet:** 1 blocker.")
+    expect(
+      updateReview(
+        renderPrBody({ baseRef: oldRef, upstreamRef: newRef, report: "drift", files: [MAP_PATH] }),
+        [MAP_PATH],
+        newRef,
+        { findings: blocked },
+      ),
+    ).toContain("> 1. **IDs are lost.**\n>    Fix: port the change.")
   })
 })
 
@@ -243,8 +257,8 @@ describe("drift PR body", () => {
     const visible = body.replace(/<details>[\s\S]*?<\/details>/g, "")
     expect(body.startsWith(`${SUMMARY_START}\n\n${VERDICT_START}`)).toBe(true)
     expect(visible).toContain("- Report environment readiness on demand\n- Plus 1 maintenance commit")
-    expect(visible).toContain("Reference-only: no code changes")
-    expect(visible).toContain("Only the tracking record")
+    expect(visible).toContain("· no code changes")
+    expect(visible).toContain("the record of the reviewed Codex version")
     expect(visible).not.toContain("AUDIT PACK")
     expect(visible).not.toContain("RAW_REPORT_SENTINEL")
     expect(body).toContain("<summary>1 watched file</summary>")
@@ -298,7 +312,7 @@ describe("drift PR body", () => {
     expect(updated).toContain("new report")
     expect(updated).not.toContain("old report")
     expect(updated).not.toContain("Exact diff classification")
-    expect(updated).toContain("Copilot recommends merging")
+    expect(updated).toContain("Copilot **recommends merging**")
     expect(updated).toContain(newestRef)
   })
 })
