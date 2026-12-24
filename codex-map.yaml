@@ -26,9 +26,9 @@
 # codex commit this map was last verified against.
 codex_ref: 1c48bf80c58773e3fd012667fa450b66cd5092c0
 codex_ref_date: 2026-12-24
-# Latest audit: review evidence lives in the drift PR; automation changed references only.
-# Implementation changes are explicit in the PR diff; deliberate divergences stay in mapping notes.
-# Reference-only describes diff contents, not whether upstream needs implementation work.
+# Latest audit: Recommendation: merge.
+# Only ext/memories/src/extension.rs and tests.rs changed in watched paths; the rest are unchanged.
+# OpenCode's single bounded V2 system string is deliberate; UTF-8 limits and injection are tested.
 
 # Upstream directories/files to watch for ANY change since codex_ref.
 # The drift script diffs these path prefixes between codex_ref..HEAD.
