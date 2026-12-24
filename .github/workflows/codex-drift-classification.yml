@@ -44,5 +44,5 @@ jobs:
           gh pr view "$PR_NUMBER" --json body --jq .body > "$RUNNER_TEMP/codex-drift-body.md"
           node scripts/codex-drift-automation.ts classify \
             "$RUNNER_TEMP/codex-drift-body.md" "$RUNNER_TEMP/codex-drift-files.z" \
-            "$RUNNER_TEMP/codex-drift-classified-body.md"
+            "$RUNNER_TEMP/codex-drift-classified-body.md" "$HEAD_SHA"
           gh pr edit "$PR_NUMBER" --body-file "$RUNNER_TEMP/codex-drift-classified-body.md"

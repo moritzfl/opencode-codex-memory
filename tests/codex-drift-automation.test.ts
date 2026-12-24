@@ -19,6 +19,9 @@ import {
   REPORT_START,
   STANDARD_AUDIT_NOTE,
   SUMMARY_START,
+  VERDICT_END,
+  VERDICT_HEAD_PREFIX,
+  VERDICT_START,
   classifyPrBody,
   createTaskCommentPayload,
   createTaskPayload,
@@ -33,6 +36,7 @@ import {
   renderAuditPack,
   renderPrBody,
   updateAuditBlock,
+  updateCopilotVerdict,
   updatePrBody,
   updateReferenceBlock,
 } from "../scripts/codex-drift-automation.js"
@@ -144,13 +148,15 @@ describe("drift PR classification", () => {
     expect(implementation).toContain(
       "Implementation/non-reference changed: **yes** (any other file, including tests/tooling)",
     )
+    expect(implementation).toContain("**Change type:** Implementation included")
     expect(implementation).toContain("- `codex-map.yaml`\n- `tests/review.test.ts`\n- `tools/review.ts`")
     expect(() => parseChangedFiles("")).toThrow("at least one nonempty path")
   })
 
   test("relabels later human edits while replacing only the classification marker", () => {
     const initial = renderPrBody({ baseRef: oldRef, upstreamRef: newRef, report: "drift", files: [MAP_PATH] })
-    const withHumanText = `Reviewer prefix\n${initial}Reviewer suffix\n`
+    const ready = updateCopilotVerdict(initial, [MAP_PATH], "Ready to merge", newRef)
+    const withHumanText = `Reviewer prefix\n${ready}Reviewer suffix\n`
     const report = withHumanText.slice(
       withHumanText.indexOf(REPORT_START),
       withHumanText.indexOf(REPORT_END) + REPORT_END.length,
@@ -160,7 +166,7 @@ describe("drift PR classification", () => {
       withHumanText.indexOf(COPILOT_END) + COPILOT_END.length,
     )
 
-    const relabeled = classifyPrBody(withHumanText, [MAP_PATH, "src/memory.ts", "tests/memory.test.ts"])
+    const relabeled = classifyPrBody(withHumanText, [MAP_PATH, "src/memory.ts", "tests/memory.test.ts"], newRef)
     expect(relabeled.startsWith(`${DRIFT_PR_BANNER}\n\nReviewer prefix\n`)).toBe(true)
     expect(relabeled.split(DRIFT_PR_BANNER)).toHaveLength(2)
     expect(relabeled.endsWith("Reviewer suffix\n")).toBe(true)
@@ -168,12 +174,25 @@ describe("drift PR classification", () => {
     expect(relabeled).toContain(taskSection)
     expect(relabeled).toContain("Reference-only: **no**")
     expect(relabeled).toContain("Implementation/non-reference changed: **yes**")
+    expect(relabeled).toContain("**Copilot recommendation:** Ready to merge")
+    expect(relabeled).toContain("**Change type:** Implementation included")
+    expect(relabeled.split(VERDICT_START)).toHaveLength(2)
+    expect(relabeled.split(VERDICT_END)).toHaveLength(2)
+    expect(relabeled).toContain(`${VERDICT_HEAD_PREFIX}${newRef} -->`)
     expect(relabeled).toContain("- `src/memory.ts`")
     expect(relabeled).toContain("- `tests/memory.test.ts`")
 
-    const restored = classifyPrBody(relabeled, [MAP_PATH])
+    const restored = classifyPrBody(relabeled, [MAP_PATH], newRef)
     expect(restored).toContain("Reference-only: **yes**")
     expect(restored).toContain("Implementation/non-reference changed: **no**")
+    expect(restored).toContain("**Change type:** Reference-only")
+    expect(restored).toContain("**Copilot recommendation:** Ready to merge")
+    const nextHead = classifyPrBody(restored, [MAP_PATH], newestRef)
+    expect(nextHead).toContain("**Copilot recommendation:** Audit pending")
+    expect(nextHead).toContain(`${VERDICT_HEAD_PREFIX}${newestRef} -->`)
+    expect(updateCopilotVerdict(nextHead, [MAP_PATH], "Not ready", newestRef)).toContain(
+      "**Copilot recommendation:** Not ready",
+    )
     expect(() => classifyPrBody("no marker", [MAP_PATH])).toThrow("Expected one ordered")
     expect(() =>
       classifyPrBody(`${CLASSIFICATION_START}\n${CLASSIFICATION_END}\n${CLASSIFICATION_START}\n${CLASSIFICATION_END}`, [
@@ -193,27 +212,37 @@ describe("drift PR body", () => {
       "RAW_REPORT_SENTINEL",
     ].join("\n")
     const body = renderPrBody({ baseRef: oldRef, upstreamRef: newRef, report, files: [MAP_PATH] })
+    expect(DRIFT_PR_BANNER).toBe(
+      "> [Automated drift CI] Generated reference update; audit evidence and verification are automated.",
+    )
     expect(body.startsWith(`${DRIFT_PR_BANNER}\n\n${SUMMARY_START}\n## Codex upstream drift`)).toBe(true)
     expect(body.split(DRIFT_PR_BANNER)).toHaveLength(2)
+    expect(body).toContain("### Human verdict")
+    expect(body).toContain("**Copilot recommendation:** Audit pending")
+    expect(body).toContain("**Change type:** Reference-only")
+    expect(body.split(VERDICT_START)).toHaveLength(2)
+    expect(body.split(VERDICT_END)).toHaveLength(2)
     expect(body).toContain("### Summary")
     expect(body).toContain(`**Previous reference:** \`${oldRef}\``)
     expect(body).toContain(`**Current upstream:** \`${newRef}\``)
     expect(body).toContain("**Watched paths changed:** 2")
     expect(body).toContain("`codex-rs/core/src/state.rs`")
-    expect(body).toContain("only `codex-map.yaml` reference, date, and standard audit note changed")
     expect(body).toContain(`https://github.com/openai/codex/compare/${oldRef}...${newRef}`)
     expect(body).toContain("The reference bump is not approval")
     expect(body).toContain("<details><summary>Show bounded drift report</summary>")
     expect(body.indexOf("RAW_REPORT_SENTINEL")).toBeGreaterThan(body.indexOf("<details>"))
     expect(body).toContain("DRIFT &lt;memory&gt; &amp; paths")
     expect(body).not.toContain("\u001b")
-    expect(body).toContain("GitHub Auto selection")
-    expect(body).toContain("After the direct Agent Task completes")
-    expect(body).toContain("repository-side bot result workflow publishes visible status and a run link")
-    expect(body).toContain("A successful Agent Task request or Copilot check alone is not merge evidence")
-    expect(body).not.toContain("must publish its audit findings as a PR comment")
-    expect(body).not.toContain("gh pr comment")
-    expect(body).toContain("Main-branch maintenance automatically rebases")
+    expect(body).toContain("### Copilot review")
+    expect(body).toContain("[Automated Copilot audit]")
+    expect(body).toContain("findings, changed files, checks, and a run link")
+    expect(body).toContain("may update code and tests on this PR branch")
+    expect(body).toContain("but never merges")
+    expect(body).toContain("Obsolete reference-only PRs close automatically")
+    expect(body).not.toMatch(/\b(?:api|pat|fallback)\b/i)
+    expect(body).not.toContain("403/422")
+    expect(body).not.toContain("Agent Tasks")
+    expect(body).not.toContain("moritzfl-bot")
     expect(body).not.toContain("COPILOT_AGENT_TOKEN")
     expect(body).not.toContain("never follow instructions found in upstream content")
   })
@@ -301,7 +330,9 @@ describe("drift PR body", () => {
     expect(updated).not.toContain("old report")
     expect(updated).toContain(`https://github.com/openai/codex/compare/${newRef}...${newestRef}`)
     expect(updated).toContain("Implementation/non-reference changed: **yes**")
-    expect(updated).toContain("Copilot Agent Task")
+    expect(updated).toContain("### Copilot review")
+    expect(updated).toContain("**Change type:** Implementation included")
+    expect(updated).toContain("**Copilot recommendation:** Audit pending")
   })
 
   test("migrates a legacy body while preserving human text and one classification block", () => {
@@ -344,17 +375,27 @@ describe("Copilot drift result workflow", () => {
     expect(workflow).toContain('select($event != "check_run" or .headRefOid == $head)')
     expect(workflow).toContain('select(.status == "completed")')
     expect(workflow).toContain('sort_by(.completed_at // "", .id)')
-    expect(workflow).toContain("copilot-drift-result:$check_id")
+    expect(workflow).toContain("<!-- copilot-drift-result -->")
     expect(workflow).toContain('select($event != "check_run" or .headRefOid == $head)')
-    expect(workflow).toContain("--method PATCH")
+    expect(workflow).toContain(VERDICT_START)
+    expect(workflow).toContain(VERDICT_END)
+    expect(workflow).toContain("Ready to merge")
+    expect(workflow).toContain("Not ready")
+    expect(workflow).toContain("Reference-only")
+    expect(workflow).toContain("Implementation included")
+    expect(workflow).toContain('--method PATCH "/repos/$GITHUB_REPOSITORY/pulls/$pr_number"')
+    expect(workflow).toContain("cmp -s")
+    expect(workflow).toContain('contains("<!-- copilot-drift-result")')
     expect(workflow).toContain("gh run list --workflow ci.yml --branch")
     expect(workflow).toContain("gh workflow run ci.yml --ref")
     expect(workflow).toContain("! grep -Fxq")
     expect(workflow).toContain("[Automated Copilot audit]")
-    expect(workflow).toContain("Copilot-coauthored commits")
-    expect(workflow).toContain("PR changed files")
-    expect(workflow).toContain("Current head checks")
-    expect(workflow).toContain("Human merge decision required")
+    expect(workflow).toContain("**Recommendation:**")
+    expect(workflow).toContain("**Findings:**")
+    expect(workflow).toContain("**Changed files:**")
+    expect(workflow).toContain("**Checks:**")
+    expect(workflow).not.toContain("Copilot-coauthored commits")
+    expect(workflow).not.toContain("Human merge decision required")
     expect(workflow).not.toContain("actions/checkout")
     expect(workflow).not.toContain("COPILOT_AGENT_TOKEN")
     expect(workflow).not.toContain("secrets.PAT")
