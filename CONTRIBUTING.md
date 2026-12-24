@@ -56,6 +56,10 @@ otherwise `GITHUB_TOKEN`; the human main PAT is never a publication fallback.
 `github-actions`-authored PRs can require approval. The Copilot Agent Task uses the
 main PAT exclusively and is skipped without it. Aligned reruns never
 create reference commits; they can publish an existing branch diff when its PR is missing.
+GitHub holds workflows for approval after Copilot pushes. The result workflow then starts CI itself and rebuilds
+"What this PR changes", but only when the branch's `.github/` is identical to `main`'s; otherwise it asks for approval.
+Bot pushes run workflows without approval, so publication and maintenance never push a branch that changes `.github/`.
+
 A dedicated maintenance workflow runs on pushes to `main`, on schedule, and on manual dispatch. The fixed drift branch
 fast-forwards when strictly stale and otherwise rebases onto `origin/main`, preserving all branch commits. Rebase
 conflicts request a separate same-branch coding task limited to conflict resolution, format/typecheck/tests, and pushing

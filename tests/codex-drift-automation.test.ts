@@ -338,9 +338,15 @@ describe("Copilot drift result workflow", () => {
     expect(workflow).toContain('--method PATCH "/repos/$GITHUB_REPOSITORY/pulls/$pr_number"')
     expect(workflow).toContain("cmp -s")
     expect(workflow).toContain('contains("<!-- copilot-drift-result")')
-    expect(workflow).toContain("gh run list --workflow ci.yml --branch")
-    expect(workflow).toContain("gh workflow run ci.yml --ref")
-    expect(workflow).toContain("! grep -Fxq")
+    // CI starts by itself only when the branch has main's workflows, and stays read-only.
+    expect(workflow).toMatch(/"\$head_tree" == "\$main_tree" \]\]; then\n +gh workflow run ci\.yml/)
+    expect(workflow).toContain('node "$helper" classify')
+    const read = (name: string) => fs.readFileSync(path.join(import.meta.dir, "../.github/workflows", name), "utf8")
+    expect(read("ci.yml")).toContain("permissions:\n  contents: read")
+    // Bot pushes run workflows without approval, so changed ones are never pushed.
+    for (const name of ["codex-drift.yml", "codex-drift-branch-maintenance.yml"]) {
+      expect(read(name)).toMatch(/git diff --quiet origin\/main HEAD -- \.github[\s\S]*?git push/)
+    }
     expect(workflow).toContain("GH_REPO: ${{ github.repository }}")
     expect(workflow).toContain("contents/scripts/codex-drift-automation.ts?ref=main")
     // gh rewrites \u00xx escapes in +json responses, which broke the downloaded helper's regexes.
