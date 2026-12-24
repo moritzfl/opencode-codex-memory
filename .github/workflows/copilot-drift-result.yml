@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/setup-node@v7
         with:
-          node-version: "26.13.1"
+          node-version: "26.15.1"
       - name: Publish completed Copilot checks for open Codex drift PRs
         env:
           EVENT_NAME: ${{ github.event_name }}
