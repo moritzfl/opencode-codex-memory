@@ -26,12 +26,20 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26.13.1"
       - name: Publish completed Copilot checks for open Codex drift PRs
         env:
           EVENT_NAME: ${{ github.event_name }}
           EVENT_HEAD_SHA: ${{ github.event.check_run.head_sha }}
         run: |
           set -euo pipefail
+
+          # Run the helper from main, never code from the PR branch.
+          helper="$RUNNER_TEMP/codex-drift-automation.ts"
+          gh api -H "Accept: application/vnd.github.raw+json" \
+            "/repos/$GITHUB_REPOSITORY/contents/scripts/codex-drift-automation.ts?ref=main" > "$helper"
 
           gh pr list --repo "$GITHUB_REPOSITORY" --state open --base main \
             --json number,headRefName,headRefOid,headRepository \
@@ -70,31 +78,16 @@ jobs:
             fi
 
             checks_file="$RUNNER_TEMP/copilot-drift-checks-$pr_number.json"
-            checks_pages="$RUNNER_TEMP/copilot-drift-check-pages-$pr_number.json"
-            gh api --paginate --slurp "/repos/$GITHUB_REPOSITORY/commits/$head_sha/check-runs?per_page=100" > "$checks_pages"
-            jq '{check_runs: [.[].check_runs[]]}' "$checks_pages" > "$checks_file"
-            jq -c '
-              [.check_runs[]
-                | select(.status == "completed")
-                | select(((.app.slug // "") | ascii_downcase | contains("copilot"))
-                    or ((.name // "") | ascii_downcase | contains("copilot")))]
-              | sort_by(.completed_at // "", .id)
-              | .[-1] // empty' \
-              "$checks_file" > "$RUNNER_TEMP/copilot-drift-latest-$pr_number.json"
-
-            if [[ ! -s "$RUNNER_TEMP/copilot-drift-latest-$pr_number.json" ]]; then
-              echo "No completed Copilot check exists for PR #$pr_number at $head_sha."
-              continue
-            fi
-
-            check_id="$(jq -r '.id' "$RUNNER_TEMP/copilot-drift-latest-$pr_number.json")"
-            [[ "$check_id" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid Copilot check ID" >&2; exit 1; }
-            marker="<!-- copilot-drift-result -->"
-
+            gh api --paginate --slurp "/repos/$GITHUB_REPOSITORY/commits/$head_sha/check-runs?per_page=100" \
+              | jq '{check_runs: [.[].check_runs[]]}' > "$checks_file"
             compare_file="$RUNNER_TEMP/copilot-drift-compare-$pr_number.json"
             gh api "/repos/$GITHUB_REPOSITORY/compare/$base_sha...$head_sha" > "$compare_file"
-            files_file="$RUNNER_TEMP/copilot-drift-files-$pr_number.json"
-            gh api --paginate --slurp "/repos/$GITHUB_REPOSITORY/pulls/$pr_number/files?per_page=100" > "$files_file"
+            files_file="$RUNNER_TEMP/copilot-drift-files-$pr_number.z"
+            gh api --paginate "/repos/$GITHUB_REPOSITORY/pulls/$pr_number/files?per_page=100" \
+              --jq '.[].filename' | tr '\n' '\0' > "$files_file"
+            map_file="$RUNNER_TEMP/copilot-drift-map-$pr_number.yaml"
+            gh api -H "Accept: application/vnd.github.raw+json" \
+              "/repos/$GITHUB_REPOSITORY/contents/codex-map.yaml?ref=$head_sha" > "$map_file"
 
             ci_heads_file="$RUNNER_TEMP/copilot-drift-ci-heads-$pr_number.txt"
             gh run list --workflow ci.yml --branch "$head_ref" --limit 100 --json headSha \
@@ -108,105 +101,17 @@ jobs:
               echo "Dispatched ci.yml for Copilot implementation head $head_sha."
             fi
 
-            result_file="$RUNNER_TEMP/copilot-drift-result-$pr_number.md"
             original_body_file="$RUNNER_TEMP/copilot-drift-body-original-$pr_number.md"
             updated_body_file="$RUNNER_TEMP/copilot-drift-body-updated-$pr_number.md"
-            CHECKS_FILE="$checks_file" \
-            LATEST_FILE="$RUNNER_TEMP/copilot-drift-latest-$pr_number.json" \
-            FILES_FILE="$files_file" \
-            PR_FILE="$pr_file" \
-            RESULT_FILE="$result_file" \
-            ORIGINAL_BODY_FILE="$original_body_file" \
-            UPDATED_BODY_FILE="$updated_body_file" \
-            MARKER="$marker" \
-            node --input-type=module -e '
-              import fs from "node:fs"
-              const read = (name) => JSON.parse(fs.readFileSync(process.env[name], "utf8"))
-              const pr = read("PR_FILE")
-              const checks = read("CHECKS_FILE")
-              const latest = read("LATEST_FILE")
-              const filePages = read("FILES_FILE")
-              const files = filePages.flatMap((page) => Array.isArray(page) ? page : [])
-              const clean = (value, limit = 240) => String(value ?? "")
-                .replaceAll(/[`\r\n]/g, " ").replaceAll(/\s+/g, " ").trim().slice(0, limit)
-              const inlineCode = (value) => {
-                const text = String(value ?? "")
-                if (!text.includes("`")) return `\`${text}\``
-                const ticks = Math.max(...Array.from(text.matchAll(/`+/g), (match) => match[0].length), 0) + 1
-                const fence = "`".repeat(ticks)
-                return `${fence} ${text} ${fence}`
-              }
-              const filenames = files.map((file) => clean(file.filename, 240)).filter(Boolean)
-              const visibleFiles = filenames.slice(0, 5).map(inlineCode).join(", ")
-              const fileSummary = filenames.length
-                ? `${filenames.length}: ${visibleFiles}${filenames.length > 5 ? `, +${filenames.length - 5} more` : ""}`
-                : "none reported"
-              const currentChecks = checks.check_runs ?? []
-              const passed = currentChecks.filter((check) => check.status === "completed" && check.conclusion === "success").length
-              const failed = currentChecks.filter((check) => check.status === "completed" && check.conclusion && check.conclusion !== "success").length
-              const pending = currentChecks.filter((check) => check.status !== "completed").length
-              const checkSummary = [
-                `${passed} passed`,
-                failed ? `${failed} not successful` : "",
-                pending ? `${pending} pending` : "",
-              ].filter(Boolean).join("; ")
-              const conclusion = clean(latest.conclusion || latest.status || "unknown", 40)
-              const recommendation = conclusion === "success" ? "Ready to merge" : "Not ready"
-              const changeType = filenames.length > 0 && filenames.every((filename) => filename === "codex-map.yaml")
-                ? "Reference-only"
-                : "Implementation included"
-              const findings = clean([latest.output?.title, latest.output?.summary, latest.output?.text]
-                .filter(Boolean).join(" — "), 320) || `Copilot completed with conclusion ${conclusion}.`
-              const runLink = latest.html_url || latest.details_url || "Unavailable"
-              const comment = [
-                "[Automated Copilot audit]",
-                "",
-                `- **Recommendation:** ${recommendation}`,
-                `- **Findings:** ${findings}`,
-                `- **Changed files:** ${fileSummary}`,
-                `- **Checks:** ${checkSummary || "none reported"}`,
-                `- **Run:** ${runLink === "Unavailable" ? runLink : `[Copilot audit](${runLink})`}`,
-                `- **Head:** \`${pr.head.sha}\``,
-                "",
-                process.env.MARKER,
-              ].join("\n")
-              fs.writeFileSync(process.env.RESULT_FILE, `${comment}\n`)
-
-              const originalBody = String(pr.body ?? "")
-              const verdictStart = "<!-- codex-drift-verdict:start -->"
-              const verdictEnd = "<!-- codex-drift-verdict:end -->"
-              const verdict = [
-                verdictStart,
-                "### Human verdict",
-                "",
-                `- **Copilot recommendation:** ${recommendation}`,
-                `- **Change type:** ${changeType}`,
-                `<!-- codex-drift-verdict-head:${pr.head.sha} -->`,
-                verdictEnd,
-              ].join("\n")
-              const startCount = originalBody.split(verdictStart).length - 1
-              const endCount = originalBody.split(verdictEnd).length - 1
-              let updatedBody
-              if (startCount === 1 && endCount === 1) {
-                const start = originalBody.indexOf(verdictStart)
-                const end = originalBody.indexOf(verdictEnd)
-                if (end < start) throw new Error("Invalid human-verdict markers")
-                updatedBody = originalBody.slice(0, start) + verdict + originalBody.slice(end + verdictEnd.length)
-              } else if (startCount === 0 && endCount === 0) {
-                const legacy = /### Human verdict\n[\s\S]*?(?=### Summary)/.exec(originalBody)
-                if (legacy?.index !== undefined) {
-                  updatedBody = originalBody.slice(0, legacy.index) + verdict + "\n\n" + originalBody.slice(legacy.index + legacy[0].length)
-                } else {
-                  const summary = originalBody.indexOf("### Summary")
-                  if (summary < 0) throw new Error("Missing PR summary for human verdict")
-                  updatedBody = originalBody.slice(0, summary) + verdict + "\n\n" + originalBody.slice(summary)
-                }
-              } else {
-                throw new Error("Expected one ordered human-verdict marker block")
-              }
-              fs.writeFileSync(process.env.ORIGINAL_BODY_FILE, originalBody)
-              fs.writeFileSync(process.env.UPDATED_BODY_FILE, updatedBody)
-            '
+            result_file="$RUNNER_TEMP/copilot-drift-result-$pr_number.md"
+            jq -j '.body // ""' "$pr_file" > "$original_body_file"
+            rm -f "$result_file"
+            if ! grep -Fq '<!-- codex-drift-verdict:start -->' "$original_body_file"; then
+              echo "PR #$pr_number has no status block yet; the next drift publication adds one."
+              continue
+            fi
+            node "$helper" result "$original_body_file" "$files_file" "$map_file" "$checks_file" \
+              "$head_sha" "$updated_body_file" "$result_file"
 
             current_pr="$RUNNER_TEMP/copilot-drift-current-pr-$pr_number.json"
             current_body="$RUNNER_TEMP/copilot-drift-current-body-$pr_number.md"
@@ -223,29 +128,30 @@ jobs:
               jq -n --rawfile body "$updated_body_file" '{body: $body}' > "$body_payload"
               gh api --method PATCH "/repos/$GITHUB_REPOSITORY/pulls/$pr_number" \
                 --input "$body_payload" > /dev/null
-              echo "Updated the human verdict for PR #$pr_number at $head_sha."
-            else
-              echo "The human verdict for PR #$pr_number is current at $head_sha."
+              echo "Updated the review status of PR #$pr_number at $head_sha."
+            fi
+            if [[ ! -f "$result_file" ]]; then
+              echo "No audit result yet for PR #$pr_number at $head_sha."
+              continue
             fi
 
             comments_file="$RUNNER_TEMP/copilot-drift-comments-$pr_number.json"
             gh api --paginate --slurp "/repos/$GITHUB_REPOSITORY/issues/$pr_number/comments?per_page=100" > "$comments_file"
             existing_comment="$(jq -c \
-              '[.[][] | select((.body // "") | contains("<!-- copilot-drift-result"))] | sort_by(.id) | last // empty' \
+              '[.[][] | select(.user.login == "github-actions[bot]")
+                | select((.body // "") | contains("<!-- copilot-drift-result"))] | sort_by(.id) | last // empty' \
               "$comments_file")"
             payload="$RUNNER_TEMP/copilot-drift-comment-$pr_number.json"
             jq -n --rawfile body "$result_file" '{body: $body}' > "$payload"
             if [[ -z "$existing_comment" ]]; then
               gh api --method POST "/repos/$GITHUB_REPOSITORY/issues/$pr_number/comments" \
                 --input "$payload" > /dev/null
-              echo "Published Copilot result $check_id for PR #$pr_number at $head_sha."
+              echo "Published the Copilot result for PR #$pr_number at $head_sha."
             elif ! jq -e --rawfile body "$result_file" --argjson comment "$existing_comment" \
-              '$comment.body == $body' >/dev/null; then
+              '$comment.body == $body' <<< null >/dev/null; then
               comment_id="$(jq -r '.id' <<< "$existing_comment")"
               gh api --method PATCH "/repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" \
                 --input "$payload" > /dev/null
               echo "Refreshed the Copilot result for PR #$pr_number at $head_sha."
-            else
-              echo "The Copilot result comment for PR #$pr_number is current at $head_sha."
             fi
           done

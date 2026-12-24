@@ -41,8 +41,11 @@ jobs:
         run: |
           git fetch origin "$HEAD_SHA"
           git diff --name-only -z "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/codex-drift-files.z"
+          git log --reverse --format='%H%x1f%B%x1e' "$BASE_SHA..$HEAD_SHA" > "$RUNNER_TEMP/codex-drift-commits.txt"
+          git show "$HEAD_SHA:codex-map.yaml" > "$RUNNER_TEMP/codex-drift-head-map.yaml"
           gh pr view "$PR_NUMBER" --json body --jq .body > "$RUNNER_TEMP/codex-drift-body.md"
           node scripts/codex-drift-automation.ts classify \
             "$RUNNER_TEMP/codex-drift-body.md" "$RUNNER_TEMP/codex-drift-files.z" \
-            "$RUNNER_TEMP/codex-drift-classified-body.md" "$HEAD_SHA"
+            "$RUNNER_TEMP/codex-drift-commits.txt" "$RUNNER_TEMP/codex-drift-head-map.yaml" \
+            "$HEAD_SHA" "$RUNNER_TEMP/codex-drift-classified-body.md"
           gh pr edit "$PR_NUMBER" --body-file "$RUNNER_TEMP/codex-drift-classified-body.md"

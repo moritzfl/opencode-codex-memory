@@ -44,9 +44,9 @@ classification and body-only edits do not themselves enter publication. See
 `CONTRIBUTING.md` for one-time setup and preview limitations.
 
 Its classifier relabels actual files after edits: reference-only means only
-`codex-map.yaml` changed and implementation changed=no; any other file, including
-tests/tooling, means implementation/non-reference changed=yes. This classifies diff
-contents, not whether upstream needs implementation work.
+`codex-map.yaml` changed; any other file, including tests/tooling, means implementation
+included. This classifies diff contents, not whether upstream needs implementation work.
+Copilot's findings live in the audit note; see `CONTRIBUTING.md`.
 
 Before changing anything in the memory pipeline:
 

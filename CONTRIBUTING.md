@@ -63,6 +63,14 @@ without merge. Only the successful rebase uses `--force-with-lease` with the cap
 are regular fast-forwards. A reference-only PR is automatically closed and its branch deleted only when main is already
 aligned or a completed rebase leaves no diff; implementation, test, tooling, and other changes remain open.
 
+Each PR description reads top-down for a reviewer: a status box, Copilot's findings, what
+changed upstream, what the PR changes, then collapsed evidence. Copilot's run log does not
+contain its conclusions, so the task asks it to commit them to the three-line
+`# Latest audit:` note in `codex-map.yaml`, starting with `Recommendation: merge.` or
+`Recommendation: do not merge yet.` While a note exists for the pinned Codex version, no
+repeat audit is requested; restore the placeholder note to ask for one. The status
+recommends merging only when Copilot recorded that advice and the checks passed.
+
 For machine-user publication plus actual same-branch coding execution:
 
 1. Add the dedicated `moritzfl-bot` machine user as a repository collaborator with

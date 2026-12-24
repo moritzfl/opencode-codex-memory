@@ -222,6 +222,12 @@ jobs:
             exit 0
           fi
 
+          git show "$current_head:codex-map.yaml" > "$RUNNER_TEMP/codex-task-map.yaml"
+          if [[ "$(node "$helper" findings "$RUNNER_TEMP/codex-task-map.yaml")" == true ]]; then
+            echo "::notice::Copilot findings for this Codex version are already committed; skipping a repeat audit."
+            exit 0
+          fi
+
           node "$helper" task-payload "$GITHUB_REPOSITORY" "$PR_NUMBER" "$DRIFT_BRANCH" \
             "$RUNNER_TEMP/codex-maintenance-task-payload.json"
           set +e

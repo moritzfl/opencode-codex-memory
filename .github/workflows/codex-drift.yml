@@ -231,6 +231,9 @@ jobs:
             node "$helper" pr-body-audit "$PREVIOUS_REF" "$UPSTREAM_REF" "$RUNNER_TEMP/drift-before.txt" \
               "$RUNNER_TEMP/codex-audit.txt" "$RUNNER_TEMP/codex-drift-files.z" "$RUNNER_TEMP/codex-drift-body.md" \
               "$RUNNER_TEMP/codex-drift-existing-body.md"
+            git log --reverse --format='%H%x1f%B%x1e' origin/main..HEAD > "$RUNNER_TEMP/codex-drift-commits.txt"
+            node "$helper" classify "$RUNNER_TEMP/codex-drift-body.md" "$RUNNER_TEMP/codex-drift-files.z" \
+              "$RUNNER_TEMP/codex-drift-commits.txt" codex-map.yaml "$(git rev-parse HEAD)" "$RUNNER_TEMP/codex-drift-body.md"
             jq -n --rawfile body "$RUNNER_TEMP/codex-drift-body.md" '{body: $body}' > "$RUNNER_TEMP/codex-drift-body.json"
             gh api --method PATCH "/repos/$GITHUB_REPOSITORY/pulls/$pr_number" \
               --input "$RUNNER_TEMP/codex-drift-body.json" > /dev/null
@@ -238,7 +241,7 @@ jobs:
             node "$helper" pr-body-audit "$PREVIOUS_REF" "$UPSTREAM_REF" "$RUNNER_TEMP/drift-before.txt" \
               "$RUNNER_TEMP/codex-audit.txt" "$RUNNER_TEMP/codex-drift-files.z" "$RUNNER_TEMP/codex-drift-body.md"
             jq -n --arg head "$DRIFT_BRANCH" --rawfile body "$RUNNER_TEMP/codex-drift-body.md" \
-              '{title: "Review Codex upstream drift", head: $head, base: "main", body: $body}' \
+              '{title: "Review Codex memory changes", head: $head, base: "main", body: $body}' \
               > "$RUNNER_TEMP/codex-drift-create.json"
             gh api --method POST "/repos/$GITHUB_REPOSITORY/pulls" \
               --input "$RUNNER_TEMP/codex-drift-create.json" > /dev/null
@@ -302,6 +305,12 @@ jobs:
           task_status="$(node "$helper" task-status "$RUNNER_TEMP/codex-drift-task-body.md" "$current_head")"
           if [[ "$task_status" == "current" ]]; then
             echo "::notice::Copilot Agent Task was already requested for $current_head; skipping duplicate."
+            exit 0
+          fi
+
+          git show "$current_head:codex-map.yaml" > "$RUNNER_TEMP/codex-task-map.yaml"
+          if [[ "$(node "$helper" findings "$RUNNER_TEMP/codex-task-map.yaml")" == true ]]; then
+            echo "::notice::Copilot findings for this Codex version are already committed; skipping a repeat audit."
             exit 0
           fi
 
