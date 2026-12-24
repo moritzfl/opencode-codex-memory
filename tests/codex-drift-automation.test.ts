@@ -472,3 +472,21 @@ describe("automatic Copilot Agent Task", () => {
     expect(isRebaseTaskRequested(rebaseMarked, newRef)).toBe(false)
   })
 })
+
+test("long audit notes are collapsed behind the short ones", () => {
+  const findings = [
+    "Recommendation: merge",
+    `Change classification: ${"path | decision | ".repeat(30)}`,
+    "No change is needed.",
+  ]
+  const body = renderPrBody({
+    baseRef: "a".repeat(40),
+    upstreamRef: "b".repeat(40),
+    report: "drift",
+    files: [MAP_PATH],
+  })
+  const visible = updateReview(body, [MAP_PATH], "b".repeat(40), { findings })
+  expect(visible).toContain(
+    "## Copilot's findings\n\n- No change is needed.\n\n<details>\n<summary>Copilot's full audit notes",
+  )
+})
