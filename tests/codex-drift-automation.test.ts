@@ -340,6 +340,10 @@ describe("Copilot drift result workflow", () => {
     expect(workflow).toContain("! grep -Fxq")
     expect(workflow).toContain("GH_REPO: ${{ github.repository }}")
     expect(workflow).toContain("contents/scripts/codex-drift-automation.ts?ref=main")
+    // gh rewrites \u00xx escapes in +json responses, which broke the downloaded helper's regexes.
+    expect(workflow).not.toContain('vnd.github.raw+json"')
+    expect(workflow).toContain("workflows: [CI]")
+    expect(workflow).toContain('"action_required"')
     expect(workflow).toContain('node "$helper" result')
     expect(workflow).not.toContain("actions/checkout")
     expect(workflow).not.toContain("COPILOT_AGENT_TOKEN")

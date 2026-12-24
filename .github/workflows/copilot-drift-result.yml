@@ -43,7 +43,8 @@ jobs:
 
           # Run the helper from main, never code from the PR branch.
           helper="$RUNNER_TEMP/codex-drift-automation.ts"
-          gh api -H "Accept: application/vnd.github.raw+json" \
+          # Not raw+json: gh rewrites control-character escapes in anything it takes for JSON.
+          gh api -H "Accept: application/vnd.github.raw" \
             "/repos/$GITHUB_REPOSITORY/contents/scripts/codex-drift-automation.ts?ref=main" > "$helper"
 
           gh pr list --repo "$GITHUB_REPOSITORY" --state open --base main \
@@ -91,8 +92,17 @@ jobs:
             gh api --paginate "/repos/$GITHUB_REPOSITORY/pulls/$pr_number/files?per_page=100" \
               --jq '.[].filename' | tr '\n' '\0' > "$files_file"
             map_file="$RUNNER_TEMP/copilot-drift-map-$pr_number.yaml"
-            gh api -H "Accept: application/vnd.github.raw+json" \
+            # Not raw+json: gh rewrites control-character escapes in anything it takes for JSON.
+            gh api -H "Accept: application/vnd.github.raw" \
               "/repos/$GITHUB_REPOSITORY/contents/codex-map.yaml?ref=$head_sha" > "$map_file"
+            # Runs waiting for approval have no check runs, so add them to the list.
+            gh run list --repo "$GITHUB_REPOSITORY" --branch "$head_ref" --limit 50 --json databaseId,headSha,conclusion,workflowName,url \
+              > "$RUNNER_TEMP/copilot-drift-workflow-runs-$pr_number.json"
+            jq --arg head "$head_sha" --slurpfile runs "$RUNNER_TEMP/copilot-drift-workflow-runs-$pr_number.json" \
+              '.check_runs += [$runs[0][] | select(.headSha == $head and .conclusion == "action_required")
+                | {id: .databaseId, name: .workflowName, status: "completed", conclusion, details_url: .url}]' \
+              "$checks_file" > "$checks_file.tmp"
+            mv "$checks_file.tmp" "$checks_file"
 
             ci_heads_file="$RUNNER_TEMP/copilot-drift-ci-heads-$pr_number.txt"
             gh run list --workflow ci.yml --branch "$head_ref" --limit 100 --json headSha \
