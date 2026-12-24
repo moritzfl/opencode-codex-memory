@@ -56,6 +56,10 @@ otherwise `GITHUB_TOKEN`; the human main PAT is never a publication fallback.
 `github-actions`-authored PRs can require approval. The Copilot Agent Task uses the
 main PAT exclusively and is skipped without it. Aligned reruns never
 create reference commits; they can publish an existing branch diff when its PR is missing.
+Like Renovate, automation rebuilds an outdated branch instead of rebasing it: if the branch changes only the
+reference, date and audit note in `codex-map.yaml` and `main`'s reference has moved since, it becomes `main` plus the
+current reference, in the same PR, followed by a new audit. Anything else, including mapping notes, is kept and rebased.
+
 GitHub holds workflows for approval after Copilot pushes. The result workflow then starts CI itself and rebuilds
 "What this PR changes", but only when the branch's `.github/` is identical to `main`'s; otherwise it asks for approval.
 Bot pushes run workflows without approval, so publication and maintenance never push a branch that changes `.github/`.

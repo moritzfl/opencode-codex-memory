@@ -8,6 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: write
   contents: write
   pull-requests: write
 
@@ -99,6 +100,17 @@ jobs:
             git push origin --delete "$DRIFT_BRANCH"
             echo "closed_superseded=true" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+
+          if [[ "$reference_only" == true && "$aligned_status" == 1 ]]; then
+            git show "$(git merge-base origin/main "origin/$DRIFT_BRANCH"):codex-map.yaml" > "$RUNNER_TEMP/codex-map-base.yaml"
+            git show "origin/$DRIFT_BRANCH:codex-map.yaml" > "$RUNNER_TEMP/codex-map-branch.yaml"
+            if [[ "$(node "$RUNNER_TEMP/codex-drift-automation.ts" rebuildable "$RUNNER_TEMP/codex-map-base.yaml" \
+              "$RUNNER_TEMP/codex-map-trusted.yaml" "$RUNNER_TEMP/codex-map-branch.yaml")" == true ]]; then
+              echo "$DRIFT_BRANCH only holds an outdated reference; dispatching the publisher to rebuild it."
+              gh workflow run codex-drift.yml --ref main
+              exit 0
+            fi
           fi
 
           final_sha="$old_sha"

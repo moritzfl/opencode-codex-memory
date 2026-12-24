@@ -69,11 +69,29 @@ jobs:
           old_sha=
           rebased=false
           needs_push=false
+          helper="$RUNNER_TEMP/codex-drift-automation.ts"
+          cp codex-map.yaml "$RUNNER_TEMP/codex-drift-trusted/codex-map.yaml"
+          set +e
+          CODEX_REPO="$RUNNER_TEMP/codex-upstream" \
+            bash "$RUNNER_TEMP/codex-drift-trusted/scripts/check-codex-drift.sh" > /dev/null 2>&1
+          main_status=$?
+          set -e
           if git ls-remote --exit-code --heads origin "refs/heads/$DRIFT_BRANCH" >/dev/null 2>&1; then
             git fetch origin "+refs/heads/$DRIFT_BRANCH:refs/remotes/origin/$DRIFT_BRANCH"
             old_sha="$(git rev-parse "refs/remotes/origin/$DRIFT_BRANCH")"
             git checkout -b "$DRIFT_BRANCH" --track "origin/$DRIFT_BRANCH"
-            if ! git merge-base --is-ancestor origin/main HEAD; then
+            merge_base="$(git merge-base origin/main HEAD)"
+            git show "$merge_base:codex-map.yaml" > "$RUNNER_TEMP/codex-map-base.yaml"
+            git show origin/main:codex-map.yaml > "$RUNNER_TEMP/codex-map-target.yaml"
+            git show HEAD:codex-map.yaml > "$RUNNER_TEMP/codex-map-branch.yaml"
+            if [[ "$main_status" == 1 && "$(git diff --name-only "$merge_base" HEAD)" == codex-map.yaml ]] &&
+              [[ "$(node "$helper" rebuildable "$RUNNER_TEMP/codex-map-base.yaml" \
+                "$RUNNER_TEMP/codex-map-target.yaml" "$RUNNER_TEMP/codex-map-branch.yaml")" == true ]]; then
+              echo "Rebuilding $DRIFT_BRANCH from origin/main: it only holds an outdated reference."
+              git reset --hard origin/main
+              rebased=true
+              needs_push=true
+            elif ! git merge-base --is-ancestor origin/main HEAD; then
               if git merge-base --is-ancestor HEAD origin/main; then
                 git merge --ff-only origin/main
                 needs_push=true
