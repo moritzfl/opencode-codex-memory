@@ -725,6 +725,13 @@ mappings:
       or a missing variants field keeps the Codex pin (unknown variant is a
       host no-op). Custom picker names such as "fast xhigh" are ignored.
       Opt-in version=v2 selects consolidation_v2.md / stage_one_*_v2.md.
+      DELIBERATE DIVERGENCE (codex #69916, memories/write runtime.rs): codex
+      sends access_programs.cyber=standard on memory requests once a fresh
+      provider catalog confirms the model offers it. Not ported: OpenCode model
+      info lists no access programs, and sending it unconfirmed risks rejected
+      requests. Session request hooks might reach the consolidation helper, but
+      not sessionless generate.text (inferred from plugin types, not tested).
+      Revisit if OpenCode exposes access programs or memory requests are refused.
       DELIBERATE DIVERGENCE (model fallback): codex takes one model per phase.
       withModelFallback tries a comma-separated extract_model /
       consolidation_model chain in order, one fresh request per model
