@@ -58,6 +58,12 @@ jobs:
             echo "No open PR for $DRIFT_BRANCH."
             exit 0
           fi
+          # Leave the branch alone while Copilot works on it: rewriting it could lose the audit.
+          if [[ "$(gh run list --repo "$GITHUB_REPOSITORY" --branch "$DRIFT_BRANCH" --limit 20 --json event,status \
+            --jq 'any(.[]; .event == "dynamic" and .status != "completed")')" == true ]]; then
+            echo "::notice::Copilot is working on $DRIFT_BRANCH; leaving it for the next run."
+            exit 0
+          fi
           git fetch --no-tags origin "refs/heads/$DRIFT_BRANCH:refs/remotes/origin/$DRIFT_BRANCH"
           old_sha="$(git rev-parse "refs/remotes/origin/$DRIFT_BRANCH")"
           main_sha="$(git rev-parse origin/main)"

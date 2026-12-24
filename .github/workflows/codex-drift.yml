@@ -66,6 +66,13 @@ jobs:
           set -euo pipefail
           gh auth setup-git
           git fetch origin "+refs/heads/main:refs/remotes/origin/main"
+          # Leave the branch alone while Copilot works on it: rewriting it could lose the audit.
+          if [[ "$(gh run list --repo "$GITHUB_REPOSITORY" --branch "$DRIFT_BRANCH" --limit 20 --json event,status \
+            --jq 'any(.[]; .event == "dynamic" and .status != "completed")')" == true ]]; then
+            echo "::notice::Copilot is working on $DRIFT_BRANCH; leaving it for the next run."
+            echo "busy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           old_sha=
           rebased=false
           needs_push=false
@@ -127,6 +134,7 @@ jobs:
 
       - name: Distinguish aligned, drift, and setup error
         id: drift
+        if: steps.branch.outputs.busy != 'true'
         run: |
           helper="$RUNNER_TEMP/codex-drift-automation.ts"
           trusted="$RUNNER_TEMP/codex-drift-trusted"
