@@ -64,6 +64,10 @@ Like Renovate, automation rebuilds an outdated branch instead of rebasing it: if
 reference, date and audit note in `codex-map.yaml` and `main`'s reference has moved since, it becomes `main` plus the
 current reference, in the same PR, followed by a new audit. Anything else, including mapping notes, is kept and rebased.
 
+A Copilot session commits in the name of the account that started it. Once the session has finished, the result
+workflow re-authors those commits as the bot account and keeps Copilot as co-author. The automation's own commits use
+the bot account too. Re-authored commits lose GitHub's Verified badge.
+
 GitHub holds workflows for approval after Copilot pushes. The result workflow then starts CI itself and rebuilds
 "What this PR changes", but only when the branch itself changed nothing in `.github/`; otherwise it asks for approval.
 Bot pushes run workflows without approval, so publication and maintenance never push a branch that changes `.github/`.

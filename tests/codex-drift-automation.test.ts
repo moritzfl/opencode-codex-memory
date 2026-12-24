@@ -43,6 +43,7 @@ import {
   updateReferenceBlock,
   isRebuildable,
 } from "../scripts/codex-drift-automation.js"
+import { reauthor } from "../scripts/reauthor-copilot.js"
 
 const oldRef = "a".repeat(40)
 const newRef = "b".repeat(40)
@@ -356,7 +357,8 @@ describe("Copilot drift result workflow", () => {
     expect(workflow).toContain("workflows: [CI]")
     expect(workflow).toContain('"action_required"')
     expect(workflow).toContain('node "$helper" result')
-    expect(workflow).not.toContain("actions/checkout")
+    expect(workflow.split("\n  publish:\n")[1]).not.toContain("actions/checkout")
+    expect(workflow.split("\n  publish:\n")[1]).not.toContain("COPILOT_BOT_TOKEN")
     expect(workflow).not.toContain("COPILOT_AGENT_TOKEN")
     expect(workflow).not.toContain("secrets.PAT")
     expect(workflow).not.toContain("eval ")
@@ -629,4 +631,49 @@ test("drift pushes use the bot token, not the checkout's", () => {
     const content = fs.readFileSync(path.join(import.meta.dir, "../.github/workflows", name), "utf8")
     expect(content).toMatch(/uses: actions\/checkout@[\s\S]{0,300}persist-credentials: !!bool false/)
   }
+})
+
+test("Copilot's commits are re-authored as the bot", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "drift-author-"))
+  const owner = "1+owner@users.noreply.github.com"
+  const copilot = "Co-authored-by: copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>"
+  const git = (...args: string[]) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim()
+  const commit = (subject: string, author: string, body = "") => {
+    fs.writeFileSync(`${dir}/${subject}`, subject)
+    git("add", subject)
+    git("-c", "user.name=c", "-c", "user.email=c@c", "commit", "-qm", subject, "-m", body, `--author=a <${author}>`)
+    return git("rev-parse", "HEAD")
+  }
+  const log = (head: string) => git("log", "--reverse", "--format=%s|%ae|%ce|%T", `${base}..${head}`).split("\n")
+  git("init", "-qb", "main")
+  const base = commit("base", "h@h")
+  const reference = commit("reference", "h@h")
+  expect(reauthor(dir, base, reference, "owner", "bot", "2+bot@x")).toBe(reference)
+  commit("audit", owner, copilot)
+  commit("direct", "198982749+Copilot@users.noreply.github.com", `Co-authored-by: me <${owner}>`)
+  const head = commit("human", "h@h")
+  const trees = log(head).map((line) => line.split("|")[3])
+
+  const rewritten = reauthor(dir, base, head, "owner", "bot", "2+bot@x")
+  expect(log(rewritten)).toEqual(
+    ["reference|h@h|c@c", "audit|2+bot@x|2+bot@x", "direct|2+bot@x|2+bot@x", "human|h@h|c@c"].map(
+      (line, i) => `${line}|${trees[i]}`,
+    ),
+  )
+  // Everything before Copilot's first commit keeps its identity.
+  expect(git("rev-parse", `${rewritten}~3`)).toBe(reference)
+  const messages = git("log", "--format=%B", `${base}..${rewritten}`)
+  expect(messages.includes(owner)).toBe(false)
+  expect(messages.split(copilot).length).toBe(3)
+  expect(reauthor(dir, base, rewritten, "owner", "bot", "2+bot@x")).toBe(rewritten)
+})
+
+test("drift workflows commit as the bot and re-author only finished, unchanged-workflow branches", () => {
+  const read = (name: string) => fs.readFileSync(path.join(import.meta.dir, "../.github/workflows", name), "utf8")
+  expect(read("codex-drift.yml")).toContain("name: Commit as the bot account")
+  const [job, publish] = read("copilot-drift-result.yml").split("\n  publish:\n")
+  expect(job).toMatch(
+    /\[\[ "\$busy" != true \]\] \|\| continue[\s\S]*?git diff --quiet "\$base" "\$head" -- \.github \|\| continue[\s\S]*?force-with-lease/,
+  )
+  expect(publish).toStartWith("    needs: reauthor\n")
 })
