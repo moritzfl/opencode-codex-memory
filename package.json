@@ -68,7 +68,7 @@
   "dependencies": {
     "@opencode/client": "2.6.7",
     "@opencode/plugin": "2.6.7",
-    "diff": "9.0.0",
+    "diff": "10.0.1",
     "isomorphic-git": "1.45.16",
     "marked": "18.4.4",
     "xdg-basedir": "5.1.0",
