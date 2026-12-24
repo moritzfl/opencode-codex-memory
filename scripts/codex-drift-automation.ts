@@ -755,10 +755,14 @@ function assertTaskTarget(targetRepo: string, prNumber: number, headRef: string)
   }
 }
 
+// Copilot runs an Agent Task on a PR as "address the review comments". Without this it stops because there are none.
+const DIRECT_TASK =
+  "This message is your task. There are no review comments to address, so do not stop for lack of them: do all of the work below and commit the result."
+
 export function createTaskPayload(targetRepo: string, prNumber: number, headRef: string) {
   assertTaskTarget(targetRepo, prNumber, headRef)
   return {
-    prompt: `${COPILOT_CUSTOM_INSTRUCTIONS} Repository: ${targetRepo}. Pull request: #${prNumber}. Work on head branch ${headRef}.`,
+    prompt: `${DIRECT_TASK} ${COPILOT_CUSTOM_INSTRUCTIONS} Repository: ${targetRepo}. Pull request: #${prNumber}. Work on head branch ${headRef}.`,
     base_ref: "main",
     head_ref: headRef,
     create_pull_request: false,
@@ -776,7 +780,7 @@ export function createRebaseTaskPayload(targetRepo: string, prNumber: number, he
   assertTaskTarget(targetRepo, prNumber, headRef)
   assertRef(mainSha)
   return {
-    prompt: `${COPILOT_REBASE_INSTRUCTIONS} Repository: ${targetRepo}. Pull request: #${prNumber}. Work on head branch ${headRef}. Rebase it onto main commit ${mainSha}, then push the same branch.`,
+    prompt: `${DIRECT_TASK} ${COPILOT_REBASE_INSTRUCTIONS} Repository: ${targetRepo}. Pull request: #${prNumber}. Work on head branch ${headRef}. Rebase it onto main commit ${mainSha}, then push the same branch.`,
     base_ref: "main",
     head_ref: headRef,
     create_pull_request: false,

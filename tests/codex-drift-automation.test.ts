@@ -387,8 +387,12 @@ describe("automatic Copilot Agent Task", () => {
 
   test("builds the exact Agent Tasks API payload without report content", () => {
     const payload = createTaskPayload("moritzfl/opencode-codex-memory", 42, "drift/codex-upstream")
+    expect(payload.prompt).toStartWith("This message is your task. There are no review comments to address")
+    expect(payload.prompt).toEndWith(
+      `${COPILOT_CUSTOM_INSTRUCTIONS} Repository: moritzfl/opencode-codex-memory. Pull request: #42. Work on head branch drift/codex-upstream.`,
+    )
     expect(payload).toEqual({
-      prompt: `${COPILOT_CUSTOM_INSTRUCTIONS} Repository: moritzfl/opencode-codex-memory. Pull request: #42. Work on head branch drift/codex-upstream.`,
+      prompt: payload.prompt,
       base_ref: "main",
       head_ref: "drift/codex-upstream",
       create_pull_request: false,
@@ -421,6 +425,7 @@ describe("automatic Copilot Agent Task", () => {
     expect(payload.prompt).not.toContain("Drift-script output")
     const rebase = createRebaseTaskPayload("moritzfl/opencode-codex-memory", 42, "drift/codex-upstream", newestRef)
     expect(rebase.prompt).toContain(`main commit ${newestRef}`)
+    expect(rebase.prompt).toStartWith("This message is your task")
     expect(rebase.prompt).toContain("rebase (never merge)")
     expect(rebase.prompt).toContain("format, typecheck, and tests")
     expect(rebase.prompt).not.toContain("Review the current PR")
