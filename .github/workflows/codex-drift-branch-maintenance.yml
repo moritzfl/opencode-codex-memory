@@ -170,7 +170,8 @@ jobs:
             --input "$RUNNER_TEMP/codex-maintenance-body-updated.json" > /dev/null
 
       - name: Request Copilot audit task
-        if: steps.maintain.outputs.audit_ready == 'true'
+        # A push to main only involves Copilot to resolve conflicts, never for another audit.
+        if: github.event_name != 'push' && steps.maintain.outputs.audit_ready == 'true'
         env:
           GH_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN || secrets.GITHUB_TOKEN }}
           COPILOT_BOT_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN }}

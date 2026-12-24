@@ -360,6 +360,9 @@ describe("automatic Copilot Agent Task", () => {
       "utf8",
     )
     const workflows = mainWorkflow + "\n" + maintenanceWorkflow
+    // Pushes to main only involve Copilot to resolve conflicts.
+    expect(maintenanceWorkflow).toContain("if: github.event_name != 'push' && steps.maintain.outputs.audit_ready")
+    expect(maintenanceWorkflow).toContain("if: steps.maintain.outputs.conflict == 'true'")
     expect(workflows.match(/COPILOT_BOT_TOKEN: /g)?.length).toBeGreaterThanOrEqual(5)
     expect(workflows).toContain("COPILOT_BOT_TOKEN || secrets.GITHUB_TOKEN")
     expect(workflows).toContain('COMMENT_TOKEN="$GH_TOKEN"')

@@ -59,7 +59,8 @@ create reference commits; they can publish an existing branch diff when its PR i
 A dedicated maintenance workflow runs on pushes to `main`, on schedule, and on manual dispatch. The fixed drift branch
 fast-forwards when strictly stale and otherwise rebases onto `origin/main`, preserving all branch commits. Rebase
 conflicts request a separate same-branch coding task limited to conflict resolution, format/typecheck/tests, and pushing
-without merge. Only the successful rebase uses `--force-with-lease` with the captured old remote SHA; all other pushes
+without merge. A push to `main` never requests an audit; it only asks Copilot to resolve such a conflict,
+for example after a new drift baseline lands on `main`. Only the successful rebase uses `--force-with-lease` with the captured old remote SHA; all other pushes
 are regular fast-forwards. A reference-only PR is automatically closed and its branch deleted only when main is already
 aligned or a completed rebase leaves no diff; implementation, test, tooling, and other changes remain open.
 
