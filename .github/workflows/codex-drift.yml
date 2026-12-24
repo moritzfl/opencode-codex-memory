@@ -226,16 +226,21 @@ jobs:
           created=false
           pr_number="$(gh pr list --base main --head "$DRIFT_BRANCH" --state open --json number --jq '.[0].number // empty')"
           if [[ -n "$pr_number" ]]; then
-            gh pr view "$pr_number" --json body --jq .body > "$RUNNER_TEMP/codex-drift-existing-body.md"
+            gh api "/repos/$GITHUB_REPOSITORY/pulls/$pr_number" --jq '.body // ""' > "$RUNNER_TEMP/codex-drift-existing-body.md"
             node "$helper" pr-body-audit "$PREVIOUS_REF" "$UPSTREAM_REF" "$RUNNER_TEMP/drift-before.txt" \
               "$RUNNER_TEMP/codex-audit.txt" "$RUNNER_TEMP/codex-drift-files.z" "$RUNNER_TEMP/codex-drift-body.md" \
               "$RUNNER_TEMP/codex-drift-existing-body.md"
-            gh pr edit "$pr_number" --body-file "$RUNNER_TEMP/codex-drift-body.md"
+            jq -n --rawfile body "$RUNNER_TEMP/codex-drift-body.md" '{body: $body}' > "$RUNNER_TEMP/codex-drift-body.json"
+            gh api --method PATCH "/repos/$GITHUB_REPOSITORY/pulls/$pr_number" \
+              --input "$RUNNER_TEMP/codex-drift-body.json" > /dev/null
           else
             node "$helper" pr-body-audit "$PREVIOUS_REF" "$UPSTREAM_REF" "$RUNNER_TEMP/drift-before.txt" \
               "$RUNNER_TEMP/codex-audit.txt" "$RUNNER_TEMP/codex-drift-files.z" "$RUNNER_TEMP/codex-drift-body.md"
-            gh pr create --base main --head "$DRIFT_BRANCH" --title "Review Codex upstream drift" \
-              --body-file "$RUNNER_TEMP/codex-drift-body.md"
+            jq -n --arg head "$DRIFT_BRANCH" --rawfile body "$RUNNER_TEMP/codex-drift-body.md" \
+              '{title: "Review Codex upstream drift", head: $head, base: "main", body: $body}' \
+              > "$RUNNER_TEMP/codex-drift-create.json"
+            gh api --method POST "/repos/$GITHUB_REPOSITORY/pulls" \
+              --input "$RUNNER_TEMP/codex-drift-create.json" > /dev/null
             created=true
           fi
           if [[ -z "$pr_number" ]]; then
@@ -291,7 +296,8 @@ jobs:
             echo "::notice::PR head changed during publication; refusing Agent Task for the newer head until the next drift publication run."
             exit 0
           fi
-          GH_TOKEN="$GH_TOKEN" gh pr view "$PR_NUMBER" --json body --jq .body > "$RUNNER_TEMP/codex-drift-task-body.md"
+          GH_TOKEN="$GH_TOKEN" gh api "/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" \
+            --jq '.body // ""' > "$RUNNER_TEMP/codex-drift-task-body.md"
           task_status="$(node "$helper" task-status "$RUNNER_TEMP/codex-drift-task-body.md" "$current_head")"
           if [[ "$task_status" == "current" ]]; then
             echo "::notice::Copilot Agent Task was already requested for $current_head; skipping duplicate."
@@ -327,8 +333,12 @@ jobs:
             echo "::notice::Requested Copilot Agent Task for PR #$PR_NUMBER at $current_head using GitHub Auto model selection."
           fi
 
-          GH_TOKEN="$GH_TOKEN" gh pr view "$PR_NUMBER" --json body --jq .body > "$RUNNER_TEMP/codex-drift-tasked-body.md"
+          GH_TOKEN="$GH_TOKEN" gh api "/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" \
+            --jq '.body // ""' > "$RUNNER_TEMP/codex-drift-tasked-body.md"
           node "$helper" mark-task "$RUNNER_TEMP/codex-drift-tasked-body.md" "$current_head" \
             "$RUNNER_TEMP/codex-drift-marked-task-body.md"
-          GH_TOKEN="$COMMENT_TOKEN" gh pr edit "$PR_NUMBER" --body-file "$RUNNER_TEMP/codex-drift-marked-task-body.md"
+          jq -n --rawfile body "$RUNNER_TEMP/codex-drift-marked-task-body.md" '{body: $body}' \
+            > "$RUNNER_TEMP/codex-drift-marked-task-body.json"
+          GH_TOKEN="$COMMENT_TOKEN" gh api --method PATCH "/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" \
+            --input "$RUNNER_TEMP/codex-drift-marked-task-body.json" > /dev/null
           echo "::notice::Requested Copilot Agent Task for PR #$PR_NUMBER at $current_head using GitHub Auto model selection."
