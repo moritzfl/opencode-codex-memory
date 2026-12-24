@@ -360,13 +360,41 @@ describe("projectCwdFromSessions", () => {
     const root = path.dirname(seedProject("project-a", "cwd-a", { "MEMORY.md": "A" }))
     const session = path.join(root, "session.jsonl")
     const record = JSON.stringify({ cwd: root })
-    const prefix = `${JSON.stringify({ cwd: "relative" })}\r\n${record}\r\n`
+    const prefix = `${JSON.stringify({ type: "summary" })}\r\n${record}\r\n`
     fs.writeFileSync(session, prefix + " ".repeat(65535 - Buffer.byteLength(prefix)) + "é")
     expect(mod().projectCwdFromSessions(root)).toBe(fs.realpathSync.native(root))
     const exact = " ".repeat(65536 - Buffer.byteLength(record)) + record
     fs.writeFileSync(session, exact)
     expect(mod().projectCwdFromSessions(root)).toBe(fs.realpathSync.native(root))
     fs.writeFileSync(session, exact + "\n")
+    expect(mod().projectCwdFromSessions(root)).toBeNull()
+  })
+
+  it("takes each session's first cwd and falls back when it no longer resolves", () => {
+    const root = path.dirname(seedProject("project-a", "cwd-a", { "MEMORY.md": "A" }))
+    fs.utimesSync(path.join(root, "session.jsonl"), 1000, 1000)
+    const older = fs.realpathSync.native(path.join(TEST_ROOT, "cwd-a"))
+    const latest = path.join(root, "new.jsonl")
+    const gone = JSON.stringify({ cwd: path.join(TEST_ROOT, "gone") })
+    const later = JSON.stringify({ cwd: root })
+
+    for (const first of [gone, JSON.stringify({ cwd: "relative" })]) {
+      fs.writeFileSync(latest, `${first}\n${later}`)
+      expect(mod().projectCwdFromSessions(root)).toBe(older)
+      // Truncated, but the starting cwd was read: the older session still applies.
+      fs.writeFileSync(latest, `${first}\n${" ".repeat(65536)}\n`)
+      expect(mod().projectCwdFromSessions(root)).toBe(older)
+    }
+  })
+
+  it("ignores a session continued elsewhere", () => {
+    const root = path.dirname(seedProject("project-a", "cwd-a", { "MEMORY.md": "A" }))
+    fs.utimesSync(path.join(root, "session.jsonl"), 1000, 1000)
+    const stub = [{ cwd: root }, { type: "continued-in", continuedInSessionId: "next" }]
+    const records = stub.map((record) => JSON.stringify(record)).join("\n")
+    fs.writeFileSync(path.join(root, "new.jsonl"), records)
+    expect(mod().projectCwdFromSessions(root)).toBe(fs.realpathSync.native(path.join(TEST_ROOT, "cwd-a")))
+    fs.writeFileSync(path.join(root, "new.jsonl"), `${records}\n${" ".repeat(65536)}\n`)
     expect(mod().projectCwdFromSessions(root)).toBeNull()
   })
 

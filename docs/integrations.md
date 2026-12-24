@@ -136,11 +136,13 @@ Use exact folder names, including capitalization. An invalid entry, such as
 an empty string, hidden folder, or path, disables the entire import and
 leaves existing copies in place. Check `memory_inspect` for configuration warnings.
 
-For each selected project with Markdown files, the plugin looks for an existing
-working directory in the first 64 KiB of up to four recent session files,
-newest first. It reads only complete records. If a truncated session leaves
-the directory unknown, the plugin skips that project and keeps its last
-scoped copy. Claude import and Codex sharing have separate staging directories.
+For each selected project with Markdown files, the plugin checks up to four
+recent session files, newest first, for the directory the session started in.
+It reads only complete records in the first 64 KiB and skips sessions that were
+continued elsewhere. The first directory that still exists wins. If a truncated
+session leaves the answer unknown, the plugin skips that project and keeps its
+last scoped copy. Claude import and Codex sharing have separate staging
+directories.
 
 ### Stop or narrow Claude import
 

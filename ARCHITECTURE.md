@@ -368,8 +368,10 @@ phase 2 instead of a migration UI:
 - Reads `~/.claude/projects/<key>/memory/**/*.md` (optional `claude_home` /
   `projects` allowlist).
 - Resolves `cwd` from complete records in the first 64 KiB of each of the
-  four newest project `*.jsonl` files. An inconclusive truncated prefix
-  stops the search. An unresolved project keeps its last scoped copy.
+  four newest project `*.jsonl` files. Each session counts only its first
+  `cwd`; sessions continued elsewhere are skipped. A truncated prefix that
+  settles neither stops the search. An unresolved project keeps its last
+  scoped copy.
 - Whole-project replace into
   `extensions/external_agent_import/resources/<key>/` plus `scope.json`
   (`{ "cwd": "..." }`) and codex-aligned `instructions.md`.

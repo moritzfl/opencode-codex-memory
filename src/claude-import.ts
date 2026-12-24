@@ -145,21 +145,39 @@ export function projectCwdFromSessions(projectRoot: string): string | null {
     const truncated = size > MAX_SCOPE_PREFIX_BYTES
     const end = truncated ? prefix.lastIndexOf("\n", MAX_SCOPE_PREFIX_BYTES - 1) : size
     if (end < 0) return null
-    for (const line of prefix.toString("utf8", 0, end).split("\n")) {
-      if (!line.trim()) continue
-      try {
-        const cwd = JSON.parse(line)?.cwd
-        if (typeof cwd !== "string" || !path.isAbsolute(cwd)) continue
-        const canonical = fs.realpathSync.native(cwd)
-        if (fs.statSync(canonical).isDirectory()) return canonical
-      } catch {
-        continue
-      }
+    const cwd = sessionCwd(prefix.toString("utf8", 0, end))
+    if (cwd === null) {
+      // The unread suffix could establish a different scope than an older session.
+      if (truncated) return null
+      continue
     }
-    // The unread suffix could establish a different scope than an older session.
-    if (truncated) return null
+    if (!path.isAbsolute(cwd)) continue
+    try {
+      const canonical = fs.realpathSync.native(cwd)
+      if (fs.statSync(canonical).isDirectory()) return canonical
+    } catch {
+      continue
+    }
   }
   return null
+}
+
+/** Codex summarize_session: only the first cwd counts, and a session continued elsewhere has none. */
+function sessionCwd(records: string): string | null {
+  let cwd: string | null = null
+  for (const line of records.split("\n")) {
+    if (!line.trim()) continue
+    let record
+    try {
+      record = JSON.parse(line)
+    } catch {
+      continue
+    }
+    const next = record?.continuedInSessionId
+    if (record?.type === "continued-in" && typeof next === "string" && next.trim()) return null
+    if (cwd === null && typeof record?.cwd === "string") cwd = record.cwd
+  }
+  return cwd
 }
 
 function collectMarkdownFiles(

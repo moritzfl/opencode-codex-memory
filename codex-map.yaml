@@ -508,9 +508,11 @@ mappings:
       (not fatal); no state-DB enqueue (sync runs inside the claimed phase-2 job
       after baseline, before diff, same ordering as codex-interop import);
       invalid or hidden keys disable the entire selection. Only selected projects
-      with Markdown need session reads. Use the first existing absolute cwd
-      without requiring a migratable message and timestamp (records_cla.rs).
-      An unresolved truncated prefix stops fallback to older sessions. Prune
+      with Markdown need session reads. As in records_cla.rs, each session counts
+      only its first cwd, and a continued-in session has none; an unusable cwd
+      falls back to an older session. A truncated prefix with no cwd (or a
+      continued-in marker) stops the search. DIVERGENCE: unlike records_cla.rs,
+      a session needs no migratable message or timestamp. Prune
       stale owned names before writing replacements, including case-only renames.
       Instructions add optional [from claude] provenance tag. Continuous import
       stays opt-in; Codex #68286 enables the user-selected migration feature by default.
