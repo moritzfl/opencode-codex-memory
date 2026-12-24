@@ -113,7 +113,8 @@ jobs:
           helper="$RUNNER_TEMP/codex-drift-automation.ts"
           trusted="$RUNNER_TEMP/codex-drift-trusted"
           upstream_ref="$(git -C "$RUNNER_TEMP/codex-upstream" rev-parse HEAD)"
-          previous_ref="$(node "$helper" reference codex-map.yaml)"
+          git show origin/main:codex-map.yaml > "$RUNNER_TEMP/codex-map-main.yaml"
+          previous_ref="$(node "$helper" reference "$RUNNER_TEMP/codex-map-main.yaml")"
           echo "upstream_ref=$upstream_ref" >> "$GITHUB_OUTPUT"
           echo "previous_ref=$previous_ref" >> "$GITHUB_OUTPUT"
 
