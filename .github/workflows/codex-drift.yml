@@ -326,7 +326,10 @@ jobs:
           GH_TOKEN="$GH_TOKEN" gh api "/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" \
             --jq '.body // ""' > "$RUNNER_TEMP/codex-drift-task-body.md"
           task_status="$(node "$helper" task-status "$RUNNER_TEMP/codex-drift-task-body.md" "$current_head")"
-          if [[ "$task_status" == "current" ]]; then
+          # Ask again if Copilot finished without findings. Findings are checked below.
+          copilot="$(gh api "/repos/$GITHUB_REPOSITORY/commits/$current_head/check-runs?check_name=copilot" \
+            --jq '.check_runs | max_by(.id) | .status')" || copilot=unknown
+          if [[ "$task_status" == "current" && "$copilot" != completed ]]; then
             echo "::notice::Copilot Agent Task was already requested for $current_head; skipping duplicate."
             exit 0
           fi

@@ -369,7 +369,7 @@ function progress(findings: readonly string[], copilot: Check | undefined, check
     ? "Copilot **recommends merging**"
     : findings.length
       ? "Copilot gave **no recommendation**, so judge the changes yourself"
-      : copilot?.status === "completed" && "Copilot left **no findings**, so judge the changes yourself"
+      : copilot?.status === "completed" && "Copilot left **no findings**; the next drift run asks again"
   const pending = approval
     ? `⚠️ **Your action:** ${checkLink({ ...approval, name: "approve the workflows" })} to run the checks`
     : copilot && copilot.status !== "completed"

@@ -517,3 +517,30 @@ test("only a branch holding nothing but an outdated reference is rebuilt", () =>
   expect(isRebuildable(base, main, branch.replace("watch_paths:", "watch_paths:\n  - extra"))).toBe(false)
   expect(isRebuildable(base, main, "codex_ref: x\n")).toBe(false)
 })
+
+test("an audit that returned nothing is requested again", () => {
+  for (const name of ["codex-drift.yml", "codex-drift-branch-maintenance.yml"]) {
+    const content = fs.readFileSync(path.join(import.meta.dir, "../.github/workflows", name), "utf8")
+
+    const lines = content.split("\n")
+    const start = lines.findIndex((line) => line.includes("# Ask again if Copilot"))
+    const end = lines.findIndex((line, i) => i > start && line.trim() === "fi")
+    const snippet = lines.slice(start, end + 1).join("\n")
+    for (const [requested, copilot, asks] of [
+      [true, "completed", true],
+      [true, "in_progress", false],
+      [true, "null", false],
+      [false, "completed", true],
+      [false, "in_progress", true],
+    ]) {
+      const stubs = `set -euo pipefail
+gh() { echo ${copilot}; }
+task_status=${requested ? "current" : "stale"}
+node() { echo $task_status; }
+current_head=h head_sha=h REPOSITORY=r GITHUB_REPOSITORY=r PR_NUMBER=1 RUNNER_TEMP=/tmp COMMENT_TOKEN=t helper=h`
+
+      const output = execFileSync("bash", ["-c", `${stubs}\n${snippet}\necho PROCEEDS`], { encoding: "utf8" })
+      expect([name, requested, copilot, output.includes("PROCEEDS")]).toEqual([name, requested, copilot, asks])
+    }
+  }
+})
