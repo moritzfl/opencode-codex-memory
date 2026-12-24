@@ -24,15 +24,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Preflight the configured publication PAT
+      - name: Preflight the configured automation tokens
         env:
+          COPILOT_BOT_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN }}
           GH_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN }}
         run: |
-          if [[ -z "${GH_TOKEN:-}" ]]; then
-            echo "::notice::COPILOT_AGENT_TOKEN is not configured; gh operations will fall back to GITHUB_TOKEN."
-            exit 0
+          if [[ -n "${COPILOT_BOT_TOKEN:-}" ]] && ! GH_TOKEN="$COPILOT_BOT_TOKEN" gh api /rate_limit > "$RUNNER_TEMP/codex-drift-bot-preflight.json"; then
+            echo "::error::COPILOT_BOT_TOKEN failed GitHub API preflight; check its validity and permissions."
+            exit 1
           fi
-          if ! gh api /rate_limit > "$RUNNER_TEMP/codex-drift-pat-preflight.json"; then
+          if [[ -n "${COPILOT_AGENT_TOKEN:-}" ]] && ! GH_TOKEN="$COPILOT_AGENT_TOKEN" gh api /rate_limit > "$RUNNER_TEMP/codex-drift-agent-preflight.json"; then
             echo "::error::COPILOT_AGENT_TOKEN failed GitHub API preflight; check its validity and permissions."
             exit 1
           fi
@@ -60,9 +61,10 @@ jobs:
       - name: Align the fixed drift branch with main
         id: branch
         env:
-          GH_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          gh auth setup-git
           git fetch origin "+refs/heads/main:refs/remotes/origin/main"
           old_sha=
           rebased=false
@@ -187,6 +189,7 @@ jobs:
         id: push
         if: steps.drift.outputs.status == '1' || steps.branch.outputs.needs_push == 'true'
         env:
+          GH_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN || secrets.GITHUB_TOKEN }}
           BRANCH_OLD_SHA: ${{ steps.branch.outputs.old_sha }}
           BRANCH_REBASED: ${{ steps.branch.outputs.rebased }}
         run: |
@@ -206,7 +209,7 @@ jobs:
         id: publish
         if: steps.drift.outputs.status == '0' || steps.drift.outputs.status == '1'
         env:
-          GH_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN || secrets.GITHUB_TOKEN }}
           PREVIOUS_REF: ${{ steps.drift.outputs.previous_ref }}
           UPSTREAM_REF: ${{ steps.drift.outputs.upstream_ref }}
         run: |
@@ -251,11 +254,12 @@ jobs:
           steps.publish.outputs.pr_number != '' &&
           (steps.publish.outputs.created == 'true' || steps.push.outputs.reference_updated == 'true')
         env:
-          GH_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN || secrets.GITHUB_TOKEN }}
+          COPILOT_BOT_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN }}
           COPILOT_AGENT_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN }}
         run: |
-          if [[ -n "${COPILOT_AGENT_TOKEN:-}" ]]; then
-            echo "::notice::PAT-authored branch activity triggers normal CI; skipping duplicate dispatch for $DRIFT_BRANCH."
+          if [[ -n "${COPILOT_BOT_TOKEN:-}" ]]; then
+            echo "::notice::Bot-authored branch activity triggers normal CI; skipping duplicate dispatch for $DRIFT_BRANCH."
             exit 0
           fi
           if ! gh workflow run ci.yml --ref "$DRIFT_BRANCH"; then
@@ -266,12 +270,17 @@ jobs:
       - name: Request Copilot Agent Task for the confirmed PR
         if: ${{ !cancelled() && steps.publish.outputs.pr_number != '' }}
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN || secrets.GITHUB_TOKEN }}
+          COPILOT_BOT_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN }}
           COPILOT_AGENT_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN }}
           PR_NUMBER: ${{ steps.publish.outputs.pr_number }}
           REFERENCE_HEAD_SHA: ${{ steps.publish.outputs.reference_head_sha }}
         run: |
           helper="$RUNNER_TEMP/codex-drift-automation.ts"
+          COMMENT_TOKEN="$GH_TOKEN"
+          if [[ -n "${COPILOT_BOT_TOKEN:-}" ]]; then
+            COMMENT_TOKEN="$COPILOT_BOT_TOKEN"
+          fi
           if [[ -z "${COPILOT_AGENT_TOKEN:-}" ]]; then
             echo "::notice::COPILOT_AGENT_TOKEN is not configured; skipping Copilot Agent Task. Deterministic drift PR automation is complete."
             exit 0
@@ -306,7 +315,7 @@ jobs:
             fi
             node "$helper" task-comment-payload "$GITHUB_REPOSITORY" "$PR_NUMBER" "$DRIFT_BRANCH" \
               "$RUNNER_TEMP/codex-drift-task-comment.json"
-            if ! GH_TOKEN="$COPILOT_AGENT_TOKEN" gh api --method POST \
+            if ! GH_TOKEN="$COMMENT_TOKEN" gh api --method POST \
               "/repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
               --input "$RUNNER_TEMP/codex-drift-task-comment.json" \
               > "$RUNNER_TEMP/codex-drift-task-comment-response.json"; then
@@ -321,5 +330,5 @@ jobs:
           GH_TOKEN="$GH_TOKEN" gh pr view "$PR_NUMBER" --json body --jq .body > "$RUNNER_TEMP/codex-drift-tasked-body.md"
           node "$helper" mark-task "$RUNNER_TEMP/codex-drift-tasked-body.md" "$current_head" \
             "$RUNNER_TEMP/codex-drift-marked-task-body.md"
-          GH_TOKEN="$GH_TOKEN" gh pr edit "$PR_NUMBER" --body-file "$RUNNER_TEMP/codex-drift-marked-task-body.md"
+          GH_TOKEN="$COMMENT_TOKEN" gh pr edit "$PR_NUMBER" --body-file "$RUNNER_TEMP/codex-drift-marked-task-body.md"
           echo "::notice::Requested Copilot Agent Task for PR #$PR_NUMBER at $current_head using GitHub Auto model selection."

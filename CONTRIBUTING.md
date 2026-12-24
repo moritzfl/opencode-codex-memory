@@ -50,9 +50,11 @@ runtime. Those are fine **only** when they are deliberate and recorded as a
 
 ## One-time Copilot drift automation setup
 
-Deterministic drift detection and classification work without Copilot. Without a PAT,
-PR publication and CI dispatch fall back to `GITHUB_TOKEN`; this can require approval
-for bot-authored PRs, and the Copilot Agent Task is skipped. Aligned reruns never
+Deterministic drift detection and classification work without Copilot. Publication,
+PR-body maintenance, pushes, and CI dispatch use `COPILOT_BOT_TOKEN` when configured,
+otherwise `GITHUB_TOKEN`; the human main PAT is never a publication fallback.
+`github-actions`-authored PRs can require approval. The Copilot Agent Task uses the
+main PAT exclusively and is skipped without it. Aligned reruns never
 create reference commits; they can publish an existing branch diff when its PR is missing.
 A dedicated maintenance workflow runs on pushes to `main`, on schedule, and on manual dispatch. The fixed drift branch
 fast-forwards when strictly stale and otherwise rebases onto `origin/main`, preserving all branch commits. Rebase
@@ -61,24 +63,28 @@ without merge. Only the successful rebase uses `--force-with-lease` with the cap
 are regular fast-forwards. A reference-only PR is automatically closed and its branch deleted only when main is already
 aligned or a completed rebase leaves no diff; implementation, test, tooling, and other changes remain open.
 
-To prefer a PAT for PR creation/update and CI dispatch, and to attempt actual same-branch
-coding execution whenever drift publication confirms a PR:
+For machine-user publication plus actual same-branch coding execution:
 
-1. Create a user-to-server PAT scoped only to this repository. Grant **Agent tasks:
-   read/write**, plus **metadata: read** and **actions, contents, issues, and pull
-   requests: read/write**. The token owner must have Copilot coding-agent access.
-2. Add the PAT as the repository Actions secret `COPILOT_AGENT_TOKEN`. Never commit
-   or print the token.
+1. Add the dedicated `moritzfl-bot` machine user as a repository collaborator with
+   **Write** access. Create a classic PAT owned by that account because fine-grained
+   PATs cannot currently access a personal-user repository merely as an outside
+   collaborator. Grant only `repo` and `workflow`, set a short expiration, and use it
+   only for this repository. It does not need **Agent Tasks** permission. Store it as
+   the repository Actions secret `COPILOT_BOT_TOKEN`; the collaborator role and short
+   lifetime limit the broad classic-token scope.
+2. Keep the user-to-server PAT owned by `moritzfl` as `COPILOT_AGENT_TOKEN`. Grant **Agent
+   tasks: read/write**, plus **metadata: read** and the same publication permissions.
+   The owner must have Copilot coding-agent access. Never commit or print either token.
 
-The workflow preflights a configured PAT with `/rate_limit` before drift processing;
-invalid credentials fail clearly. Task requests use `POST /agents/repos/{owner}/{repo}/tasks`
+Configured PATs are preflighted with `/rate_limit` before drift processing; invalid
+credentials fail clearly. Task requests use `POST /agents/repos/{owner}/{repo}/tasks`
 with GitHub Auto model selection, the exact drift head ref, `base_ref: main`, and
 `create_pull_request: false`. The full-head-SHA `copilot-task-requested:` marker
 deduplicates successful requests; an old assignment marker does not suppress a task.
 The Agent Tasks POST uses `COPILOT_AGENT_TOKEN` exclusively and never falls back to `GITHUB_TOKEN` or an
 assignee/reviewer API. When it succeeds, Copilot work appears as the Copilot agent rather than as a human-authored
 `@copilot` request. Manual CI dispatch is limited to newly created PRs and pushed reference updates made with
-`GITHUB_TOKEN`; PAT-authored branch activity relies on normal CI events to avoid duplicates.
+`GITHUB_TOKEN`; bot-authored branch activity relies on normal CI events to avoid duplicates.
 
 GitHub Agent Tasks is a public preview available to Copilot Pro, Pro+, and Max, subject
 to repository policy and model availability. `head_ref` plus `base_ref` targets coding
@@ -86,10 +92,9 @@ execution on the existing PR branch; this is distinct from the Issues assignee A
 can request review/assignment without guaranteeing a coding-agent session or edit. A live
 run is still required to verify account, repository-policy, and endpoint availability. If the endpoint
 returns 403 or 422, automation posts an `@copilot` comment prefixed
-`[Automated drift CI fallback — GitHub Agent Tasks API unavailable]`. GitHub attributes PAT-authored comments to the
-token owner even when the text identifies CI as the originator; server-to-server `GITHUB_TOKEN` cannot start Agent
-Tasks. Therefore, to avoid the human-bot impression, prefer a PAT with **Agent tasks: write** so direct API creation
-succeeds. GitHub Auto selects the model, and other API failures fail visibly.
+`[Automated drift CI fallback — GitHub Agent Tasks API unavailable]`. Fallback comments use the bot token when configured, otherwise `GITHUB_TOKEN`, so they do not
+require human main-token authorship; server-to-server `GITHUB_TOKEN` cannot start Agent Tasks.
+Therefore, prefer a main PAT with **Agent tasks: write** so direct API creation succeeds. GitHub Auto selects the model, and other API failures fail visibly.
 
 ## Development
 

@@ -8,6 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: write
   contents: read
   checks: read
   pull-requests: write
@@ -88,17 +89,22 @@ jobs:
             [[ "$check_id" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid Copilot check ID" >&2; exit 1; }
             marker="<!-- copilot-drift-result:$check_id -->"
 
-            comments_file="$RUNNER_TEMP/copilot-drift-comments-$pr_number.json"
-            gh api --paginate --slurp "/repos/$GITHUB_REPOSITORY/issues/$pr_number/comments?per_page=100" > "$comments_file"
-            if jq -e --arg marker "$marker" 'any(.[][]; ((.body // "") | contains($marker)))' "$comments_file" >/dev/null; then
-              echo "Copilot result $check_id was already published on PR #$pr_number."
-              continue
-            fi
-
             compare_file="$RUNNER_TEMP/copilot-drift-compare-$pr_number.json"
             gh api "/repos/$GITHUB_REPOSITORY/compare/$base_sha...$head_sha" > "$compare_file"
             files_file="$RUNNER_TEMP/copilot-drift-files-$pr_number.json"
             gh api --paginate --slurp "/repos/$GITHUB_REPOSITORY/pulls/$pr_number/files?per_page=100" > "$files_file"
+
+            ci_heads_file="$RUNNER_TEMP/copilot-drift-ci-heads-$pr_number.txt"
+            gh run list --workflow ci.yml --branch "$head_ref" --limit 100 --json headSha \
+              --jq '.[].headSha' > "$ci_heads_file"
+            if [[ "$EVENT_NAME" == check_run ]] && \
+               jq -e '.check_run.name == "copilot"' "$GITHUB_EVENT_PATH" >/dev/null && \
+               jq -e 'any(.commits[]?; (.commit.message // "") | test("co-authored-by:\\s*[^\\r\\n]*copilot"; "i"))' \
+                 "$compare_file" >/dev/null && \
+               ! grep -Fxq "$head_sha" "$ci_heads_file"; then
+              gh workflow run ci.yml --ref "$head_ref"
+              echo "Dispatched ci.yml for Copilot implementation head $head_sha."
+            fi
 
             result_file="$RUNNER_TEMP/copilot-drift-result-$pr_number.md"
             CHECKS_FILE="$checks_file" \
@@ -124,8 +130,17 @@ jobs:
               const commitLines = copilotCommits.length
                 ? copilotCommits.map((commit) => `- [${commit.sha.slice(0, 12)}](${commit.html_url}) — ${clean(commit.commit?.message.split("\n")[0], 120)}`)
                 : ["- None found in the PR commit range."]
+              const inlineCode = (value) => {
+                const text = String(value ?? "")
+                if (!text.includes("`")) return `\`${text}\``
+                const ticks = Math.max(...Array.from(text.matchAll(/`+/g), (match) => match[0].length), 0) + 1
+                const fence = "`".repeat(ticks)
+                return `${fence} ${text} ${fence}`
+              }
+              const cleanFilename = (value) => String(value ?? "")
+                .replaceAll(/[\r\n]/g, " ").replaceAll(/\s+/g, " ").trim().slice(0, 300)
               const fileLines = files.length
-                ? files.map((file) => `- \`${clean(file.filename, 300)}\``)
+                ? files.map((file) => `- ${inlineCode(cleanFilename(file.filename))}`)
                 : ["- No changed files reported."]
               const currentChecks = [...(checks.check_runs ?? [])]
                 .sort((a, b) => String(a.completed_at ?? a.started_at).localeCompare(String(b.completed_at ?? b.started_at)) || Number(a.id) - Number(b.id))
@@ -157,9 +172,23 @@ jobs:
               fs.writeFileSync(process.env.RESULT_FILE, `${body}\n`)
             '
 
-            jq -n --rawfile body "$result_file" '{body: $body}' > "$RUNNER_TEMP/copilot-drift-comment-$pr_number.json"
-            gh api --method POST \
-              "/repos/$GITHUB_REPOSITORY/issues/$pr_number/comments" \
-              --input "$RUNNER_TEMP/copilot-drift-comment-$pr_number.json" > /dev/null
-            echo "Published Copilot result $check_id for PR #$pr_number at $head_sha."
+            comments_file="$RUNNER_TEMP/copilot-drift-comments-$pr_number.json"
+            gh api --paginate --slurp "/repos/$GITHUB_REPOSITORY/issues/$pr_number/comments?per_page=100" > "$comments_file"
+            existing_comment="$(jq -c --arg marker "$marker" \
+              '[.[][] | select((.body // "") | contains($marker))] | first // empty' "$comments_file")"
+            payload="$RUNNER_TEMP/copilot-drift-comment-$pr_number.json"
+            jq -n --rawfile body "$result_file" '{body: $body}' > "$payload"
+            if [[ -z "$existing_comment" ]]; then
+              gh api --method POST "/repos/$GITHUB_REPOSITORY/issues/$pr_number/comments" \
+                --input "$payload" > /dev/null
+              echo "Published Copilot result $check_id for PR #$pr_number at $head_sha."
+            elif ! jq -e --rawfile body "$result_file" --argjson comment "$existing_comment" \
+              '$comment.body == $body' >/dev/null; then
+              comment_id="$(jq -r '.id' <<< "$existing_comment")"
+              gh api --method PATCH "/repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" \
+                --input "$payload" > /dev/null
+              echo "Refreshed Copilot result $check_id for PR #$pr_number at $head_sha."
+            else
+              echo "Copilot result $check_id is current for PR #$pr_number at $head_sha."
+            fi
           done

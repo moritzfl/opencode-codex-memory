@@ -30,10 +30,11 @@ ports production code or auto-merges. Rebased branches use only a guarded
 `--force-with-lease` for the captured old remote SHA; all other pushes are regular
 fast-forwards. The PR contains upstream compare/report evidence.
 
-A configured `COPILOT_AGENT_TOKEN` is preflighted and preferred to create/update PRs,
-dispatch CI, and perform assignment operations. Without it, publication and CI fall
-back to `GITHUB_TOKEN`; fallback can require approval for bot-authored PRs, and
-assignment is skipped.
+Configured `COPILOT_BOT_TOKEN` is preflighted and used for publication, PR bodies,
+maintenance, pushes, and dispatch; without it, these use `GITHUB_TOKEN`. The bot
+uses a short-lived classic PAT (`repo`, `workflow`) because fine-grained PATs cannot
+currently access a personal-user repository as an outside collaborator. `/agents` calls use only `COPILOT_AGENT_TOKEN`; without it, Agent Tasks are skipped.
+Bot-authored fallback comments use the publication token.
 
 CI dispatch runs only for a newly created PR or pushed reference update. Whenever
 drift publication confirms a PR, Copilot assignment is attempted when the PAT is

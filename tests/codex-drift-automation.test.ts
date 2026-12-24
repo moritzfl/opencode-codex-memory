@@ -339,11 +339,17 @@ describe("Copilot drift result workflow", () => {
     expect(workflow).toContain("workflow_dispatch:")
     expect(workflow).toContain("GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}")
     expect(workflow).toContain("pull-requests: write")
+    expect(workflow).toContain("actions: write")
     expect(workflow).toContain('"drift/codex-upstream"')
     expect(workflow).toContain('select($event != "check_run" or .headRefOid == $head)')
     expect(workflow).toContain('select(.status == "completed")')
     expect(workflow).toContain('sort_by(.completed_at // "", .id)')
     expect(workflow).toContain("copilot-drift-result:$check_id")
+    expect(workflow).toContain('select($event != "check_run" or .headRefOid == $head)')
+    expect(workflow).toContain("--method PATCH")
+    expect(workflow).toContain("gh run list --workflow ci.yml --branch")
+    expect(workflow).toContain("gh workflow run ci.yml --ref")
+    expect(workflow).toContain("! grep -Fxq")
     expect(workflow).toContain("[Automated Copilot audit]")
     expect(workflow).toContain("Copilot-coauthored commits")
     expect(workflow).toContain("PR changed files")
@@ -357,6 +363,24 @@ describe("Copilot drift result workflow", () => {
 })
 
 describe("automatic Copilot Agent Task", () => {
+  test("keeps direct Agent Tasks on the main PAT and publication on the bot token", () => {
+    const mainWorkflow = fs.readFileSync(path.join(import.meta.dir, "../.github/workflows/codex-drift.yml"), "utf8")
+    const maintenanceWorkflow = fs.readFileSync(
+      path.join(import.meta.dir, "../.github/workflows/codex-drift-branch-maintenance.yml"),
+      "utf8",
+    )
+    const workflows = mainWorkflow + "\n" + maintenanceWorkflow
+    expect(workflows.match(/COPILOT_BOT_TOKEN: /g)?.length).toBeGreaterThanOrEqual(5)
+    expect(workflows).toContain("COPILOT_BOT_TOKEN || secrets.GITHUB_TOKEN")
+    expect(workflows).toContain('COMMENT_TOKEN="$GH_TOKEN"')
+    const agentBlocks = workflows.match(/GH_TOKEN="[^"]+" gh api --method POST[\s\S]{0,140}"\/agents\/repos\//g) ?? []
+    expect(agentBlocks.length).toBeGreaterThanOrEqual(2)
+    for (const block of agentBlocks) {
+      expect(block).not.toContain("COMMENT_TOKEN")
+      expect(block).not.toContain("COPILOT_BOT_TOKEN")
+    }
+  })
+
   test("builds the exact Agent Tasks API payload without report content", () => {
     const payload = createTaskPayload("moritzfl/opencode-codex-memory", 42, "drift/codex-upstream")
     expect(payload).toEqual({

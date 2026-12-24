@@ -42,7 +42,7 @@ jobs:
       - name: Align, supersede, or request conflict resolution
         id: maintain
         env:
-          GH_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           gh api /rate_limit >/dev/null
@@ -141,7 +141,7 @@ jobs:
       - name: Refresh the PR's local audit pack
         if: steps.maintain.outputs.audit_ready == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN || secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ steps.maintain.outputs.pr_number }}
         run: |
           set -euo pipefail
@@ -165,12 +165,17 @@ jobs:
       - name: Request Copilot audit task
         if: steps.maintain.outputs.audit_ready == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN || secrets.GITHUB_TOKEN }}
+          COPILOT_BOT_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN }}
           COPILOT_AGENT_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN }}
           PR_NUMBER: ${{ steps.maintain.outputs.pr_number }}
           FINAL_SHA: ${{ steps.maintain.outputs.final_sha }}
         run: |
           set -euo pipefail
+          COMMENT_TOKEN="$GH_TOKEN"
+          if [[ -n "${COPILOT_BOT_TOKEN:-}" ]]; then
+            COMMENT_TOKEN="$COPILOT_BOT_TOKEN"
+          fi
           if [[ -z "${COPILOT_AGENT_TOKEN:-}" ]]; then
             echo "::notice::COPILOT_AGENT_TOKEN is not configured; skipping Copilot audit task. Audit body refresh is complete."
             exit 0
@@ -227,7 +232,7 @@ jobs:
             fi
             node "$helper" task-comment-payload "$GITHUB_REPOSITORY" "$PR_NUMBER" "$DRIFT_BRANCH" \
               "$RUNNER_TEMP/codex-maintenance-task-comment.json"
-            GH_TOKEN="$COPILOT_AGENT_TOKEN" gh api --method POST \
+            GH_TOKEN="$COMMENT_TOKEN" gh api --method POST \
               "/repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
               --input "$RUNNER_TEMP/codex-maintenance-task-comment.json" \
               > "$RUNNER_TEMP/codex-maintenance-task-comment-response.json"
@@ -245,13 +250,18 @@ jobs:
       - name: Request Copilot rebase task
         if: steps.maintain.outputs.conflict == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN || secrets.GITHUB_TOKEN }}
+          COPILOT_BOT_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN }}
           COPILOT_AGENT_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN }}
           PR_NUMBER: ${{ steps.maintain.outputs.pr_number }}
           MAIN_SHA: ${{ steps.maintain.outputs.main_sha }}
           HEAD_SHA: ${{ steps.maintain.outputs.old_sha }}
         run: |
           set -euo pipefail
+          COMMENT_TOKEN="$GH_TOKEN"
+          if [[ -n "${COPILOT_BOT_TOKEN:-}" ]]; then
+            COMMENT_TOKEN="$COPILOT_BOT_TOKEN"
+          fi
           if [[ -z "${COPILOT_AGENT_TOKEN:-}" ]]; then
             echo "::error::Rebase conflict on $DRIFT_BRANCH and COPILOT_AGENT_TOKEN is not configured."
             exit 1
@@ -265,7 +275,7 @@ jobs:
           node "$helper" rebase-task-payload \
             "$GITHUB_REPOSITORY" "$PR_NUMBER" "$DRIFT_BRANCH" "$MAIN_SHA" "$RUNNER_TEMP/rebase-task.json"
           set +e
-          GH_TOKEN="[REDACTED:known:4475f3ac494e]" gh api --method POST "/agents/repos/$GITHUB_REPOSITORY/tasks" \
+          GH_TOKEN="$COPILOT_AGENT_TOKEN" gh api --method POST "/agents/repos/$GITHUB_REPOSITORY/tasks" \
             --input "$RUNNER_TEMP/rebase-task.json" > "$RUNNER_TEMP/rebase-response.json" 2> "$RUNNER_TEMP/rebase-error.txt"
           task_status=$?
           set -e
@@ -276,11 +286,11 @@ jobs:
             fi
             node "$helper" rebase-task-comment-payload \
               "$GITHUB_REPOSITORY" "$PR_NUMBER" "$DRIFT_BRANCH" "$MAIN_SHA" "$RUNNER_TEMP/rebase-comment.json"
-            GH_TOKEN="[REDACTED:known:4475f3ac494e]" gh api --method POST "/repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            GH_TOKEN="$COMMENT_TOKEN" gh api --method POST "/repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
               --input "$RUNNER_TEMP/rebase-comment.json" > "$RUNNER_TEMP/rebase-comment-response.json"
           fi
           gh pr view "$PR_NUMBER" --json body --jq .body > "$RUNNER_TEMP/rebase-body-marked.md"
           node "$helper" mark-rebase-task "$RUNNER_TEMP/rebase-body-marked.md" "$HEAD_SHA" \
             "$RUNNER_TEMP/rebase-body-final.md"
-          gh pr edit "$PR_NUMBER" --body-file "$RUNNER_TEMP/rebase-body-final.md"
+          GH_TOKEN="$COMMENT_TOKEN" gh pr edit "$PR_NUMBER" --body-file "$RUNNER_TEMP/rebase-body-final.md"
           echo "::notice::Requested Copilot to rebase $DRIFT_BRANCH onto $MAIN_SHA and push; task marker recorded for $HEAD_SHA."
