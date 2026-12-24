@@ -64,7 +64,7 @@ jobs:
             echo "::notice::Copilot is working on $DRIFT_BRANCH; leaving it for the next run."
             exit 0
           fi
-          git fetch --no-tags origin "refs/heads/$DRIFT_BRANCH:refs/remotes/origin/$DRIFT_BRANCH"
+          git fetch --no-tags origin "+refs/heads/$DRIFT_BRANCH:refs/remotes/origin/$DRIFT_BRANCH"
           old_sha="$(git rev-parse "refs/remotes/origin/$DRIFT_BRANCH")"
           main_sha="$(git rev-parse origin/main)"
           echo "pr_number=$pr_number" >> "$GITHUB_OUTPUT"

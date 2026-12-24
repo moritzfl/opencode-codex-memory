@@ -677,3 +677,12 @@ test("drift workflows commit as the bot and re-author only finished, unchanged-w
   )
   expect(publish).toStartWith("    needs: reauthor\n")
 })
+
+test("drift branch fetches accept rewritten history", () => {
+  for (const name of ["codex-drift.yml", "codex-drift-branch-maintenance.yml"]) {
+    const content = fs.readFileSync(path.join(import.meta.dir, "../.github/workflows", name), "utf8")
+    const fetches = content.split("\n").filter((line) => /git fetch .*refs\/heads\/\$DRIFT_BRANCH:/.test(line))
+    expect(fetches.length).toBeGreaterThan(0)
+    for (const line of fetches) expect(line).toContain('"+refs/heads/$DRIFT_BRANCH:')
+  }
+})
