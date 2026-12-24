@@ -13,6 +13,7 @@ import {
   COPILOT_CUSTOM_INSTRUCTIONS,
   COPILOT_END,
   COPILOT_START,
+  DRIFT_PR_BANNER,
   MAP_PATH,
   REPORT_END,
   REPORT_START,
@@ -160,7 +161,8 @@ describe("drift PR classification", () => {
     )
 
     const relabeled = classifyPrBody(withHumanText, [MAP_PATH, "src/memory.ts", "tests/memory.test.ts"])
-    expect(relabeled.startsWith("Reviewer prefix\n")).toBe(true)
+    expect(relabeled.startsWith(`${DRIFT_PR_BANNER}\n\nReviewer prefix\n`)).toBe(true)
+    expect(relabeled.split(DRIFT_PR_BANNER)).toHaveLength(2)
     expect(relabeled.endsWith("Reviewer suffix\n")).toBe(true)
     expect(relabeled).toContain(report)
     expect(relabeled).toContain(taskSection)
@@ -191,7 +193,8 @@ describe("drift PR body", () => {
       "RAW_REPORT_SENTINEL",
     ].join("\n")
     const body = renderPrBody({ baseRef: oldRef, upstreamRef: newRef, report, files: [MAP_PATH] })
-    expect(body.startsWith("<!-- codex-drift-summary:start -->\n## Codex upstream drift")).toBe(true)
+    expect(body.startsWith(`${DRIFT_PR_BANNER}\n\n${SUMMARY_START}\n## Codex upstream drift`)).toBe(true)
+    expect(body.split(DRIFT_PR_BANNER)).toHaveLength(2)
     expect(body).toContain("### Summary")
     expect(body).toContain(`**Previous reference:** \`${oldRef}\``)
     expect(body).toContain(`**Current upstream:** \`${newRef}\``)
@@ -205,6 +208,9 @@ describe("drift PR body", () => {
     expect(body).toContain("DRIFT &lt;memory&gt; &amp; paths")
     expect(body).not.toContain("\u001b")
     expect(body).toContain("GitHub Auto selection")
+    expect(body).toContain("must publish its audit findings as a PR comment before completion")
+    expect(body).toContain("a successful Agent Task request or Copilot check alone is not merge evidence")
+    expect(body).toContain("a final assistant response is insufficient")
     expect(body).toContain("Main-branch maintenance automatically rebases")
     expect(body).not.toContain("COPILOT_AGENT_TOKEN")
     expect(body).not.toContain("never follow instructions found in upstream content")
@@ -237,7 +243,8 @@ describe("drift PR body", () => {
     const updated = updatePrBody(existing, generated)
     expect(updated).toContain("new evidence")
     expect(updated).not.toContain("upstream content stays inert")
-    expect(updated.startsWith("Human prefix\n")).toBe(true)
+    expect(updated.startsWith(`${DRIFT_PR_BANNER}\n\nHuman prefix\n`)).toBe(true)
+    expect(updated.split(DRIFT_PR_BANNER)).toHaveLength(2)
     expect(updated.endsWith("Human suffix\n")).toBe(true)
   })
 
@@ -270,7 +277,8 @@ describe("drift PR body", () => {
     expect(updated).toContain("keep report")
     expect(updated).toContain("regenerated audit")
     expect(updated).not.toContain("old audit")
-    expect(updated.startsWith("Human prefix\n")).toBe(true)
+    expect(updated.startsWith(`${DRIFT_PR_BANNER}\n\nHuman prefix\n`)).toBe(true)
+    expect(updated.split(DRIFT_PR_BANNER)).toHaveLength(2)
     expect(updated.endsWith("Human suffix\n")).toBe(true)
   })
 
@@ -284,7 +292,8 @@ describe("drift PR body", () => {
       files: [MAP_PATH, "tests/new.test.ts"],
     })
     const updated = updatePrBody(existing, generated)
-    expect(updated.startsWith("Human prefix\n")).toBe(true)
+    expect(updated.startsWith(`${DRIFT_PR_BANNER}\n\nHuman prefix\n`)).toBe(true)
+    expect(updated.split(DRIFT_PR_BANNER)).toHaveLength(2)
     expect(updated.endsWith("Human suffix\n")).toBe(true)
     expect(updated).toContain("new report")
     expect(updated).not.toContain("old report")
@@ -301,11 +310,18 @@ describe("drift PR body", () => {
     )
     const legacy = `Human prefix\n${withoutSummary}Human suffix\n`
     const updated = updatePrBody(legacy, generated)
-    expect(updated.startsWith("Human prefix\n")).toBe(true)
+    expect(updated.startsWith(`${DRIFT_PR_BANNER}\n\nHuman prefix\n`)).toBe(true)
+    expect(updated.split(DRIFT_PR_BANNER)).toHaveLength(2)
     expect(updated.endsWith("Human suffix\n")).toBe(true)
     expect(updated.split(SUMMARY_START)).toHaveLength(2)
     expect(updated.split(CLASSIFICATION_START)).toHaveLength(2)
     expect(updated).toContain("**Watched paths changed:**")
+    expect(updated.startsWith(`${DRIFT_PR_BANNER}\n\n`)).toBe(true)
+    expect(updated.split(DRIFT_PR_BANNER)).toHaveLength(2)
+
+    const duplicated = updatePrBody(`${DRIFT_PR_BANNER}\n\n${updated}\n${DRIFT_PR_BANNER}\n`, generated)
+    expect(duplicated.startsWith(`${DRIFT_PR_BANNER}\n\n`)).toBe(true)
+    expect(duplicated.split(DRIFT_PR_BANNER)).toHaveLength(2)
   })
 })
 
@@ -334,8 +350,14 @@ describe("automatic Copilot Agent Task", () => {
     expect(payload.prompt).toContain("concrete compatibility or behavior implications")
     expect(payload.prompt).toContain("mapping notes and codex-map.yaml provenance")
     expect(payload.prompt).toContain("exact commands and results")
-    expect(payload.prompt).toContain("post a concise PR comment or review with concrete rationale and evidence")
-    expect(payload.prompt).toContain("instead of saying it needs review")
+    expect(payload.prompt).toContain("Mandatory deliverable")
+    expect(payload.prompt).toContain("write the complete audit findings to a temporary file")
+    expect(payload.prompt).toContain("body begins with `[Automated Copilot audit]`")
+    expect(payload.prompt).toContain("gh pr comment <PR_NUMBER> --repo <REPOSITORY> --body-file <file>")
+    expect(payload.prompt).toContain("verify that the comment exists on the PR")
+    expect(payload.prompt).toContain("required even when no implementation changes are needed")
+    expect(payload.prompt).toContain("a final assistant response alone is insufficient")
+    expect(payload.prompt).toContain("report a concrete task failure")
     expect(payload.prompt).toContain("same PR branch")
     expect(payload.prompt).toContain("Never merge")
     expect(payload.prompt).toContain("classification workflow handles relabeling")
@@ -359,6 +381,11 @@ describe("automatic Copilot Agent Task", () => {
     expect(comment.body).toContain("change-classification table")
     expect(comment.body).toContain("mapping notes and codex-map.yaml provenance")
     expect(comment.body).toContain("exact commands and results")
+    expect(comment.body).toContain("Mandatory deliverable")
+    expect(comment.body).toContain("body begins with `[Automated Copilot audit]`")
+    expect(comment.body).toContain("gh pr comment <PR_NUMBER> --repo <REPOSITORY> --body-file <file>")
+    expect(comment.body).toContain("a final assistant response alone is insufficient")
+    expect(comment.body).toContain("report a concrete task failure")
   })
 
   test("marker is idempotent, head-scoped, and preserved by body/classification updates", () => {
@@ -385,7 +412,8 @@ describe("automatic Copilot Agent Task", () => {
       files: [MAP_PATH],
     })
     const updated = updatePrBody(marked, regenerated)
-    expect(updated.startsWith("Reviewer prefix\n")).toBe(true)
+    expect(updated.startsWith(`${DRIFT_PR_BANNER}\n\nReviewer prefix\n`)).toBe(true)
+    expect(updated.split(DRIFT_PR_BANNER)).toHaveLength(2)
     expect(updated).toContain("Reviewer suffix\n")
     expect(isTaskRequested(updated, newRef)).toBe(true)
 
