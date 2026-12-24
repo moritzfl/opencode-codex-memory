@@ -164,7 +164,10 @@ jobs:
             "$RUNNER_TEMP/codex-maintenance-body.md" "$RUNNER_TEMP/codex-maintenance-audit.txt"
           node "$helper" update-audit "$RUNNER_TEMP/codex-maintenance-body.md" \
             "$RUNNER_TEMP/codex-maintenance-audit.txt" "$RUNNER_TEMP/codex-maintenance-body-updated.md"
-          gh pr edit "$PR_NUMBER" --body-file "$RUNNER_TEMP/codex-maintenance-body-updated.md"
+          jq -n --rawfile body "$RUNNER_TEMP/codex-maintenance-body-updated.md" '{body: $body}' \
+            > "$RUNNER_TEMP/codex-maintenance-body-updated.json"
+          gh api --method PATCH "/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" \
+            --input "$RUNNER_TEMP/codex-maintenance-body-updated.json" > /dev/null
 
       - name: Request Copilot audit task
         if: steps.maintain.outputs.audit_ready == 'true'
