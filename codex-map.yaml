@@ -24,11 +24,11 @@
 #   read-path, or job-level partitioning. See consolidation.md mapping note.
 
 # codex commit this map was last verified against.
-codex_ref: 95318026c5530d58db114495d3f0ea81bc01c248
+codex_ref: 7a0bcab5565c6d03567ea54057d93ffe0a8bcf56
 codex_ref_date: 2026-12-24
-# Latest audit: reviewed 49f90c0444d9..95318026c553; six watched paths changed, none in memory behavior.
-# Changes cover environment IDs/readiness, gateway OAuth, a test fixture, and imported-session compaction.
-# Claude memory import takes cwd via summarize_session_from_reader; records_cla.rs changed session resume only.
+# Latest audit: review evidence lives in the drift PR; automation changed references only.
+# Implementation changes are explicit in the PR diff; deliberate divergences stay in mapping notes.
+# Reference-only describes diff contents, not whether upstream needs implementation work.
 
 # Upstream directories/files to watch for ANY change since codex_ref.
 # The drift script diffs these path prefixes between codex_ref..HEAD.
