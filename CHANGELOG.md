@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Removed the root `server.js` and `tui.js` shims. OpenCode 2.4.4 and newer
+  resolves a local plugin directory through its package `exports`, so the
+  conventional filenames are no longer needed.
+
 ### Fixed
 
 - Claude Code imports now handle project renames that change only capitalization
