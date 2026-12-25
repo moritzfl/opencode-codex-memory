@@ -24,8 +24,7 @@ permissions:
 
 engine:
   id: copilot
-  model: gpt-6-luna?effort=high
-  fallback-models: [gpt-5.6-luna]
+  model: claude-sonnet-5.6?effort=high
 timeout-minutes: 45
 # A newer audit of the same thing replaces the older one; different audits run side by side.
 concurrency:
@@ -71,7 +70,7 @@ safe-outputs:
           type: choice
           options: ["merge", "do not merge yet"]
       env:
-        AUDIT_MODEL: GPT Luna (high reasoning)
+        AUDIT_MODEL: Claude Sonnet 5.6 (high reasoning)
         PR_NUMBER: ${{ github.event.inputs.pull_request }}
         DRY_RUN: ${{ github.event.inputs.replay != '' || github.event.inputs.dry_run == 'true' }}
       steps:
