@@ -10,8 +10,8 @@ import {
   runChecks,
   type Evidence,
   type Findings,
-} from "../scripts/codex-drift-agent.js"
-import { ageAuditComment, auditMarker } from "../scripts/codex-drift-automation.js"
+} from "../scripts/codex-drift-agent.ts"
+import { ageAuditComment, auditMarker } from "../scripts/codex-drift-automation.ts"
 
 const evidence: Evidence = {
   head: "c".repeat(40),

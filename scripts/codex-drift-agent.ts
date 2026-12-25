@@ -15,7 +15,7 @@ import {
   watchPaths,
   workCommits,
   type Commit,
-} from "./codex-drift-automation.js"
+} from "./codex-drift-automation.ts"
 const exec = promisify(execFile)
 
 const upstreamRepo = "openai/codex"
