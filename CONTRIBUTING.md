@@ -56,6 +56,9 @@ otherwise `GITHUB_TOKEN`; the human main PAT is never a publication fallback.
 `github-actions`-authored PRs can require approval. The Copilot Agent Task uses the
 main PAT exclusively and is skipped without it. Aligned reruns never
 create reference commits; they can publish an existing branch diff when its PR is missing.
+The PR description answers why Copilot does or does not recommend merging, one reason per upstream change. Copilot
+checks its note with `check-findings` before committing.
+
 While Copilot is working on a drift branch, publication and maintenance leave it alone until their next run.
 
 An audit that finishes without committing findings is requested again by the next drift or maintenance run.

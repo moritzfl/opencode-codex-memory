@@ -43,6 +43,7 @@ import {
   updateReferenceBlock,
   isRebuildable,
 } from "../scripts/codex-drift-automation.js"
+import { findingProblems, renderStatus as statusFor } from "../scripts/codex-drift-automation.js"
 import { reauthor } from "../scripts/reauthor-copilot.js"
 
 const oldRef = "a".repeat(40)
@@ -685,4 +686,31 @@ test("drift branch fetches accept rewritten history", () => {
     expect(fetches.length).toBeGreaterThan(0)
     for (const line of fetches) expect(line).toContain('"+refs/heads/$DRIFT_BRANCH:')
   }
+})
+
+test("the description explains the verdict", () => {
+  const status = (findings: string[]) => statusFor(["codex-map.yaml"], { findings })
+  expect(status(["Recommendation: merge", "Reason: Flags resolve per key, so only the host is affected."])).toContain(
+    "## Why merge\n\n- Flags resolve per key",
+  )
+  expect(
+    status([
+      "Recommendation: do not merge yet",
+      "Reason: Polling got a minimum, so the relay is too fast.",
+      "Blocker: Polling is too fast. Fix: Raise it. Details: Upstream requires it.",
+    ]),
+  ).toContain("## Why not merge yet\n\n- Polling got a minimum")
+  expect(status(["Recommendation: merge"])).toContain("## Why merge\n\nCopilot gave no short reasons")
+  expect(status([])).not.toContain("## Why")
+  expect(
+    findingProblems(["Recommendation: merge", "Reason: Flags resolve per key, so only the host is affected."]),
+  ).toEqual([])
+  expect(
+    findingProblems([
+      "Recommendation: do not merge yet",
+      "Reason: Polling got a minimum, so the relay is too fast.",
+      "Blocker: Polling is too fast. Fix: Raise it. Details: Upstream requires it.",
+    ]),
+  ).toEqual([])
+  expect(findingProblems(["Recommendation: do not merge yet", "| path | decision |"])).toHaveLength(3)
 })
