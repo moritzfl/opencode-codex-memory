@@ -494,16 +494,18 @@ export function renderVerdict(files: string[], headSha?: string, review: Review 
 
 /** Commits a reviewer should read about: everything except the reference update. */
 export function workCommits(commits: readonly Commit[]) {
-  return commits.filter((commit) => !/^chore: update Codex reference [0-9a-f]+$/.test(commit.message.split(String.fromCharCode(10))[0]))
+  return commits.filter(
+    (commit) => !/^chore: update Codex reference [0-9a-f]+$/.test(commit.message.split(String.fromCharCode(10))[0]),
+  )
 }
 
 /** Each work commit as a bullet with its plain-language explanation. */
 export function workCommitBullets(commits: readonly Commit[]): string[] {
   return limited(
     workCommits(commits).map((commit) => {
-    const [subject = "", ...rest] = commit.message.trim().split(/\r?\n/)
-    const why = rest.filter((line) => !/^[A-Za-z-]+-by:/i.test(line)).join(" ")
-    const explanation = why.trim() ? `\n  ${plainText(why, 400)}` : ""
+      const [subject = "", ...rest] = commit.message.trim().split(/\r?\n/)
+      const why = rest.filter((line) => !/^[A-Za-z-]+-by:/i.test(line)).join(" ")
+      const explanation = why.trim() ? `\n  ${plainText(why, 400)}` : ""
       return `- **${readableSubject(subject)}** (${commit.sha.slice(0, 7)})${explanation}`
     }),
     10,
@@ -713,7 +715,11 @@ export function renderPrBody(input: {
         AUDIT_END,
       ].join("\n")
     : ""
-  const help = [COPILOT_START, details("How this PR works", copilotAudits() ? howItWorks : howAgentsWork), COPILOT_END].join("\n")
+  const help = [
+    COPILOT_START,
+    details("How this PR works", copilotAudits() ? howItWorks : howAgentsWork),
+    COPILOT_END,
+  ].join("\n")
   return `${[summary, renderClassification(input.files), report, ...(evidence ? [evidence] : []), help].join("\n\n")}\n`
 }
 
