@@ -139,7 +139,6 @@ pre-agent-steps:
       git reflog expire --expire=now --all
       git gc --quiet --prune=now
       node --experimental-strip-types "$evidence/tools/codex-drift-agent.ts" prepare "$evidence/base.yaml" "$head" "$evidence"
-      echo "DRIFT_SCOPE=$scope" >> "$GITHUB_ENV"
   - name: Run the checks
     run: |
       set -euo pipefail
