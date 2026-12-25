@@ -100,7 +100,9 @@ before switching. Readiness reports progress; you can switch at any time.
   be ready. Only the injected copy is capped at 9,999 UTF-8 bytes, including a
   truncation marker between the preserved beginning and end.
   `v2_injected_summary_bytes` reports that size, excluding read-path
-  instructions.
+  instructions. Codex splits its V2 read-path instructions, summary included,
+  into fragments of at most 8,900 bytes; this plugin instead injects them with
+  the capped summary as one block.
 - `min_consolidated_threads` on `memory_inspect` changes the reporting
   threshold (1–4096) for that check. Pruning does not lower the recorded
   count; resetting memory clears it.
