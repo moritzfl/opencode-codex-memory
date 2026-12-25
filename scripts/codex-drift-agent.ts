@@ -128,7 +128,7 @@ export function runChecks(out: string, scripts: Record<string, string>): Result[
     })
     const log = `${done.stdout ?? ""}${done.stderr ?? ""}${done.error?.message ?? ""}`
     writeFileSync(join(out, `${slug(name)}.log`), log)
-    const count = (label: string) => [...log.matchAll(new RegExp(`^(\\d+) ${label}$`, "gm"))].at(-1)?.[1]
+    const count = (label: string) => [...log.matchAll(new RegExp(`^\\s*(\\d+) ${label}$`, "gm"))].at(-1)?.[1]
     const passed = count("pass")
     const note = passed ? `${passed} passed, ${count("skip") ?? 0} skipped` : undefined
     return { name, ok: done.status === 0, ...(note ? { note } : {}) }
