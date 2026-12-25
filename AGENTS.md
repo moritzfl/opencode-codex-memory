@@ -41,12 +41,12 @@ drift publication confirms a PR, Copilot assignment is attempted when the PAT is
 configured. The full-head-SHA marker deduplicates successful requests for the same
 head; earlier failures without a marker retry on later publication. Pull-request
 classification and body-only edits do not themselves enter publication. See
-`CONTRIBUTING.md` for one-time setup and preview limitations.
+`.github/AUTOMATION.md` for one-time setup and preview limitations.
 
 Its classifier relabels actual files after edits: reference-only means only
 `codex-map.yaml` changed; any other file, including tests/tooling, means implementation
 included. This classifies diff contents, not whether upstream needs implementation work.
-Copilot's findings live in the audit note; see `CONTRIBUTING.md`.
+Copilot's findings live in the audit note; see `.github/AUTOMATION.md`.
 
 Before changing anything in the memory pipeline:
 

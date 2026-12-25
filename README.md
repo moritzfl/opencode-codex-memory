@@ -11,8 +11,8 @@ decisions from past sessions, consolidate them into local Markdown files,
 and bring relevant context into new conversations.
 
 The [Memory panel](./docs/usage.md#memory-panel) opens directly in OpenCode
-Desktop 2.6+ and the terminal with `/memory-inspect`. It lets you search session
-recaps, save notes, and control learning for each conversation.
+Desktop 2.6+ and the terminal with `/memory-inspect`. It searches session
+recaps, saves notes, and controls learning for each conversation.
 
 The default setup requires [one plugin entry](#install) in OpenCode’s config.
 No separate memory service, Codex subscription, or OpenAI account is required.
@@ -25,10 +25,10 @@ Requires **OpenCode 2.4.4 or newer** for the server and terminal
 (`opencode --version`). The Desktop Memory panel requires **OpenCode 2.6.0 or
 newer**; older supported hosts keep the server/TUI parts but do not load this
 Psychoscript GUI. Source builds and standalone Bun hosts require **Bun 1.4.0 or
-newer**. Add this entry to `plugins` in your global
+newer**. Add this entry to `plugins` in the global
 `~/.config/opencode/opencode.jsonc` or `opencode.json` (under
-`$XDG_CONFIG_HOME/opencode` if set). Keep your existing settings and plugins.
-Coming from an older host? See [Upgrading to 1.0](./docs/troubleshooting.md#upgrading-to-10).
+`$XDG_CONFIG_HOME/opencode` if set). Existing settings and plugins stay as they are.
+For upgrades from an older host, see [Upgrading to 1.0](./docs/troubleshooting.md#upgrading-to-10).
 
 ```jsonc
 {
@@ -44,28 +44,28 @@ close failure also requires a full restart; later setups fail closed rather
 than starting a second runtime. Upgrading from a release without runtime-owner
 coordination also requires one full restart; see
 [Apply and verify changes](./docs/configuration.md#apply-and-verify-changes).
-Background learning makes additional calls to your configured model providers.
+Background learning makes additional calls to the configured model providers.
 The plugin stores memory locally in Markdown files and a small SQLite database.
 
 **Memory V1 is the default; Memory V2 is opt-in.** Both run on the same OpenCode
 host. See [Choose a memory version](./docs/memory-versions.md#which-version-do-i-need)
-only if you want to compare or switch.
+before comparing or switching.
 
 ## Try it
 
 Open [**`/memory-inspect`**](./docs/usage.md#memory-panel) in Desktop 2.6+ or the
 terminal, then choose **Library → New note**. Or ask the agent, **“Remember
-that I deploy this project with `make release`.”** The saved note is searchable
-immediately. In a later conversation, ask **“What was I working on in this repo
-last week?”**
+that releases of this project use `make release`.”** The saved note is searchable
+immediately. In a later conversation, ask **“Summarize last week's work in
+this repo.”**
 
 Automatic learning starts with eligible idle conversations (six hours of
 inactivity by default). An empty library at first is normal. Check **Activity**
-in the panel or ask the agent, **“Check my memory status.”**
+in the panel or ask the agent, **“Check memory status.”**
 
 ## Start here
 
-| I want to…                                            | Go to                                                                                                                                                                                                                  |
+| Task                                                  | Go to                                                                                                                                                                                                                  |
 | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Browse memory, save a note, or pause learning         | [Memory panel](./docs/usage.md#memory-panel) · [Learning and recall controls](./docs/usage.md#pause-learning-or-recall)                                                                                                |
 | Compare V1 and V2 or switch an existing store         | [Choose a memory version](./docs/memory-versions.md#which-version-do-i-need) · [Try V2 alongside V1](./docs/memory-versions.md#try-memory-v2-with-an-existing-memory-v1-store)                                         |
@@ -81,11 +81,8 @@ in the panel or ask the agent, **“Check my memory status.”**
 - [Changelog](./CHANGELOG.md) — release history.
 - [Contributing](./CONTRIBUTING.md) — development setup and the Codex parity policy.
 - [Architecture](./ARCHITECTURE.md) — implementation map and host adaptations.
-
-The scheduled Codex drift workflow keeps one drift branch. Its daily run
-fast-forwards or rebases that branch onto `main`, preserving human/Copilot
-commits. Between runs the branch is left alone unless it conflicts with `main`,
-in which case Copilot is asked to resolve the conflict.
+- [CI and agentic tooling](./.github/AUTOMATION.md) — workflows and Codex drift
+  automation.
 
 ## License
 

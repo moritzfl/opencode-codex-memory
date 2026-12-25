@@ -659,14 +659,14 @@ const howAgentsWork =
   "Automated drift CI compares Codex with the last recorded version and opens this PR when watched files change. " +
   "An agent audits every new commit. If something needs work, a second agent fixes it on this branch and the result is audited again, at most twice. " +
   "You are asked for a review when the PR is ready, or when the agents cannot resolve it. Nothing merges automatically. " +
-  "[Read more about drift automation](../blob/main/CONTRIBUTING.md#one-time-copilot-drift-automation-setup)."
+  "[Read more about drift automation](../blob/main/.github/AUTOMATION.md)."
 
 const howItWorks =
   "Merging marks the listed Codex version as reviewed. " +
   "[Automated drift CI] compares Codex with the last recorded version and opens this PR when watched files change. " +
   "Copilot audits it and may add code or tests to this branch, but nothing merges automatically. " +
   "If the changes reach main another way, a reference-only PR closes itself. " +
-  "[Read more about drift automation](../blob/main/CONTRIBUTING.md#one-time-copilot-drift-automation-setup)."
+  "[Read more about drift automation](../blob/main/.github/AUTOMATION.md)."
 
 export function renderPrBody(input: {
   baseRef: string
