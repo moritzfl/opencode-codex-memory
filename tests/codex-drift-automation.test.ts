@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test"
+
+// These cover the description and comments of the Copilot cloud agent mode.
+process.env.DRIFT_AGENT = "copilot"
 import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
