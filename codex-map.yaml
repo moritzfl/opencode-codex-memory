@@ -6,7 +6,7 @@
 #
 # Manual update flow:
 #   1. Point CODEX_REPO at a codex checkout.
-#   2. Run scripts/check-codex-drift.sh
+#   2. Run scripts/check-codex-drift.ts
 #   3. Port intentional upstream changes; record deliberate divergences in `note`.
 #   4. Bump `codex_ref` / `codex_ref_date` and replace the audit note below.
 #      Keep at most three lines on memory-relevant findings from that audit.

@@ -19,14 +19,14 @@ test("drift detects a deleted watch-only path in a linked checkout", () => {
     const tree = path.join(dir, "linked")
     git("worktree", "add", "-q", "--detach", tree)
     fs.mkdirSync(path.join(dir, "scripts"))
-    const script = path.join(dir, "scripts/check-codex-drift.sh")
-    fs.copyFileSync(path.join(import.meta.dir, "../scripts/check-codex-drift.sh"), script)
+    const script = path.join(dir, "scripts/check-codex-drift.ts")
+    fs.copyFileSync(path.join(import.meta.dir, "../scripts/check-codex-drift.ts"), script)
     const run = (watch: string) => {
       fs.writeFileSync(
         path.join(dir, "codex-map.yaml"),
         `codex_ref: ${pin}\ncodex_ref_date: today\nwatch_paths:\n${watch}`,
       )
-      return spawnSync("bash", [script, tree], { encoding: "utf8" })
+      return spawnSync(process.execPath, ["--experimental-strip-types", script, tree], { encoding: "utf8" })
     }
     const deleted = run("  - watched\n")
     expect(deleted.status).toBe(1)

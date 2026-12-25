@@ -31,12 +31,12 @@ two artifacts, not with prose in this file (prose rots — codex already moved
 - **`codex-map.yaml`** — the provenance map. For each source file: which codex
   file it came from, plus the codex commit last audited (`codex_ref`) and the
   set of upstream paths to watch.
-- **`scripts/check-codex-drift.sh`** — run it against a local codex checkout to
+- **`scripts/check-codex-drift.ts`** — run it against a local codex checkout to
   see (1) whether any mapped codex file was moved/renamed and (2) what changed in
   codex memory code since `codex_ref`.
 
 ```bash
-CODEX_REPO=/path/to/codex ./scripts/check-codex-drift.sh
+CODEX_REPO=/path/to/codex node --experimental-strip-types scripts/check-codex-drift.ts
 # exit 0 = aligned, 1 = drift (review + port + bump codex_ref), 2 = setup error
 ```
 

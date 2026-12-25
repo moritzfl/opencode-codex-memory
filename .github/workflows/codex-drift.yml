@@ -53,7 +53,7 @@ jobs:
       - name: Stage trusted base tooling
         run: |
           mkdir -p "$RUNNER_TEMP/codex-drift-trusted/scripts"
-          cp scripts/check-codex-drift.sh "$RUNNER_TEMP/codex-drift-trusted/scripts/check-codex-drift.sh"
+          cp scripts/check-codex-drift.ts "$RUNNER_TEMP/codex-drift-trusted/scripts/check-codex-drift.ts"
           cp scripts/codex-drift-automation.ts "$RUNNER_TEMP/codex-drift-automation.ts"
 
       - name: Obtain current upstream Codex
@@ -96,7 +96,7 @@ jobs:
           cp codex-map.yaml "$RUNNER_TEMP/codex-drift-trusted/codex-map.yaml"
           set +e
           CODEX_REPO="$RUNNER_TEMP/codex-upstream" \
-            bash "$RUNNER_TEMP/codex-drift-trusted/scripts/check-codex-drift.sh" > /dev/null 2>&1
+            node --experimental-strip-types "$RUNNER_TEMP/codex-drift-trusted/scripts/check-codex-drift.ts" > /dev/null 2>&1
           main_status=$?
           set -e
           if git ls-remote --exit-code --heads origin "refs/heads/$DRIFT_BRANCH" >/dev/null 2>&1; then
@@ -169,7 +169,7 @@ jobs:
           node "$helper" audit-pack "$RUNNER_TEMP/codex-upstream" "$trusted/codex-map.yaml" \
             "$previous_ref" "$upstream_ref" "$RUNNER_TEMP/codex-audit.txt"
           set +e
-          CODEX_REPO="$RUNNER_TEMP/codex-upstream" bash "$trusted/scripts/check-codex-drift.sh" > "$RUNNER_TEMP/drift-before.txt" 2>&1
+          CODEX_REPO="$RUNNER_TEMP/codex-upstream" node --experimental-strip-types "$trusted/scripts/check-codex-drift.ts" > "$RUNNER_TEMP/drift-before.txt" 2>&1
           status=$?
           set -e
           cat "$RUNNER_TEMP/drift-before.txt"
@@ -198,7 +198,7 @@ jobs:
 
           cp codex-map.yaml "$trusted/codex-map.yaml"
           set +e
-          CODEX_REPO="$RUNNER_TEMP/codex-upstream" bash "$trusted/scripts/check-codex-drift.sh" > "$RUNNER_TEMP/drift-after.txt" 2>&1
+          CODEX_REPO="$RUNNER_TEMP/codex-upstream" node --experimental-strip-types "$trusted/scripts/check-codex-drift.ts" > "$RUNNER_TEMP/drift-after.txt" 2>&1
           status=$?
           set -e
           cat "$RUNNER_TEMP/drift-after.txt"

@@ -85,7 +85,7 @@ jobs:
             exit 2
           fi
           set +e
-          CODEX_REPO="$RUNNER_TEMP/codex-upstream" bash scripts/check-codex-drift.sh > "$RUNNER_TEMP/main-drift-report.txt" 2>&1
+          CODEX_REPO="$RUNNER_TEMP/codex-upstream" node --experimental-strip-types scripts/check-codex-drift.ts > "$RUNNER_TEMP/main-drift-report.txt" 2>&1
           aligned_status=$?
           set -e
           if [[ "$aligned_status" -ne 0 && "$aligned_status" -ne 1 ]]; then

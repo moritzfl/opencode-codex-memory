@@ -15,7 +15,7 @@ assumed:
 
 - `codex-map.yaml` — provenance map: each source file → its codex origin, plus the
   codex reference last checked (`codex_ref`) and its audit-note evidence.
-- `scripts/check-codex-drift.sh` — reports moved/renamed upstream files and any
+- `scripts/check-codex-drift.ts` — reports moved/renamed upstream files and any
   changes to codex memory code since `codex_ref`.
 
 The scheduled drift workflow opens or updates one `drift/codex-upstream` PR. On
@@ -51,7 +51,7 @@ Copilot's findings live in the audit note; see `CONTRIBUTING.md`.
 Before changing anything in the memory pipeline:
 
 1. Find the upstream source for the file in `codex-map.yaml`.
-2. Run `CODEX_REPO=/path/to/codex ./scripts/check-codex-drift.sh`.
+2. Run `CODEX_REPO=/path/to/codex node --experimental-strip-types scripts/check-codex-drift.ts`.
 3. If it reports drift, read the upstream diff and either port it intentionally or
    record a deliberate divergence in that mapping's `note:`.
 4. For a manual audit, bump `codex_ref` / `codex_ref_date` once re-audited and

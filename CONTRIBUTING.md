@@ -36,7 +36,7 @@ runtime. Those are fine **only** when they are deliberate and recorded as a
    against a local codex checkout:
 
    ```bash
-   CODEX_REPO=/path/to/codex ./scripts/check-codex-drift.sh
+   CODEX_REPO=/path/to/codex node --experimental-strip-types scripts/check-codex-drift.ts
    ```
 
    If upstream moved since `codex_ref`, port the change intentionally (or
