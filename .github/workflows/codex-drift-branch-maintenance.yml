@@ -20,6 +20,7 @@ env:
   NODE_VERSION: "26.13.1"
   DRIFT_BRANCH: drift/codex-upstream
   UPSTREAM_REPOSITORY: https://github.com/openai/codex.git
+  DRIFT_AGENT: ${{ vars.DRIFT_AGENT }}
 
 jobs:
   maintain:
@@ -162,7 +163,7 @@ jobs:
 
       - name: Request Copilot audit task
         # A push to main only involves Copilot to resolve conflicts, never for another audit.
-        if: github.event_name != 'push' && steps.maintain.outputs.audit_ready == 'true'
+        if: vars.DRIFT_AGENT == 'copilot' && github.event_name != 'push' && steps.maintain.outputs.audit_ready == 'true'
         env:
           GH_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN || secrets.GITHUB_TOKEN }}
           COPILOT_BOT_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN }}

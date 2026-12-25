@@ -1,0 +1,52 @@
+name: Drift agent
+
+# Starts an audit for every Codex drift PR head that has none. It runs trusted code from the default branch
+# and never checks out the PR.
+on:
+  workflow_run:
+    workflows:
+      [
+        "Codex upstream drift",
+        "Maintain Codex drift branch",
+        "Drift fix",
+        "Drift audit",
+        "Codex drift PR classification",
+      ]
+    types: [completed]
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drift-agent
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Start missing audits
+    if: vars.DRIFT_AGENT != 'copilot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      issues: write
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26.13.1"
+      - name: Start missing audits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOT_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: node --experimental-strip-types scripts/codex-drift-agent.ts reconcile

@@ -18,6 +18,7 @@ env:
   NODE_VERSION: "26.13.1"
   DRIFT_BRANCH: drift/codex-upstream
   UPSTREAM_REPOSITORY: https://github.com/openai/codex.git
+  DRIFT_AGENT: ${{ vars.DRIFT_AGENT }}
 
 jobs:
   review:
@@ -286,8 +287,11 @@ jobs:
           else
             node "$helper" pr-body-audit "$PREVIOUS_REF" "$UPSTREAM_REF" "$RUNNER_TEMP/drift-before.txt" \
               "$RUNNER_TEMP/codex-audit.txt" "$RUNNER_TEMP/codex-drift-files.z" "$RUNNER_TEMP/codex-drift-body.md"
-            jq -n --arg head "$DRIFT_BRANCH" --rawfile body "$RUNNER_TEMP/codex-drift-body.md" \
-              '{title: "Review Codex memory changes", head: $head, base: "main", body: $body}' \
+            # A draft cannot be merged before its audit passed. Copilot mode marks nothing ready, so no draft there.
+            draft=true
+            [ "${DRIFT_AGENT:-}" != copilot ] || draft=false
+            jq -n --arg head "$DRIFT_BRANCH" --rawfile body "$RUNNER_TEMP/codex-drift-body.md" --argjson draft "$draft" \
+              '{title: "Review Codex memory changes", head: $head, base: "main", body: $body, draft: $draft}' \
               > "$RUNNER_TEMP/codex-drift-create.json"
             gh api --method POST "/repos/$GITHUB_REPOSITORY/pulls" \
               --input "$RUNNER_TEMP/codex-drift-create.json" > /dev/null
@@ -323,7 +327,7 @@ jobs:
           fi
 
       - name: Request Copilot Agent Task for the confirmed PR
-        if: ${{ !cancelled() && steps.publish.outputs.pr_number != '' }}
+        if: ${{ vars.DRIFT_AGENT == 'copilot' && steps.publish.outputs.pr_number != '' }}
         env:
           GH_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN || secrets.GITHUB_TOKEN }}
           COPILOT_BOT_TOKEN: ${{ secrets.COPILOT_BOT_TOKEN }}

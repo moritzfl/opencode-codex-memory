@@ -38,6 +38,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DRIFT_AGENT: ${{ vars.DRIFT_AGENT }}
         run: |
           git fetch origin "$HEAD_SHA"
           git diff --name-only -z "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/codex-drift-files.z"

@@ -74,10 +74,11 @@ jobs:
 
   publish:
     needs: reauthor
-    if: ${{ !cancelled() }}
+    if: ${{ vars.DRIFT_AGENT == 'copilot' && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
+      DRIFT_AGENT: copilot
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # There is no checkout, so gh cannot infer the repository.
       GH_REPO: ${{ github.repository }}
