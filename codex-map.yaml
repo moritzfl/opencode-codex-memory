@@ -24,7 +24,7 @@
 #   read-path, or job-level partitioning. See consolidation.md mapping note.
 
 # codex commit this map was last verified against.
-codex_ref: 1c48bf80c58773e3fd012667fa450b66cd5092c0
+codex_ref: 7a0bcab5565c6d03567ea54057d93ffe0a8bcf56
 codex_ref_date: 2026-12-24
 # Latest audit: Recommendation: merge.
 # Only ext/memories/src/extension.rs and tests.rs changed in watched paths; the rest are unchanged.
