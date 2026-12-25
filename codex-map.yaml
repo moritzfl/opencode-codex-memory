@@ -15,8 +15,8 @@
 # an aligned rerun and a map-only automation commit. Review evidence and file-based
 # classification live in the PR; reference-only is not audit approval or proof that
 # no port is needed. Automation never ports code. After PR creation/reference updates
-# it requests MAI Code 2 cloud-agent assignment only when COPILOT_AGENT_TOKEN is
-# configured; see CONTRIBUTING.md for one-time setup and preview/plan limitations.
+# by default an agentic-workflow agent audits and fixes it (see CONTRIBUTING.md);
+# with DRIFT_AGENT=copilot it requests a Copilot cloud-agent assignment instead.
 #
 # Design invariant (do not break without codex breaking it first):
 #   Memory is GLOBAL. Project/cwd separation exists ONLY as a soft routing hint

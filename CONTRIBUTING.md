@@ -48,6 +48,29 @@ runtime. Those are fine **only** when they are deliberate and recorded as a
    and similar). Still keep any divergence from mapped behavior deliberate
    and noted in `codex-map.yaml` if you touch those paths.
 
+## Drift automation (agentic workflows)
+
+You are asked for a review when a drift PR is ready to merge, or when the agents cannot resolve it. Nothing merges
+by itself.
+
+1. A drift PR is a draft until an audit passes. The [drift agent](.github/workflows/drift-agent.yml) starts an
+   [audit](.github/workflows/drift-audit.md) for every new head, so it also covers rebases, manual pushes and
+   audit runs that died.
+2. The audit runs the checks itself, gives the agent the full watched upstream diff and source and no write
+   access, and reports in one comment plus the `drift-audit` commit status. Findings are validated against that
+   evidence before anything is published.
+3. A clean audit marks the PR ready and requests your review. With blockers, a [fix agent](.github/workflows/drift-fix.md)
+   commits to the same branch, limited to `src/`, `tests/`, `docs/` and `README.md`, and the result is audited
+   again. After two rounds, or when the fix agent changes nothing, you are asked.
+
+Both agents are [GitHub Agentic Workflows](https://github.github.com/gh-aw/); recompile with `gh aw compile`. They
+need the `COPILOT_GITHUB_TOKEN` secret (a fine-grained token with only the **Copilot Requests** permission) in
+addition to the bot token from the setup below. Running the audit by hand with its `replay` input checks a past
+`<base>..<head>` range of this repository without publishing.
+
+Set the repository variable `DRIFT_AGENT` to `copilot` to go back to Copilot cloud agent audits, described below.
+Copilot resolves rebase conflicts in both modes.
+
 ## One-time Copilot drift automation setup
 
 Deterministic drift detection and classification work without Copilot. Publication,
