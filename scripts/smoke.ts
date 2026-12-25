@@ -187,7 +187,6 @@ async function main(): Promise<number> {
       const plugin = (await import(${JSON.stringify(pkg.name)})).default;
       assert.equal(typeof plugin.setup, "function");
       assert.equal(plugin.server, undefined);
-      assert.equal((await import("./server.js")).default, plugin, "local server entry must match npm export");
       const source = await import("./dist/src/source.js");
       assert.ok(source.buildMemorySystemPrompt(true).includes("smoke memory"), "packed templates missing");
       const { buildV2Tools } = await import("./dist/src/v2/tools.js");

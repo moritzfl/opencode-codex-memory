@@ -547,10 +547,6 @@ describe("v2 setup", () => {
       }
     }
     for (const root of ["src", "tools"]) walk(path.join(import.meta.dir, "..", root))
-    for (const entry of ["server.js", "tui.js"]) {
-      const source = fs.readFileSync(path.join(import.meta.dir, "..", entry), "utf8")
-      for (const ref of scanner.scanImports(source)) bare.add(ref.path)
-    }
 
     // These exact specifiers are supplied by the V2 host. An arbitrary optional
     // peer (the 0.9.5 failure) or optional dependency cannot satisfy this guard.

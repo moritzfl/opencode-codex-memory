@@ -30,8 +30,6 @@
   },
   "files": [
     "dist",
-    "server.js",
-    "tui.js",
     "NOTICE"
   ],
   "repository": {
