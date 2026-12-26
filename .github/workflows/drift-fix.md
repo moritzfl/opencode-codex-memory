@@ -26,6 +26,8 @@ engine:
   model: muse-ember-1.1
   config: |
     model_reasoning_effort = "max"
+    model_context_window = 1048576
+    model_max_output_tokens = 270000
   env:
     OPENAI_BASE_URL: "https://opencode.ai/inference/go/openai/v1"
     OPENAI_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
