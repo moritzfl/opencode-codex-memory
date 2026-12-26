@@ -26,7 +26,7 @@ engine:
   model: muse-ember-1.1
   config: |
     model_reasoning_effort = "max"
-    model_context_window = 1048576
+    model_catalog_json = "/tmp/gh-aw/codex-models.json"
     model_max_output_tokens = 270000
   env:
     OPENAI_BASE_URL: "https://opencode.ai/inference/go/openai/v1"
@@ -55,6 +55,15 @@ checkout:
 
 safe-outputs:
   report-failure-as-issue: false
+  threat-detection:
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Provide the Codex model catalogue
+        run: |
+          mkdir -p /tmp/gh-aw
+          cp .github/codex-models.json /tmp/gh-aw/codex-models.json
   noop:
     report-as-issue: false
   report-missing-tool: false
@@ -112,6 +121,8 @@ pre-agent-steps:
       BLOCKERS: ${{ github.event.inputs.blockers }}
     run: |
       set -euo pipefail
+      mkdir -p /tmp/gh-aw
+      cp .github/codex-models.json /tmp/gh-aw/codex-models.json
       evidence=/tmp/drift
       mkdir -p "$evidence"
       cp -r scripts "$evidence/tools"

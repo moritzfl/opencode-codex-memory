@@ -37,8 +37,10 @@ by itself.
 
 Both agents are [GitHub Agentic Workflows](https://github.github.com/gh-aw/) using the `codex` engine against the
 OpenCode Go Inference API (`https://opencode.ai/inference/go/openai/v1`) with model `muse-ember-1.1` at max reasoning
-effort. Recompile with `gh aw compile`. They need the `OPENCODE_API_KEY` secret: an OpenCode Go API key created in the
-OpenCode Console with the **Models only** permission, in addition to the bot token from the setup below. Running the
+effort. Recompile with `gh aw compile`. The Codex model catalogue for OpenCode Go models lives in
+`.github/codex-models.json`; add an entry there before switching models. They need the `OPENCODE_API_KEY` secret: an
+OpenCode Go API key created in the OpenCode Console with the **Models only** permission, in addition to the bot token
+from the setup below. Running the
 audit by hand with its `replay` input checks a past `<base>..<head>` range of this repository without publishing.
 
 Set the repository variable `DRIFT_AGENT` to `copilot` to go back to Copilot cloud agent audits, described below.
