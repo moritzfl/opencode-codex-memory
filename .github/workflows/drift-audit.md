@@ -23,9 +23,13 @@ permissions:
   pull-requests: read
 
 engine:
-  id: copilot
-  model: gpt-6-luna?effort=high
-  fallback-models: [gpt-5.6-luna]
+  id: codex
+  model: muse-ember-1.1
+  config: |
+    model_reasoning_effort = "max"
+  env:
+    OPENAI_BASE_URL: "https://opencode.ai/inference/go/openai/v1"
+    OPENAI_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
 timeout-minutes: 45
 # A newer audit of the same thing replaces the older one; different audits run side by side.
 concurrency:
@@ -34,7 +38,8 @@ concurrency:
   job-discriminator: ${{ github.run_id }}
 
 # Everything the agent needs is collected before it starts, and mounted so it can only be read.
-network: defaults
+network:
+  allowed: [defaults, opencode.ai]
 sandbox:
   agent:
     mounts:
@@ -71,7 +76,7 @@ safe-outputs:
           type: choice
           options: ["merge", "do not merge yet"]
       env:
-        AUDIT_MODEL: GPT-6 Luna (high reasoning)
+        AUDIT_MODEL: Muse Ember 1.1 via OpenCode Go (max reasoning)
         PR_NUMBER: ${{ github.event.inputs.pull_request }}
         DRY_RUN: ${{ github.event.inputs.replay != '' || github.event.inputs.dry_run == 'true' }}
       steps:

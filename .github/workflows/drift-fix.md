@@ -22,16 +22,21 @@ permissions:
   pull-requests: read
 
 engine:
-  id: copilot
-  model: gpt-6-luna?effort=high
-  fallback-models: [gpt-5.6-luna]
+  id: codex
+  model: muse-ember-1.1
+  config: |
+    model_reasoning_effort = "max"
+  env:
+    OPENAI_BASE_URL: "https://opencode.ai/inference/go/openai/v1"
+    OPENAI_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
 timeout-minutes: 45
 concurrency:
   group: drift-fix-${{ inputs.pull_request }}
   cancel-in-progress: true
   job-discriminator: ${{ github.run_id }}
 
-network: defaults
+network:
+  allowed: [defaults, opencode.ai]
 sandbox:
   agent:
     mounts:

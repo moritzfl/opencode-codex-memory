@@ -35,10 +35,11 @@ by itself.
    commits to the same branch, limited to `src/`, `tests/`, `docs/` and `README.md`, and the result is audited
    again. After two rounds, or when the fix agent changes nothing, the PR goes to the maintainer.
 
-Both agents are [GitHub Agentic Workflows](https://github.github.com/gh-aw/); recompile with `gh aw compile`. They
-need the `COPILOT_GITHUB_TOKEN` secret (a fine-grained token with only the **Copilot Requests** permission) in
-addition to the bot token from the setup below. Running the audit by hand with its `replay` input checks a past
-`<base>..<head>` range of this repository without publishing.
+Both agents are [GitHub Agentic Workflows](https://github.github.com/gh-aw/) using the `codex` engine against the
+OpenCode Go Inference API (`https://opencode.ai/inference/go/openai/v1`) with model `muse-ember-1.1` at max reasoning
+effort. Recompile with `gh aw compile`. They need the `OPENCODE_API_KEY` secret: an OpenCode Go API key created in the
+OpenCode Console with the **Models only** permission, in addition to the bot token from the setup below. Running the
+audit by hand with its `replay` input checks a past `<base>..<head>` range of this repository without publishing.
 
 Set the repository variable `DRIFT_AGENT` to `copilot` to go back to Copilot cloud agent audits, described below.
 Copilot resolves rebase conflicts in both modes.
