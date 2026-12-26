@@ -23,7 +23,8 @@ permissions:
 
 engine:
   id: copilot
-  model: claude-sonnet-5.6?effort=high
+  model: gpt-6-luna?effort=high
+  fallback-models: [gpt-5.6-luna]
 timeout-minutes: 45
 concurrency:
   group: drift-fix-${{ inputs.pull_request }}
