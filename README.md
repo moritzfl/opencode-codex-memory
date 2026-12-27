@@ -33,7 +33,7 @@ For upgrades from an older host, see [Upgrading to 1.0](./docs/troubleshooting.m
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": [{ "package": "opencode-codex-memory@1.0.3" }],
+  "plugins": [{ "package": "opencode-codex-memory@1.0.4" }],
 }
 ```
 

@@ -7,21 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.4] - 2026-12-27
+
 ### Changed
 
 - Removed the root `server.js` and `tui.js` shims. OpenCode 2.4.4 and newer
-  resolves a local plugin directory through its package `exports`, so the
-  conventional filenames are no longer needed.
+  load local plugin directories through the existing package `exports`.
 
 ### Fixed
 
 - Claude Code imports now handle project renames that change only capitalization
   and preserve unrelated files when a selected source disappears. Invalid project
   lists disable import and leave existing copies untouched.
-- Claude Code imports take each project's working directory from where one of
-  its four most recent sessions started, reading only the first 64 KiB of each
-  and skipping sessions that were continued elsewhere. If a truncated session
-  leaves the directory unclear, the last scoped copy stays in place.
+- Claude Code imports now check only the first 64 KiB of each project's four
+  most recent sessions for the starting directory. They skip sessions continued
+  elsewhere and keep the previous copy if a truncated session leaves the
+  directory unclear.
 
 ## [1.0.3] - 2026-12-18
 
@@ -1244,7 +1245,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Initial public development release. All stages (0–5) implemented and tested. Ready for manual end-to-end testing against the official opencode release.
 
-[Unreleased]: https://github.com/moritzfl/opencode-codex-memory/compare/v1.0.3...HEAD
+[Unreleased]: https://github.com/moritzfl/opencode-codex-memory/compare/v1.0.4...HEAD
+[1.0.4]: https://github.com/moritzfl/opencode-codex-memory/compare/v1.0.3...v1.0.4
 [1.0.3]: https://github.com/moritzfl/opencode-codex-memory/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/moritzfl/opencode-codex-memory/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/moritzfl/opencode-codex-memory/compare/v1.0.0...v1.0.1
