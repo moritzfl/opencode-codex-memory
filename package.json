@@ -64,8 +64,8 @@
   ],
   "license": "Apache-2.0",
   "dependencies": {
-    "@opencode/client": "2.6.7",
-    "@opencode/plugin": "2.6.7",
+    "@opencode/client": "2.7.0",
+    "@opencode/plugin": "2.7.0",
     "diff": "10.0.1",
     "isomorphic-git": "1.46.0",
     "marked": "18.4.4",
@@ -73,7 +73,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@opencode/theme": "2.6.7",
+    "@opencode/theme": "2.7.0",
     "@opentui/core": "0.9.19",
     "@opentui/solid": "0.9.19",
     "@types/bun": "1.5.0",
