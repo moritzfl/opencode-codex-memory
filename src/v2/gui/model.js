@@ -14,9 +14,18 @@ function createModel(ctx, services, rpc, sessionID, directory, server) {
   const noteEditor = ctx.CreateEditor()
   const now = () => services.System.Now()
   let disposed = false
-  const active = () => !disposed && services.Servers.Current() === server
   let statusRequest = 0
   let libraryRequest = 0
+
+  // Restored panels can read before routing finishes. Actions also require the
+  // originating conversation to still be the one shown in the window.
+  const onServer = () => !disposed && services.Servers.Current() === server
+  function active() {
+    if (!onServer()) return false
+    if (!sessionID) return services.Dialog.IsOpen("memory-global")
+    const session = services.Sessions.Routed()
+    return session?.serverId === server && session.id === sessionID
+  }
 
   const model = {
     sessionID,
@@ -95,13 +104,14 @@ function createModel(ctx, services, rpc, sessionID, directory, server) {
   }
 
   async function refreshStatus() {
+    if (!onServer()) return false
     const request = ++statusRequest
     model.refreshing = true
     model.error = ""
     fire()
     try {
       const status = await callRpc("status", sessionID ? { sessionID } : {}, 5)
-      if (disposed || request !== statusRequest) return false
+      if (!onServer() || request !== statusRequest) return false
       if (!isStatus(status)) throw new Error("The memory service returned an invalid status.")
       const previousVersion = model.status?.sessionVersion
       model.status = status
@@ -110,7 +120,7 @@ function createModel(ctx, services, rpc, sessionID, directory, server) {
       if (previousVersion && previousVersion !== status.sessionVersion) resetLibrary()
       return true
     } catch (error) {
-      if (!disposed && request === statusRequest) {
+      if (onServer() && request === statusRequest) {
         model.unavailable = true
         model.error = message(error)
       }
@@ -126,7 +136,7 @@ function createModel(ctx, services, rpc, sessionID, directory, server) {
   async function refreshLibrary() {
     const library = model.library
     if (
-      disposed ||
+      !onServer() ||
       !model.status ||
       model.status.libraryRevision === undefined ||
       effectiveTab() !== "Library" ||
@@ -153,7 +163,7 @@ function createModel(ctx, services, rpc, sessionID, directory, server) {
     fire()
     try {
       const output = await callRpc(selected ? "readMemoryItem" : "listMemory", input, 15)
-      if (disposed || request !== libraryRequest || model.status?.sessionVersion !== expectedVersion) return
+      if (!onServer() || request !== libraryRequest || model.status?.sessionVersion !== expectedVersion) return
       if (selected) {
         if (!output || typeof output.text !== "string" || !Number.isInteger(output.pages)) {
           throw new Error("The memory service returned an invalid document.")
@@ -166,7 +176,7 @@ function createModel(ctx, services, rpc, sessionID, directory, server) {
         library.listing = { items: output.items, next: output.next ?? null }
       }
     } catch (error) {
-      if (!disposed && request === libraryRequest) {
+      if (onServer() && request === libraryRequest) {
         if (selected) library.document = null
         library.error = `Couldn’t load ${selected ? "this item" : "the library"}. ${message(error)}`
       }
@@ -178,11 +188,11 @@ function createModel(ctx, services, rpc, sessionID, directory, server) {
     }
   }
 
-  model.refresh = () =>
-    spawn(async () => {
-      const ok = await refreshStatus()
-      if (ok && effectiveTab() === "Library") await refreshLibrary()
-    })
+  async function refresh() {
+    if (await refreshStatus()) await refreshLibrary()
+  }
+
+  model.refresh = () => spawn(refresh)
 
   model.setTab = (tab) => {
     if (model.tab === tab) return
@@ -192,19 +202,21 @@ function createModel(ctx, services, rpc, sessionID, directory, server) {
     if (tab === "Library") spawn(refreshLibrary)
   }
 
+  function canApply(method) {
+    return (
+      active() &&
+      !model.busy &&
+      !model.library.saving &&
+      !model.unavailable &&
+      model.status &&
+      model.status.activity !== "stopping" &&
+      (method === "setOption" || method === "setSessionMode" || !isRunning(model.status, now()))
+    )
+  }
+
   model.apply = (method, input = {}, success) =>
     spawn(async () => {
-      if (
-        model.busy ||
-        model.library.saving ||
-        model.unavailable ||
-        !model.status ||
-        !active() ||
-        model.status.activity === "stopping" ||
-        (method !== "setOption" && method !== "setSessionMode" && isRunning(model.status, now()))
-      ) {
-        return
-      }
+      if (!canApply(method)) return
       if (method === "resetMemory") {
         const confirmed = await services.Dialog.ConfirmAsync({
           title: "Reset memory?",
@@ -213,17 +225,7 @@ function createModel(ctx, services, rpc, sessionID, directory, server) {
           cancelLabel: "Cancel",
           destructive: true,
         })
-        if (
-          !confirmed ||
-          !active() ||
-          model.busy ||
-          model.unavailable ||
-          !model.status ||
-          model.status.activity === "stopping" ||
-          isRunning(model.status, now())
-        ) {
-          return
-        }
+        if (!confirmed || !canApply(method)) return
         input = { confirm: true }
       }
       model.busy = method
@@ -231,12 +233,13 @@ function createModel(ctx, services, rpc, sessionID, directory, server) {
       fire()
       try {
         const output = await callRpc(method, input, 10)
+        if (disposed) return
         const ok = method === "consolidateNow" ? output?.status === "started" : output?.ok === true
         if (!ok) throw new Error(output?.message || "The server did not apply the request.")
         if (method === "resetMemory") resetLibrary()
-        if (success && active()) services.Toast.Success(success)
-        await refreshStatus()
-        if (effectiveTab() === "Library") await refreshLibrary()
+        if (!active()) return
+        if (success) services.Toast.Success(success)
+        await refresh()
       } catch (error) {
         if (!disposed) {
           model.error = message(error)
@@ -343,8 +346,16 @@ function createModel(ctx, services, rpc, sessionID, directory, server) {
     spawn(async () => {
       const library = model.library
       const note = noteEditor.Text().trim()
-      if (!active() || library.saving || model.busy || !model.status || model.status.libraryRevision === undefined)
+      if (
+        !active() ||
+        !library.writing ||
+        library.saving ||
+        model.busy ||
+        model.unavailable ||
+        model.status?.libraryRevision === undefined
+      ) {
         return
+      }
       if (!note || note.length > 4000) {
         library.error = "Enter a note of 1–4,000 characters."
         fire()
@@ -370,9 +381,9 @@ function createModel(ctx, services, rpc, sessionID, directory, server) {
         library.writing = false
         library.notice = "Note saved. A later consolidation can use it."
         fire()
-        if (active()) services.Toast.Success("Note saved.")
-        await refreshStatus()
-        await refreshLibrary()
+        if (!active()) return
+        services.Toast.Success("Note saved.")
+        await refresh()
       } catch (error) {
         if (!disposed) {
           library.error = `Save not confirmed. Check Notes before trying again. ${message(error)}`
@@ -414,7 +425,7 @@ function createModel(ctx, services, rpc, sessionID, directory, server) {
 
   model.copyPath = () => {
     const item = model.library.selected
-    if (!item) return
+    if (!item || !active()) return
     try {
       services.System.CopyText(item.path)
       services.Toast.Success("Memory path copied.")
@@ -425,7 +436,7 @@ function createModel(ctx, services, rpc, sessionID, directory, server) {
 
   model.openSource = () => {
     const id = model.library.selected?.sessionID
-    if (!id) return
+    if (!id || !active()) return
     services.Tabs.Open({ server, sessionId: id, focus: true })
     if (!sessionID) services.Dialog.Close()
   }

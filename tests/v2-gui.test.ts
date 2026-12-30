@@ -193,6 +193,7 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
     let confirm = () => false
     const services = {
       Servers: { Current: () => current },
+      Sessions: { Routed: () => ({ id: "ses_1", serverId: current }) },
       System: { Now: () => 1_000_000, CopyText: (text: string) => copied.push(text) },
       Toast: { Success: () => {}, Error: () => {} },
       Dialog: {
@@ -228,6 +229,13 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
     expect(model.canAddToDraft()).toBeTrue()
     current = "local"
     expect(model.canAddToDraft()).toBeFalse()
+    model.openSource()
+    model.copyPath()
+    model.refresh()
+    await flush()
+    expect(opened).toHaveLength(1)
+    expect(copied).toHaveLength(1)
+    expect(calls.map((call) => call.method)).toEqual(["status", "listMemory", "readMemoryItem"])
     current = "ssh:dev"
 
     model.newNote()
@@ -253,6 +261,7 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
     model.resetMemory()
     await flush()
     expect(confirmations.length).toBe(3)
+    expect(confirmations[2].body).toContain("Server: ssh:dev")
     expect(calls.some((call) => call.method === "resetMemory" && call.input.confirm === true)).toBeTrue()
     expect(calls.every((call) => call.server === "ssh:dev")).toBeTrue()
   })
@@ -320,7 +329,11 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
         IsOpen: () => host.dialogOpen,
         ConfirmAsync: async () => false,
       },
-      Tabs: { Open: () => {}, Changed: signal() },
+      Tabs: {
+        List: () => (host.routed ? [{ active: true, server: host.routed.serverId, sessionId: host.routed.id }] : []),
+        Open: () => {},
+        Changed: signal(),
+      },
       Composer: { Directory: () => "/home/project", Active: () => false, Quotable: () => false },
       System: { Now: () => 1_000_000, CopyText: () => {} },
       Toast: { Success: () => {}, Error: () => {} },
@@ -499,6 +512,101 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
       expect(calls.every((call) => call[3].server === remote.serverId && call[2].sessionID === other.id)).toBeTrue()
       calls.length = 0
     }
+  })
+
+  test("Inspect memory waits for a consistent session instead of opening Home or a different copy", async () => {
+    const { contributions, local, remote, host, calls, services, flush } = setupWindow()
+    const { command } = contributions
+    host.current = null
+    expect(command.enabled()).toBeFalse()
+    command.run()
+    host.current = local.serverId
+    host.routed = remote
+    expect(command.enabled()).toBeFalse()
+    command.run()
+
+    host.current = remote.serverId
+    const routed = services.Sessions.Routed
+    services.Sessions.Routed = () => null
+    expect(command.enabled()).toBeFalse()
+    command.run()
+    await flush()
+    expect(host.dialogOpen).toBeFalse()
+    expect(calls).toHaveLength(0)
+
+    services.Sessions.Routed = routed
+    expect(command.enabled()).toBeTrue()
+    command.run()
+    await flush()
+    expect(calls[0]?.[2]).toEqual({ sessionID: remote.id })
+    expect(calls[0]?.[3].server).toBe(remote.serverId)
+  })
+
+  test("a late status response cannot start a library request on the previous server", async () => {
+    const { remote, local, host, calls, services, flush } = setupWindow()
+    host.current = remote.serverId
+    host.routed = remote
+    const rpc = services.Server.RpcAsync
+    services.Server.RpcAsync = async (...args: any[]) => {
+      const response = await rpc(...args)
+      host.current = local.serverId
+      host.routed = local
+      return response
+    }
+    services.Sessions.RoutedChanged.Fire(remote)
+    await flush()
+    expect(calls.map((call) => call[1])).toEqual(["status"])
+    expect(calls[0][3].server).toBe(remote.serverId)
+  })
+
+  test("queued writes from a previous conversation cannot run after switching tabs", async () => {
+    const { contributions, remote, other, host, calls, services, view, flush } = setupWindow()
+    host.current = remote.serverId
+    host.routed = remote
+    services.Sessions.RoutedChanged.Fire(remote)
+    await flush()
+    calls.length = 0
+    const render = () => contributions.panel.render(view, { sessionId: remote.id })
+    findControl(render(), "New note").onPress()
+    findControl(render(), "Note").editor.SetText("Keep my unsaved draft")
+    findControl(render(), "Save note").onPress()
+    findControl(render(), "Learn from this conversation").onChange({ checked: false })
+    host.routed = other
+    await flush()
+    expect(calls).toHaveLength(0)
+    host.routed = remote
+    expect(findControl(render(), "Note").editor.Text()).toBe("Keep my unsaved draft")
+  })
+
+  test("Home keeps remote drafts separate and ignores actions after closing", async () => {
+    const { contributions, local, remote, host, calls, services, view, flush, deferred } = setupWindow()
+    const render = () => contributions.dialog.render(view, {})
+    host.current = remote.serverId
+    // Desktop can have no composer directory on remote Home.
+    services.Composer.Directory = () => ""
+    contributions.command.run()
+    await flush()
+    expect(calls[0][2]).toEqual({})
+    expect(calls[0][3]).toEqual({ server: remote.serverId, timeout: 5 })
+    findControl(render(), "New note").onPress()
+    findControl(render(), "Note").editor.SetText("Remote draft")
+    const save = findControl(render(), "Save note").onPress
+
+    host.current = local.serverId
+    render()
+    deferred.shift()!()
+    await flush()
+    expect(findControl(render(), "Note")).toBeUndefined()
+    expect(calls.at(-1)?.[3].server).toBe(local.serverId)
+    calls.length = 0
+    save()
+    await flush()
+    host.current = remote.serverId
+    expect(findControl(render(), "Note").editor.Text()).toBe("Remote draft")
+    services.Dialog.Close()
+    save()
+    await flush()
+    expect(calls).toHaveLength(0)
   })
 
   test("library cards stack label, title, and excerpt vertically", () => {

@@ -18,13 +18,15 @@ module.exports = plugin.defineWindow((ctx) => {
   const System = ctx.GetService("System")
   const Toast = ctx.GetService("Toast")
   const rpc = createRpc(Server)
-  const services = { Dialog, Tabs, Composer, System, Toast, Servers }
+  const services = { Dialog, Tabs, Composer, System, Toast, Servers, Sessions }
   const models = new Map()
   const pendingModels = new Set()
 
   function sessionTarget(sessionID) {
     const server = Servers.Current()
-    return server && sessionID ? Sessions.Get(sessionID, server) : null
+    if (!server || !sessionID) return null
+    const session = Sessions.Get(sessionID, server)
+    return session?.serverId === server ? session : null
   }
 
   function modelKey(server, sessionID) {
@@ -77,24 +79,24 @@ module.exports = plugin.defineWindow((ctx) => {
     if (Dialog.IsOpen("memory-global")) models.get(modelKey(server, undefined))?.refresh()
   }
 
-  function openSession(sessionID) {
-    const session = sessionTarget(sessionID)
-    if (!session) return
-    modelFor(session.serverId, sessionID).refresh()
-    Layout.OpenPanel("memory", { sessionId: sessionID })
-  }
-
-  function openGlobal() {
+  function commandTarget() {
     const server = Servers.Current()
-    if (!server) return
-    modelFor(server, undefined).refresh()
-    Dialog.Open("memory-global")
+    if (!server) return null
+    const tab = Tabs.List().find((tab) => tab.active)
+    if (tab && tab.server !== server) return null
+    const session = Sessions.Routed()
+    if (session) return session.serverId === server ? session : null
+    // A restored tab can be active before its session data arrives. Home uses
+    // the default memory version, which may differ from that conversation's.
+    if (tab?.sessionId) return null
+    return { serverId: server, id: undefined }
   }
 
-  function open() {
-    const session = Sessions.Routed()
-    if (session) openSession(session.id)
-    else openGlobal()
+  function open(target) {
+    if (!target) return
+    modelFor(target.serverId, target.id).refresh()
+    if (target.id) Layout.OpenPanel("memory", { sessionId: target.id })
+    else Dialog.Open("memory-global")
   }
 
   ctx.AddCommand({
@@ -103,8 +105,8 @@ module.exports = plugin.defineWindow((ctx) => {
     description: "Browse saved memory, read session recaps and manage learning",
     group: "Memory",
     slash: { name: "memory-inspect" },
-    enabled: () => !!Servers.Current(),
-    run: open,
+    enabled: () => !!commandTarget(),
+    run: () => open(commandTarget()),
   })
 
   const panelContribution = ctx.AddPanel({
@@ -142,7 +144,7 @@ module.exports = plugin.defineWindow((ctx) => {
         tone: pillTone(status, unavailable),
       }
     },
-    run: (props) => openSession(props.sessionId),
+    run: (props) => open(sessionTarget(props.sessionId)),
   })
 
   const dialogContribution = ctx.AddDialog({
