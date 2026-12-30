@@ -88,6 +88,14 @@ const uiMock = new Proxy(
   },
 )
 
+function findControl(node: any, label: string): any {
+  if (node?.label === label || node?.text === label) return node
+  for (const child of Array.isArray(node) ? node : (node?.args ?? [])) {
+    const match = findControl(child, label)
+    if (match) return match
+  }
+}
+
 function status(overrides: Record<string, unknown> = {}) {
   return {
     libraryRevision: 1,
@@ -130,7 +138,7 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
     expect(pkg.devDependencies["vite-plugin-solid"]).toBeUndefined()
   })
 
-  test("RPC unwraps json.output and routes locally with workspace directory", async () => {
+  test("RPC unwraps json.output and includes the target server and workspace directory", async () => {
     const calls: any[] = []
     const { createRpc, unwrapResponse } = loadModule("rpc.js")
     const rpc = createRpc({
@@ -139,15 +147,15 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
         return { ok: true, status: 200, json: { output: { ok: true } }, text: "" }
       },
     })
-    await expect(rpc("status", { sessionID: "ses_1" }, 5, "/work/project")).resolves.toEqual({ ok: true })
+    await expect(rpc("status", { sessionID: "ses_1" }, 5, "/work/project", "local")).resolves.toEqual({ ok: true })
     expect(calls[0]).toEqual([
       "opencode-codex-memory",
       "status",
       { sessionID: "ses_1" },
       { server: "local", timeout: 5, directory: "/work/project" },
     ])
-    await rpc("status", {}, 5, () => "/home/project")
-    expect(calls[1][3].directory).toBe("/home/project")
+    await rpc("status", {}, 5, () => "/home/project", "ssh:dev")
+    expect(calls[1][3]).toEqual({ server: "ssh:dev", timeout: 5, directory: "/home/project" })
     expect(() => unwrapResponse({ ok: true, json: { data: {} } }, "status")).toThrow(/envelope/)
     expect(() => unwrapResponse({ ok: false, status: 500, text: "broken" }, "status")).toThrow(/broken/)
   })
@@ -161,10 +169,10 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
         return { cancel: () => {} }
       },
     }
-    const calls: { method: string; input: any; directory: unknown }[] = []
+    const calls: { method: string; input: any; directory: unknown; server: string }[] = []
     const item = { path: "notes/one.md", kind: "note", title: "One", excerpt: "One", sessionID: "ses_source" }
-    const rpc = async (method: string, input: any, _timeout: number, directory: unknown) => {
-      calls.push({ method, input, directory })
+    const rpc = async (method: string, input: any, _timeout: number, directory: unknown, server: string) => {
+      calls.push({ method, input, directory, server })
       if (method === "status") return status()
       if (method === "listMemory") return { items: [item], next: null }
       if (method === "readMemoryItem") return { text: "# One\n\nRemember this", pages: 1 }
@@ -181,22 +189,24 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
     const copied: string[] = []
     const opened: any[] = []
     const confirmations: any[] = []
-    let confirm = false
+    let current = "ssh:dev"
+    let confirm = () => false
     const services = {
+      Servers: { Current: () => current },
       System: { Now: () => 1_000_000, CopyText: (text: string) => copied.push(text) },
       Toast: { Success: () => {}, Error: () => {} },
       Dialog: {
         ConfirmAsync: async (options: unknown) => {
           confirmations.push(options)
-          return confirm
+          return confirm()
         },
         Close: () => {},
       },
       Tabs: { Open: (options: unknown) => opened.push(options) },
-      Composer: { Active: () => false, Quotable: () => false, AttachQuote: () => {}, Directory: () => "/home" },
+      Composer: { Active: () => true, Quotable: () => true, AttachQuote: () => {}, Directory: () => "/home" },
     }
     const { createModel } = loadModule("model.js", { task })
-    const model = createModel(ctx, services, rpc, "ses_1", "/work/project")
+    const model = createModel(ctx, services, rpc, "ses_1", "/work/project", current)
     const flush = async () => {
       while (tasks.length) await tasks.shift()
     }
@@ -214,7 +224,11 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
     model.copyPath()
     expect(copied).toEqual(["notes/one.md"])
     model.openSource()
-    expect(opened).toEqual([{ server: "local", sessionId: "ses_source", focus: true }])
+    expect(opened).toEqual([{ server: "ssh:dev", sessionId: "ses_source", focus: true }])
+    expect(model.canAddToDraft()).toBeTrue()
+    current = "local"
+    expect(model.canAddToDraft()).toBeFalse()
+    current = "ssh:dev"
 
     model.newNote()
     model.noteEditor.SetText("  A new memory  ")
@@ -226,15 +240,24 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
     model.resetMemory()
     await flush()
     expect(calls.some((call) => call.method === "resetMemory")).toBeFalse()
-    confirm = true
+    confirm = () => {
+      current = "local"
+      return true
+    }
+    model.resetMemory()
+    await flush()
+    expect(calls.some((call) => call.method === "resetMemory")).toBeFalse()
+    current = "ssh:dev"
+    confirm = () => true
     model.status = status({ pipelines: [] })
     model.resetMemory()
     await flush()
-    expect(confirmations.length).toBe(2)
+    expect(confirmations.length).toBe(3)
     expect(calls.some((call) => call.method === "resetMemory" && call.input.confirm === true)).toBeTrue()
+    expect(calls.every((call) => call.server === "ssh:dev")).toBeTrue()
   })
 
-  test("window contributions are local-only and restored panels bootstrap", async () => {
+  test("restored panels and Home keep memory on the originating server", async () => {
     const tasks: Promise<unknown>[] = []
     const deferred: (() => unknown)[] = []
     const task = {
@@ -252,11 +275,18 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
     const disposing = signal()
     const routedChanged = signal()
     const connected = signal()
-    const local = { id: "ses_local", serverId: "local", directory: "/work/local" }
-    const remote = { id: "ses_remote", serverId: "remote", directory: "/work/remote" }
+    // A copied session ID must not reuse the other server's model or handlers.
+    const local = { id: "ses_same", serverId: "local", directory: "/work/local" }
+    const remote = { id: "ses_same", serverId: "ssh:dev", directory: "/work/remote" }
+    let current = local
     let routed: any = null
     const calls: any[] = []
+    const events = signal()
+    const flush = async () => {
+      while (tasks.length) await tasks.shift()
+    }
     const services: Record<string, any> = {
+      Servers: { Current: () => current.serverId, Changed: signal() },
       Server: {
         RpcAsync: async (...args: any[]) => {
           calls.push(args)
@@ -265,13 +295,16 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
             method === "status" ? status() : method === "listMemory" ? { items: [], next: null } : { ok: true }
           return { ok: true, json: { output }, text: "" }
         },
-        OnEvent: () => signal(),
+        OnEvent: (prefix: string, options?: { server?: string; allServers?: boolean }) => {
+          expect(prefix).toBe("rpc.opencode-codex-memory.changed")
+          if (options?.server || options?.allServers) throw new Error("Remote plugin cannot subscribe across servers")
+          return events
+        },
         Connected: connected,
       },
       Sessions: {
         Get: (id: string, server?: string) => {
-          const session = id === local.id ? local : id === remote.id ? remote : null
-          return session && (!server || session.serverId === server) ? session : null
+          return [local, remote].find((s) => s.id === id && s.serverId === (server ?? current.serverId)) ?? null
         },
         Routed: () => routed,
         RoutedChanged: routedChanged,
@@ -296,7 +329,10 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
       },
       AddMenuItem: (spec: unknown) => (contributions.menu = spec),
       AddComposerPill: (spec: unknown) => (contributions.pill = spec),
-      AddDialog: (spec: unknown) => (contributions.dialog = spec),
+      AddDialog: (spec: unknown) => {
+        contributions.dialog = spec
+        return { Refresh: () => {}, Withdraw: () => {} }
+      },
     }
     const timers: unknown[] = []
     const entry = loadModule(
@@ -314,16 +350,16 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
     entry.setup(ctx)
     expect(contributions.command.slash.name).toBe("memory-inspect")
     expect(contributions.panel.enabled(local.id)).toBeTrue()
-    expect(contributions.panel.enabled(remote.id)).toBeFalse()
-    expect(contributions.panel.render({}, { sessionId: remote.id })).toBeNull()
-    expect(contributions.pill.show({ sessionId: remote.id })).toBeNull()
+    expect(contributions.panel.enabled("missing")).toBeFalse()
+    expect(contributions.panel.render({}, { sessionId: "missing" })).toBeNull()
+    expect(contributions.pill.show({ sessionId: "missing" })).toBeNull()
     const launchers = (sessionID: string) =>
       [contributions.panel, contributions.menu]
         .filter((item) => item && item.launcher !== false)
         .filter((item) => item.enabled?.(sessionID) ?? item.when?.(sessionID) ?? true)
     expect(launchers(local.id).map((item) => item.title)).toEqual(["Memory"])
     expect(launchers(local.id)[0].description).toBe("Saved memory, learning activity, and recall controls")
-    expect(launchers(remote.id)).toHaveLength(0)
+    expect(launchers("missing")).toHaveLength(0)
 
     const view = {
       Memo: (_key: string, _version: unknown, build: () => unknown) => build(),
@@ -331,15 +367,51 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
     }
     contributions.panel.render(view, { sessionId: local.id })
     expect(deferred.length).toBe(1)
+    current = remote
     deferred.shift()!()
-    while (tasks.length) await tasks.shift()
-    expect(calls.some((call) => call[1] === "status" && call[3].directory === "/work/local")).toBeTrue()
-    expect(() => contributions.panel.render(view, { sessionId: local.id })).not.toThrow()
+    await flush()
+    expect(calls).toHaveLength(0)
+    current = local
+    contributions.panel.render(view, { sessionId: local.id })
+    deferred.shift()!()
+    await flush()
+    expect(calls[0][3]).toMatchObject({ server: "local", directory: local.directory })
+    const render = () => contributions.panel.render(view, { sessionId: current.id })
+    findControl(render(), "New note").onPress()
+    findControl(render(), "Note").editor.SetText("Local draft")
+
+    current = remote
+    routed = remote
+    // Desktop 2.7.0 omits serverId from the signal payload.
+    routedChanged.Fire({ id: remote.id, directory: remote.directory })
+    await flush()
+    expect(contributions.command.enabled()).toBeTrue()
+    expect(launchers(remote.id).map((item) => item.title)).toEqual(["Memory"])
+    expect(contributions.pill.show({ sessionId: remote.id })).toBeTruthy()
+    expect(calls.at(-1)?.[3]).toMatchObject({ server: remote.serverId, directory: remote.directory })
+    expect(findControl(render(), "Note")).toBeUndefined()
+    const toggle = findControl(render(), "Learn from this conversation")
+    toggle.onChange({ checked: false })
+    await flush()
+    const write = calls.find((call) => call[1] === "setSessionMode")
+    expect(write?.[2]).toEqual({ sessionID: remote.id, mode: "disabled" })
+    expect(write?.[3]).toMatchObject({ server: remote.serverId, directory: remote.directory })
+    calls.length = 0
+    events.Fire({ serverId: remote.serverId })
+    await flush()
+    expect(calls.map((call) => call[1])).toContain("status")
+    expect(calls.every((call) => call[3].server === remote.serverId)).toBeTrue()
 
     routed = null
+    routedChanged.Fire(null)
     contributions.command.run()
-    while (tasks.length) await tasks.shift()
-    expect(calls.some((call) => call[1] === "status" && call[3].directory === "/home/project")).toBeTrue()
+    await flush()
+    expect(calls.at(-1)?.[3]).toMatchObject({ server: remote.serverId, directory: "/home/project" })
+    current = local
+    connected.Fire(true)
+    contributions.command.run()
+    await flush()
+    expect(calls.at(-1)?.[3]).toMatchObject({ server: "local", directory: "/home/project" })
     expect(timers.length).toBe(1)
   })
 

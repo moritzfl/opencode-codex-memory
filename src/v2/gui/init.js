@@ -9,6 +9,7 @@ const { renderPanel } = require("./views")
 
 module.exports = plugin.defineWindow((ctx) => {
   const Server = ctx.GetService("Server")
+  const Servers = ctx.GetService("Servers")
   const Sessions = ctx.GetService("Sessions")
   const Layout = ctx.GetService("Layout")
   const Dialog = ctx.GetService("Dialog")
@@ -17,59 +18,75 @@ module.exports = plugin.defineWindow((ctx) => {
   const System = ctx.GetService("System")
   const Toast = ctx.GetService("Toast")
   const rpc = createRpc(Server)
-  const services = { Dialog, Tabs, Composer, System, Toast }
+  const services = { Dialog, Tabs, Composer, System, Toast, Servers }
   const models = new Map()
   const pendingModels = new Set()
-  let globalModel
-  let panelContribution
 
-  function localSession(sessionID) {
-    if (!sessionID) return false
-    const session = Sessions.Get(sessionID, "local")
-    return session?.serverId === "local"
+  function sessionTarget(sessionID) {
+    const server = Servers.Current()
+    return server && sessionID ? Sessions.Get(sessionID, server) : null
   }
 
-  function modelFor(sessionID) {
-    let model = models.get(sessionID)
+  function modelKey(server, sessionID) {
+    return `${server}\n${sessionID ?? ""}`
+  }
+
+  function modelFor(server, sessionID) {
+    if (!server) throw new Error("Memory requires a target server.")
+    const key = modelKey(server, sessionID)
+    let model = models.get(key)
     if (!model) {
-      const directory = Sessions.Get(sessionID, "local")?.directory
-      model = createModel(ctx, services, rpc, sessionID, () => Sessions.Get(sessionID, "local")?.directory ?? directory)
-      models.set(sessionID, model)
+      const directory = sessionID
+        ? () => Sessions.Get(sessionID, server)?.directory
+        : () => (Servers.Current() === server ? Composer.Directory() : undefined)
+      const initial = directory()
+      model = createModel(ctx, services, rpc, sessionID, () => directory() ?? initial, server)
+      models.set(key, model)
     }
     return model
   }
 
-  // Restored tabs can render before onFocus. Bootstrap outside the synchronous
-  // render callback; the model's signal then schedules the real redraw.
-  function restoredModel(sessionID) {
-    const existing = models.get(sessionID)
-    if (existing || !localSession(sessionID) || pendingModels.has(sessionID)) return existing
-    pendingModels.add(sessionID)
+  // Restored tabs and server switches can render before onFocus or open. Create
+  // and refresh missing models outside the synchronous render callback.
+  function restoredModel(server, sessionID) {
+    const key = modelKey(server, sessionID)
+    const existing = models.get(key)
+    if (existing || pendingModels.has(key)) return existing
+    pendingModels.add(key)
     task.defer(() => {
-      pendingModels.delete(sessionID)
-      if (localSession(sessionID)) {
-        modelFor(sessionID).refresh()
-        panelContribution?.Refresh()
-      }
+      pendingModels.delete(key)
+      if (Servers.Current() !== server || (sessionID && !sessionTarget(sessionID))) return
+      modelFor(server, sessionID).refresh()
+      const contribution = sessionID ? panelContribution : dialogContribution
+      contribution.Refresh()
     })
     return undefined
   }
 
-  function refreshAll() {
-    for (const model of models.values()) model.refresh()
-    globalModel?.refresh()
+  function refreshCurrent() {
+    const server = Servers.Current()
+    for (const model of models.values()) {
+      if (model.server === server) model.refresh()
+    }
+  }
+
+  function refreshSession() {
+    // RoutedChanged can omit serverId. Read the full session from the host.
+    const session = Sessions.Routed()
+    if (session) modelFor(session.serverId, session.id).refresh()
   }
 
   function openSession(sessionID) {
-    if (!localSession(sessionID)) return
-    const model = modelFor(sessionID)
-    model.refresh()
+    const session = sessionTarget(sessionID)
+    if (!session) return
+    modelFor(session.serverId, sessionID).refresh()
     Layout.OpenPanel("memory", { sessionId: sessionID })
   }
 
   function openGlobal() {
-    if (!globalModel) globalModel = createModel(ctx, services, rpc, undefined, () => Composer.Directory())
-    globalModel.refresh()
+    const server = Servers.Current()
+    if (!server) return
+    modelFor(server, undefined).refresh()
     Dialog.Open("memory-global")
   }
 
@@ -85,35 +102,35 @@ module.exports = plugin.defineWindow((ctx) => {
     description: "Browse saved memory, read session recaps and manage learning",
     group: "Memory",
     slash: { name: "memory-inspect" },
-    enabled: () => {
-      const session = Sessions.Routed()
-      return !session || session.serverId === "local"
-    },
+    enabled: () => !!Servers.Current(),
     run: open,
   })
 
-  panelContribution = ctx.AddPanel({
+  const panelContribution = ctx.AddPanel({
     id: "memory",
     title: "Memory",
     description: "Saved memory, learning activity, and recall controls",
     icon: "brain",
     width: 408,
     mobile: { title: "Memory", order: 45, kind: "menu", icon: "brain" },
-    enabled: (sessionID) => localSession(sessionID),
+    enabled: (sessionID) => !!sessionTarget(sessionID),
     render: (view, props) => {
-      if (!localSession(props.sessionId)) return null
-      return renderPanel(view, restoredModel(props.sessionId), props)
+      const session = sessionTarget(props.sessionId)
+      if (!session) return null
+      return renderPanel(view, restoredModel(session.serverId, props.sessionId), props)
     },
     onFocus: (props) => {
-      if (localSession(props.sessionId)) modelFor(props.sessionId).refresh()
+      const session = sessionTarget(props.sessionId)
+      if (session) modelFor(session.serverId, props.sessionId).refresh()
     },
   })
 
   ctx.AddComposerPill({
     id: "memory",
     show: (props) => {
-      if (!localSession(props.sessionId)) return null
-      const model = models.get(props.sessionId)
+      const session = sessionTarget(props.sessionId)
+      if (!session) return null
+      const model = models.get(modelKey(session.serverId, props.sessionId))
       const status = model?.status
       const unavailable = model?.unavailable ?? false
       const detail = model ? pillDetail(status, unavailable, model.updatedAt) : "Open to load"
@@ -127,24 +144,28 @@ module.exports = plugin.defineWindow((ctx) => {
     run: (props) => openSession(props.sessionId),
   })
 
-  ctx.AddDialog({
+  const dialogContribution = ctx.AddDialog({
     id: "memory-global",
     title: "Memory",
     size: "large",
-    render: (view, props) =>
-      globalModel
-        ? renderPanel(view, globalModel, { ...props, placement: "side", active: Dialog.IsOpen("memory-global") })
-        : ui.text("Loading memory…", { pad: 16, color: "text-weak" }),
+    render: (view, props) => {
+      const server = Servers.Current()
+      const model = server ? restoredModel(server, undefined) : undefined
+      return model
+        ? renderPanel(view, model, {
+            ...props,
+            placement: "side",
+            active: Dialog.IsOpen("memory-global"),
+          })
+        : ui.text("Loading memory…", { pad: 16, color: "text-weak" })
+    },
   })
 
-  Server.OnEvent("rpc.opencode-codex-memory.changed", { server: "local" }).Connect(refreshAll)
-  Server.Connected.Connect(refreshAll)
-  Sessions.RoutedChanged.Connect((session) => {
-    if (session && localSession(session.id)) modelFor(session.id).refresh()
-  })
-
-  const routed = Sessions.Routed()
-  if (routed && localSession(routed.id)) modelFor(routed.id).refresh()
-  const timer = setInterval(refreshAll, 30_000)
+  // Desktop scopes a server-delivered plugin's subscription to its origin.
+  Server.OnEvent("rpc.opencode-codex-memory.changed").Connect(refreshCurrent)
+  Server.Connected.Connect(refreshCurrent)
+  Sessions.RoutedChanged.Connect(refreshSession)
+  refreshSession()
+  const timer = setInterval(refreshCurrent, 30_000)
   ctx.Disposing.Connect(() => clearInterval(timer))
 })

@@ -6,19 +6,21 @@ function message(error) {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** Create the cached, synchronous view state for one local session or Home. */
-function createModel(ctx, services, rpc, sessionID, directory) {
-  const callRpc = (method, input, timeout) => rpc(method, input, timeout, directory)
+/** Create the cached, synchronous view state for one session or Home on one server. */
+function createModel(ctx, services, rpc, sessionID, directory, server) {
+  const callRpc = (method, input, timeout) => rpc(method, input, timeout, directory, server)
   const changed = ctx.CreateSignal()
   const searchEditor = ctx.CreateEditor()
   const noteEditor = ctx.CreateEditor()
   const now = () => services.System.Now()
   let disposed = false
+  const active = () => !disposed && services.Servers.Current() === server
   let statusRequest = 0
   let libraryRequest = 0
 
   const model = {
     sessionID,
+    server,
     changed,
     searchEditor,
     noteEditor,
@@ -100,7 +102,7 @@ function createModel(ctx, services, rpc, sessionID, directory) {
     try {
       const status = await callRpc("status", sessionID ? { sessionID } : {}, 5)
       if (disposed || request !== statusRequest) return false
-      if (!isStatus(status)) throw new Error("The local memory service returned an invalid status.")
+      if (!isStatus(status)) throw new Error("The memory service returned an invalid status.")
       const previousVersion = model.status?.sessionVersion
       model.status = status
       model.updatedAt = now()
@@ -154,12 +156,12 @@ function createModel(ctx, services, rpc, sessionID, directory) {
       if (disposed || request !== libraryRequest || model.status?.sessionVersion !== expectedVersion) return
       if (selected) {
         if (!output || typeof output.text !== "string" || !Number.isInteger(output.pages)) {
-          throw new Error("The local memory service returned an invalid document.")
+          throw new Error("The memory service returned an invalid document.")
         }
         library.document = output
       } else {
         if (!output || !Array.isArray(output.items)) {
-          throw new Error("The local memory service returned an invalid library listing.")
+          throw new Error("The memory service returned an invalid library listing.")
         }
         library.listing = { items: output.items, next: output.next ?? null }
       }
@@ -197,6 +199,7 @@ function createModel(ctx, services, rpc, sessionID, directory) {
         model.library.saving ||
         model.unavailable ||
         !model.status ||
+        !active() ||
         model.status.activity === "stopping" ||
         (method !== "setOption" && method !== "setSessionMode" && isRunning(model.status, now()))
       ) {
@@ -205,14 +208,14 @@ function createModel(ctx, services, rpc, sessionID, directory) {
       if (method === "resetMemory") {
         const confirmed = await services.Dialog.ConfirmAsync({
           title: "Reset memory?",
-          body: "This permanently erases all learned memories and notes across projects and memory versions. Session learning preferences are kept.",
+          body: `Server: ${server}\n\nThis permanently erases all learned memories and notes across projects and memory versions. Session learning preferences are kept.`,
           confirmLabel: "Reset memory",
           cancelLabel: "Cancel",
           destructive: true,
         })
         if (
           !confirmed ||
-          disposed ||
+          !active() ||
           model.busy ||
           model.unavailable ||
           !model.status ||
@@ -231,16 +234,18 @@ function createModel(ctx, services, rpc, sessionID, directory) {
         const ok = method === "consolidateNow" ? output?.status === "started" : output?.ok === true
         if (!ok) throw new Error(output?.message || "The server did not apply the request.")
         if (method === "resetMemory") resetLibrary()
-        if (success) services.Toast.Success(success)
+        if (success && active()) services.Toast.Success(success)
         await refreshStatus()
         if (effectiveTab() === "Library") await refreshLibrary()
       } catch (error) {
         if (!disposed) {
           model.error = message(error)
-          services.Toast.Error(
-            method === "retryFailed" ? "Couldn’t start memory retry" : "Memory change failed",
-            message(error),
-          )
+          if (active()) {
+            services.Toast.Error(
+              method === "retryFailed" ? "Couldn’t start memory retry" : "Memory change failed",
+              message(error),
+            )
+          }
         }
       } finally {
         if (!disposed) {
@@ -338,7 +343,8 @@ function createModel(ctx, services, rpc, sessionID, directory) {
     spawn(async () => {
       const library = model.library
       const note = noteEditor.Text().trim()
-      if (library.saving || model.busy || !model.status || model.status.libraryRevision === undefined) return
+      if (!active() || library.saving || model.busy || !model.status || model.status.libraryRevision === undefined)
+        return
       if (!note || note.length > 4000) {
         library.error = "Enter a note of 1–4,000 characters."
         fire()
@@ -364,13 +370,13 @@ function createModel(ctx, services, rpc, sessionID, directory) {
         library.writing = false
         library.notice = "Note saved. A later consolidation can use it."
         fire()
-        services.Toast.Success("Note saved.")
+        if (active()) services.Toast.Success("Note saved.")
         await refreshStatus()
         await refreshLibrary()
       } catch (error) {
         if (!disposed) {
           library.error = `Save not confirmed. Check Notes before trying again. ${message(error)}`
-          services.Toast.Error("Couldn’t save note", message(error))
+          if (active()) services.Toast.Error("Couldn’t save note", message(error))
         }
       } finally {
         if (!disposed) {
@@ -420,12 +426,18 @@ function createModel(ctx, services, rpc, sessionID, directory) {
   model.openSource = () => {
     const id = model.library.selected?.sessionID
     if (!id) return
-    services.Tabs.Open({ server: "local", sessionId: id, focus: true })
+    services.Tabs.Open({ server, sessionId: id, focus: true })
     if (!sessionID) services.Dialog.Close()
   }
 
   model.canAddToDraft = () =>
-    !!(model.library.selected && model.library.document && services.Composer.Active() && services.Composer.Quotable())
+    !!(
+      model.library.selected &&
+      model.library.document &&
+      active() &&
+      services.Composer.Active() &&
+      services.Composer.Quotable()
+    )
 
   model.addToDraft = () => {
     const item = model.library.selected

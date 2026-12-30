@@ -24,10 +24,10 @@ function unwrapResponse(response, method) {
 }
 
 function createRpc(Server) {
-  return async function rpc(method, input = {}, timeout = 10, directory) {
+  return async function rpc(method, input = {}, timeout = 10, directory, server) {
     const resolvedDirectory = typeof directory === "function" ? directory() : directory
     const response = await Server.RpcAsync(RPC_ID, method, input, {
-      server: "local",
+      server,
       timeout,
       ...(resolvedDirectory ? { directory: resolvedDirectory } : {}),
     })

@@ -55,10 +55,10 @@ eligibility.
 
 ### Desktop panel is missing or says “Memory unavailable”
 
-OpenCode Desktop 2.6+ loads the panel from the server it runs. On older
-supported hosts, server/TUI memory remains available but this Psychoscript GUI
-does not load. Select that server and check **Settings → Extensions → Plugins**.
-The plugin must be configured globally and its Desktop UI enabled. If the panel
+The panel requires OpenCode Desktop 2.6+ and, for remote sessions, a Desktop
+version that loads plugins from remote servers. Select the conversation’s
+server in **Settings → Extensions → Plugins**. Check that the plugin is
+configured globally on that server and its Desktop UI is enabled. If the panel
 opens but can't connect, choose **Try connection again**. ACP and browser clients
 can use the [memory tools](usage.md#tools-the-agent-can-use) without a panel.
 
