@@ -63,17 +63,18 @@ module.exports = plugin.defineWindow((ctx) => {
     return undefined
   }
 
-  function refreshCurrent() {
+  let lastRoute
+  function refreshCurrent(onlyIfMoved = false) {
     const server = Servers.Current()
-    for (const model of models.values()) {
-      if (model.server === server) model.refresh()
-    }
-  }
-
-  function refreshSession() {
     // RoutedChanged can omit serverId. Read the full session from the host.
-    const session = Sessions.Routed()
-    if (session) modelFor(session.serverId, session.id).refresh()
+    const session = server ? Sessions.Routed() : null
+    if (session && session.serverId !== server) return
+    const route = JSON.stringify([server, session?.id, session?.directory])
+    if (onlyIfMoved && route === lastRoute) return
+    lastRoute = route
+    if (!server) return
+    if (session) modelFor(server, session.id).refresh()
+    if (Dialog.IsOpen("memory-global")) models.get(modelKey(server, undefined))?.refresh()
   }
 
   function openSession(sessionID) {
@@ -161,11 +162,16 @@ module.exports = plugin.defineWindow((ctx) => {
     },
   })
 
-  // Desktop scopes a server-delivered plugin's subscription to its origin.
-  Server.OnEvent("rpc.opencode-codex-memory.changed").Connect(refreshCurrent)
-  Server.Connected.Connect(refreshCurrent)
-  Sessions.RoutedChanged.Connect(refreshSession)
-  refreshSession()
+  Server.OnEvent("rpc.opencode-codex-memory.changed").Connect((event) => {
+    if (!event?.serverId || event.serverId === Servers.Current()) refreshCurrent()
+  })
+  Server.Connected.Connect(() => refreshCurrent())
+  // RoutedChanged tracks only the session id and directory. Switching between
+  // identical copies on different servers also changes the active tab.
+  const routeChanged = () => refreshCurrent(true)
+  Sessions.RoutedChanged.Connect(routeChanged)
+  Tabs.Changed.Connect(routeChanged)
+  refreshCurrent()
   const timer = setInterval(refreshCurrent, 30_000)
   ctx.Disposing.Connect(() => clearInterval(timer))
 })

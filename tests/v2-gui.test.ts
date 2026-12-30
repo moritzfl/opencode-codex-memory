@@ -257,7 +257,7 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
     expect(calls.every((call) => call.server === "ssh:dev")).toBeTrue()
   })
 
-  test("restored panels and Home keep memory on the originating server", async () => {
+  function setupWindow() {
     const tasks: Promise<unknown>[] = []
     const deferred: (() => unknown)[] = []
     const task = {
@@ -278,15 +278,19 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
     // A copied session ID must not reuse the other server's model or handlers.
     const local = { id: "ses_same", serverId: "local", directory: "/work/local" }
     const remote = { id: "ses_same", serverId: "ssh:dev", directory: "/work/remote" }
-    let current = local
-    let routed: any = null
+    const other = { ...remote, id: "ses_other" }
+    const host = {
+      current: local.serverId as string | null,
+      routed: null as typeof local | null,
+      dialogOpen: false,
+    }
     const calls: any[] = []
     const events = signal()
     const flush = async () => {
       while (tasks.length) await tasks.shift()
     }
     const services: Record<string, any> = {
-      Servers: { Current: () => current.serverId, Changed: signal() },
+      Servers: { Current: () => host.current },
       Server: {
         RpcAsync: async (...args: any[]) => {
           calls.push(args)
@@ -304,14 +308,19 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
       },
       Sessions: {
         Get: (id: string, server?: string) => {
-          return [local, remote].find((s) => s.id === id && s.serverId === (server ?? current.serverId)) ?? null
+          return [local, remote, other].find((s) => s.id === id && s.serverId === (server ?? host.current)) ?? null
         },
-        Routed: () => routed,
+        Routed: () => host.routed,
         RoutedChanged: routedChanged,
       },
       Layout: { OpenPanel: () => {}, PanelState: () => "closed" },
-      Dialog: { Open: () => {}, Close: () => {}, IsOpen: () => true, ConfirmAsync: async () => false },
-      Tabs: { Open: () => {} },
+      Dialog: {
+        Open: () => (host.dialogOpen = true),
+        Close: () => (host.dialogOpen = false),
+        IsOpen: () => host.dialogOpen,
+        ConfirmAsync: async () => false,
+      },
+      Tabs: { Open: () => {}, Changed: signal() },
       Composer: { Directory: () => "/home/project", Active: () => false, Quotable: () => false },
       System: { Now: () => 1_000_000, CopyText: () => {} },
       Toast: { Success: () => {}, Error: () => {} },
@@ -334,7 +343,7 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
         return { Refresh: () => {}, Withdraw: () => {} }
       },
     }
-    const timers: unknown[] = []
+    const timers: (() => void)[] = []
     const entry = loadModule(
       "init.js",
       {
@@ -348,6 +357,29 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
       { "@opencode/plugin": pluginMock, "@opencode/ui": uiMock },
     )
     entry.setup(ctx)
+    expect(timers.length).toBe(1)
+    const view = {
+      Memo: (_key: string, _version: unknown, build: () => unknown) => build(),
+      Handler: (fn: unknown) => fn,
+    }
+    return {
+      contributions,
+      local,
+      remote,
+      other,
+      host,
+      calls,
+      events,
+      services,
+      flush,
+      deferred,
+      tick: timers[0]!,
+      view,
+    }
+  }
+
+  test("restored panels and Home keep memory on the originating server", async () => {
+    const { contributions, local, remote, host, calls, events, services, flush, deferred, view } = setupWindow()
     expect(contributions.command.slash.name).toBe("memory-inspect")
     expect(contributions.panel.enabled(local.id)).toBeTrue()
     expect(contributions.panel.enabled("missing")).toBeFalse()
@@ -361,29 +393,25 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
     expect(launchers(local.id)[0].description).toBe("Saved memory, learning activity, and recall controls")
     expect(launchers("missing")).toHaveLength(0)
 
-    const view = {
-      Memo: (_key: string, _version: unknown, build: () => unknown) => build(),
-      Handler: (fn: unknown) => fn,
-    }
     contributions.panel.render(view, { sessionId: local.id })
     expect(deferred.length).toBe(1)
-    current = remote
+    host.current = remote.serverId
     deferred.shift()!()
     await flush()
     expect(calls).toHaveLength(0)
-    current = local
+    host.current = local.serverId
     contributions.panel.render(view, { sessionId: local.id })
     deferred.shift()!()
     await flush()
     expect(calls[0][3]).toMatchObject({ server: "local", directory: local.directory })
-    const render = () => contributions.panel.render(view, { sessionId: current.id })
+    const render = () => contributions.panel.render(view, { sessionId: local.id })
     findControl(render(), "New note").onPress()
     findControl(render(), "Note").editor.SetText("Local draft")
 
-    current = remote
-    routed = remote
+    host.current = remote.serverId
+    host.routed = remote
     // Desktop 2.7.0 omits serverId from the signal payload.
-    routedChanged.Fire({ id: remote.id, directory: remote.directory })
+    services.Sessions.RoutedChanged.Fire({ id: remote.id, directory: remote.directory })
     await flush()
     expect(contributions.command.enabled()).toBeTrue()
     expect(launchers(remote.id).map((item) => item.title)).toEqual(["Memory"])
@@ -402,17 +430,75 @@ describe("OpenCode 2.6 Psychoscript GUI", () => {
     expect(calls.map((call) => call[1])).toContain("status")
     expect(calls.every((call) => call[3].server === remote.serverId)).toBeTrue()
 
-    routed = null
-    routedChanged.Fire(null)
+    host.routed = null
+    services.Sessions.RoutedChanged.Fire(null)
     contributions.command.run()
     await flush()
     expect(calls.at(-1)?.[3]).toMatchObject({ server: remote.serverId, directory: "/home/project" })
-    current = local
-    connected.Fire(true)
+    host.current = local.serverId
+    services.Server.Connected.Fire(true)
     contributions.command.run()
     await flush()
     expect(calls.at(-1)?.[3]).toMatchObject({ server: "local", directory: "/home/project" })
-    expect(timers.length).toBe(1)
+  })
+
+  test("a server switch alone refreshes the pill even when the session id and directory are unchanged", async () => {
+    const { contributions, local, remote, host, calls, services, flush } = setupWindow()
+    remote.directory = local.directory
+    host.routed = local
+    services.Sessions.RoutedChanged.Fire(local)
+    await flush()
+    calls.length = 0
+
+    // RoutedChanged only tracks id and directory. Tabs.Changed also tracks the active server.
+    host.routed = remote
+    host.current = remote.serverId
+    services.Tabs.Changed.Fire()
+    await flush()
+    expect(calls[0]?.[3]).toMatchObject({ server: remote.serverId, directory: remote.directory })
+    expect(contributions.pill.show({ sessionId: remote.id }).label).toContain("Recall on")
+    calls.length = 0
+    services.Tabs.Changed.Fire()
+    services.Sessions.RoutedChanged.Fire(remote)
+    await flush()
+    expect(calls).toHaveLength(0)
+  })
+
+  test("events and polling refresh only the routed conversation or open Home dialog", async () => {
+    const { contributions, remote, other, host, calls, services, events, flush, tick } = setupWindow()
+    host.current = remote.serverId
+    contributions.command.run()
+    await flush()
+    calls.length = 0
+    tick()
+    await flush()
+    expect(calls[0]?.[2]).toEqual({})
+    services.Dialog.Close()
+    calls.length = 0
+    tick()
+    await flush()
+    expect(calls).toHaveLength(0)
+
+    for (const session of [remote, other]) {
+      host.routed = session
+      services.Sessions.RoutedChanged.Fire(session)
+      await flush()
+    }
+    calls.length = 0
+    events.Fire({ serverId: "local" })
+    await flush()
+    expect(calls).toHaveLength(0)
+    for (const refresh of [
+      tick,
+      () => events.Fire({ serverId: remote.serverId }),
+      () => services.Server.Connected.Fire(true),
+    ]) {
+      refresh()
+      await flush()
+      expect(calls.filter((call) => call[1] === "status").map((call) => call[2])).toEqual([{ sessionID: other.id }])
+      expect(calls.every((call) => call[3].server === remote.serverId && call[2].sessionID === other.id)).toBeTrue()
+      calls.length = 0
+    }
   })
 
   test("library cards stack label, title, and excerpt vertically", () => {
