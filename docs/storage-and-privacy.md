@@ -2,9 +2,9 @@
 
 [Documentation home](../README.md#start-here)
 
-Memory is stored on your machine as Markdown files and plugin-owned SQLite
-databases. You can inspect it with ordinary file tools. This page covers the
-data layout, backups, relocation, removal, and what reaches your model provider.
+The plugin stores memory as Markdown files and SQLite databases on the
+OpenCode server that hosts the conversation. For remote sessions, the paths
+below refer to that server. Back up the files there before resetting memory.
 
 ## Where your data lives
 

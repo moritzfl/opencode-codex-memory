@@ -7,7 +7,7 @@
 OpenCode Codex Memory is a faithful TypeScript port of the memory system in
 [OpenAI Codex](https://github.com/openai/codex), adapted to [OpenCode](https://opencode.ai).
 It uses OpenCode’s configured models to extract project conventions and
-decisions from past sessions, consolidate them into local Markdown files,
+decisions from past sessions, consolidate them into Markdown files,
 and bring relevant context into new conversations.
 
 The [Memory panel](./docs/usage.md#memory-panel) opens directly in OpenCode
@@ -23,9 +23,9 @@ No separate memory service, Codex subscription, or OpenAI account is required.
 
 Requires **OpenCode 2.4.4 or newer** for the server and terminal
 (`opencode --version`). The Desktop Memory panel requires **OpenCode 2.6.0 or
-newer**; older supported hosts keep the server/TUI parts but do not load this
-Psychoscript GUI. Source builds and standalone Bun hosts require **Bun 1.4.0 or
-newer**. Add this entry to `plugins` in the global
+newer**. To load the panel from a [remote server](./docs/usage.md#memory-panel),
+use **2.6.6 or newer** on both ends. Source builds and standalone Bun hosts
+require **Bun 1.4.0 or newer**. Add this entry to `plugins` in the global
 `~/.config/opencode/opencode.jsonc` or `opencode.json` (under
 `$XDG_CONFIG_HOME/opencode` if set). Existing settings and plugins stay as they are.
 For upgrades from an older host, see [Upgrading to 1.0](./docs/troubleshooting.md#upgrading-to-10).
@@ -45,7 +45,8 @@ than starting a second runtime. Upgrading from a release without runtime-owner
 coordination also requires one full restart; see
 [Apply and verify changes](./docs/configuration.md#apply-and-verify-changes).
 Background learning makes additional calls to the configured model providers.
-The plugin stores memory locally in Markdown files and a small SQLite database.
+The plugin stores memory in Markdown files and SQLite databases on the
+OpenCode server that hosts the conversation.
 
 **Memory V1 is the default; Memory V2 is opt-in.** Both run on the same OpenCode
 host. See [Choose a memory version](./docs/memory-versions.md#which-version-do-i-need)

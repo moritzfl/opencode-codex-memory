@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The Desktop Memory panel now follows the conversation’s server for notes,
+  source links, settings, and resets. Switching servers keeps drafts separate,
+  even when both servers have a copy of the same conversation.
+
 ## [1.0.4] - 2026-12-27
 
 ### Changed

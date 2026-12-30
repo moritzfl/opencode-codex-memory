@@ -55,12 +55,17 @@ eligibility.
 
 ### Desktop panel is missing or says “Memory unavailable”
 
-The panel requires OpenCode Desktop 2.6+ and, for remote sessions, a Desktop
-version that loads plugins from remote servers. Select the conversation’s
-server in **Settings → Extensions → Plugins**. Check that the plugin is
-configured globally on that server and its Desktop UI is enabled. If the panel
-opens but can't connect, choose **Try connection again**. ACP and browser clients
-can use the [memory tools](usage.md#tools-the-agent-can-use) without a panel.
+The panel requires OpenCode Desktop 2.6+. Desktop and the remote server both
+need [2.6.6+](https://github.com/anomalyco/opencode/releases/tag/v2.6.6) to
+load the panel from that server. Use
+[2.6.7+](https://github.com/anomalyco/opencode/releases/tag/v2.6.7)
+for stricter isolation between servers.
+
+Select the conversation’s server in **Settings → Extensions → Plugins**.
+Check that the plugin is configured globally on that server and its Desktop
+UI is enabled. If the panel opens but can't connect, choose **Activity →
+Try connection again**. ACP and browser clients can use the
+[memory tools](usage.md#tools-the-agent-can-use) without a panel.
 
 ### Configuration reload conflicts
 
