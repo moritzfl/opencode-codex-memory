@@ -174,13 +174,12 @@ function headline(status, unavailable, now = Date.now()) {
     return {
       title: "Memory unavailable",
       description: status
-        ? "Showing the last known status. Refresh to reconnect to the local OpenCode service."
-        : "Refresh to reconnect to the local OpenCode service.",
+        ? "Showing the last known status. Refresh to reconnect to the OpenCode service."
+        : "Refresh to reconnect to the OpenCode service.",
       tone: "danger",
     }
   }
-  if (!status)
-    return { title: "Loading memory status…", description: "Reading the local memory service.", tone: undefined }
+  if (!status) return { title: "Loading memory status…", description: "Reading the memory service.", tone: undefined }
   if (status.activity === "stopping") {
     return { title: "Memory is stopping", description: "Wait for OpenCode to reconnect.", tone: "warning" }
   }

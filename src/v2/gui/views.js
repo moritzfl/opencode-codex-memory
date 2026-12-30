@@ -415,7 +415,7 @@ function renderSettings(view, model) {
 }
 
 function renderPanel(view, model, props = {}) {
-  const key = `memory-${model?.sessionID ?? "global"}-${props.placement ?? "side"}`
+  const key = `memory-${model?.server}-${model?.sessionID ?? "global"}-${props.placement ?? "side"}`
   if (!model) return view.Memo(key, "loading", () => ui.text("Loading memory…", MUTED, { pad: 16 }))
   const version = [
     model.changed.Version(),

@@ -68,9 +68,11 @@ another window can appear here too.
 
 - **Desktop (OpenCode 2.6+):** Click **Memory** above the composer, or add the
   **Memory** tab from the side panel’s **+** menu. Narrow windows open Memory
-  in its own view. Configure the plugin globally in `opencode.json(c)` so
-  Desktop can load its GUI. The panel appears in sessions on Desktop’s own
-  server. **Inspect memory** from Home opens the global view.
+  in its own view. Configure the plugin globally in `opencode.json(c)` on
+  each server. For remote sessions, Desktop needs to support loading plugins
+  from that server. The panel uses the conversation’s server, including for
+  notes, settings and resets. **Inspect memory** from Home opens the current
+  server’s global view.
 - **Terminal:** A compact **Memory** indicator appears in the sidebar.
 - **ACP and browser:** Ask the agent to use the
   [memory tools](#tools-the-agent-can-use).
