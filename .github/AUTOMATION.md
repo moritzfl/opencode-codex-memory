@@ -69,6 +69,10 @@ A Copilot session commits in the name of the account that started it. Once the s
 workflow re-authors those commits as the bot account and keeps Copilot as co-author. The automation's own commits use
 the bot account too. Re-authored commits lose GitHub's Verified badge.
 
+Bot commits use Conventional Commits. The fix agent's temporary checkout runs a `prepare-commit-msg` hook before
+publication. It preserves subjects such as `fix(memory): keep session IDs on resume` and adds `fix(drift):` to plain
+subjects. Copilot re-authoring applies the same rule, using `docs(drift):` for findings-only commits.
+
 GitHub holds workflows for approval after Copilot pushes. The result workflow then starts CI itself and rebuilds
 "What this PR changes", but only when the branch itself changed nothing in `.github/`; otherwise it asks for approval.
 Bot pushes run workflows without approval, so publication and maintenance never push a branch that changes `.github/`.
