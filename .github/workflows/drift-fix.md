@@ -143,6 +143,11 @@ pre-agent-steps:
       git show "$base:codex-map.yaml" > "$evidence/base.yaml"
       node --experimental-strip-types "$evidence/tools/codex-drift-agent.ts" prepare "$evidence/base.yaml" "$HEAD" "$evidence"
       bun install --frozen-lockfile
+      # gh-aw publishes the local commit messages. Use the hook from the trusted, read-only tools copy.
+      mkdir -p "$evidence/hooks"
+      chmod +x "$evidence/tools/drift/commit.ts"
+      ln -s ../tools/drift/commit.ts "$evidence/hooks/prepare-commit-msg"
+      git config --local core.hooksPath "$evidence/hooks"
 ---
 
 # Drift fix
@@ -167,7 +172,8 @@ a blocker says otherwise.
    fails without it. Only `src/`, `tests/`, `docs/` and `README.md` can be pushed. Never edit `codex-map.yaml`.
 3. Run `export PATH=/tmp/drift/tools/bin:$PATH`, then `bun run format`, `bun run typecheck` and `bun test` and
    fix what they report. (`bun` is not on the sandbox PATH otherwise.)
-4. Commit on the current branch: a plain-language subject stating the outcome, and a body of one to three
-   sentences saying why. Maintainers read these in the PR description and the audit comment.
+4. Commit on the current branch using Conventional Commits. Name the affected area and state the outcome in the
+   imperative, e.g. `fix(memory): keep session IDs on resume`. Use `docs(scope):` or `test(scope):` for standalone
+   docs or tests. Explain why in one to three body sentences for the PR description and the audit comment.
 5. Call `push_to_pull_request_branch` once with pull request number ${{ github.event.inputs.pull_request }}. If
    there is nothing you can correctly change, call `noop` and say why instead. Never merge.

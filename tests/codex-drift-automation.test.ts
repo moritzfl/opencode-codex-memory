@@ -420,6 +420,10 @@ describe("automatic Copilot Agent Task", () => {
     expect(payload.prompt).toContain("inspect local code and tests")
     expect(payload.prompt).toContain("concrete compatibility or behavior implications")
     expect(payload.prompt).toContain("mapping notes and codex-map.yaml provenance")
+    expect(payload.prompt).toContain("Conventional Commits")
+    expect(payload.prompt).toContain("docs(drift): record audit findings")
+    expect(payload.prompt).toContain("fix(memory): keep session IDs on resume")
+    expect(payload.prompt).not.toContain("plain-language subject")
     expect(payload.prompt).toContain("exact commands and results")
     expect(payload.prompt).toContain("complete audit findings in the completed task's visible status output")
     expect(payload.prompt).toContain("including when no implementation changes are needed")
@@ -639,39 +643,88 @@ test("drift pushes use the bot token, not the checkout's", () => {
   }
 })
 
+test("the drift fix workflow formats local commits before gh-aw publishes them", () => {
+  const workflow = fs.readFileSync(path.join(import.meta.dir, "../.github/workflows/drift-fix.md"), "utf8")
+  const setup = workflow.match(
+    /mkdir -p "\$evidence\/hooks"[\s\S]*?git config --local core\.hooksPath "\$evidence\/hooks"/,
+  )
+  expect(setup).not.toBeNull()
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "drift-fix-"))
+  try {
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" })
+    git("init", "-qb", "main")
+    fs.cpSync(path.join(import.meta.dir, "../scripts"), path.join(dir, "tools"), { recursive: true })
+    fs.writeFileSync(path.join(dir, "package.json"), '{"type":"module"}')
+    execFileSync("bash", ["-euc", setup![0]], { cwd: dir, env: { ...process.env, evidence: dir } })
+
+    const body = "Later resumes can lose summaries.\n\nKeep the original cursor."
+    for (const [subject, expected] of [
+      ["Deduplicate recalled memories on resume", "fix(drift): deduplicate recalled memories on resume"],
+      ["Memory replies can be empty", "fix(drift): memory replies can be empty"],
+      ["Fix(memory):handle broken replies", "fix(memory): handle broken replies"],
+      ["fix(memory)!: change recall", "fix(memory)!: change recall"],
+      ["docs: explain recall", "docs: explain recall"],
+    ]) {
+      git("commit", "--allow-empty", "--no-verify", "-qm", subject, "-m", body)
+      expect(git("log", "-1", "--format=%B").trimEnd()).toBe(`${expected}\n\n${body}`)
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test("Copilot's commits are re-authored as the bot", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "drift-author-"))
   const owner = "1+owner@users.noreply.github.com"
   const copilot = "Co-authored-by: copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>"
   const git = (...args: string[]) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim()
-  const commit = (subject: string, author: string, body = "") => {
-    fs.writeFileSync(`${dir}/${subject}`, subject)
-    git("add", subject)
+  const commit = (subject: string, author: string, body = "", file = "code.ts") => {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
+    fs.writeFileSync(path.join(dir, file), subject)
+    git("add", file)
     git("-c", "user.name=c", "-c", "user.email=c@c", "commit", "-qm", subject, "-m", body, `--author=a <${author}>`)
     return git("rev-parse", "HEAD")
   }
+  let base = ""
   const log = (head: string) => git("log", "--reverse", "--format=%s|%ae|%ce|%T", `${base}..${head}`).split("\n")
-  git("init", "-qb", "main")
-  const base = commit("base", "h@h")
-  const reference = commit("reference", "h@h")
-  expect(reauthor(dir, base, reference, "owner", "bot", "2+bot@x")).toBe(reference)
-  commit("audit", owner, copilot)
-  commit("direct", "198982749+Copilot@users.noreply.github.com", `Co-authored-by: me <${owner}>`)
-  const head = commit("human", "h@h")
-  const trees = log(head).map((line) => line.split("|")[3])
+  try {
+    git("init", "-qb", "main")
+    base = commit("base", "h@h")
+    const reference = commit("reference", "h@h", "", "codex-map.yaml")
+    expect(reauthor(dir, base, reference, "owner", "bot", "2+bot@x")).toBe(reference)
+    commit("Record audit findings", owner, copilot, "codex-map.yaml")
+    commit(
+      "Handle broken replies",
+      "198982749+Copilot@users.noreply.github.com",
+      `Why.\n\nCo-authored-by: me <${owner}>`,
+    )
+    commit("test(memory): cover broken replies", owner, copilot)
+    const head = commit("human", "h@h")
+    const trees = log(head).map((line) => line.split("|")[3])
 
-  const rewritten = reauthor(dir, base, head, "owner", "bot", "2+bot@x")
-  expect(log(rewritten)).toEqual(
-    ["reference|h@h|c@c", "audit|2+bot@x|2+bot@x", "direct|2+bot@x|2+bot@x", "human|h@h|c@c"].map(
-      (line, i) => `${line}|${trees[i]}`,
-    ),
-  )
-  // Everything before Copilot's first commit keeps its identity.
-  expect(git("rev-parse", `${rewritten}~3`)).toBe(reference)
-  const messages = git("log", "--format=%B", `${base}..${rewritten}`)
-  expect(messages.includes(owner)).toBe(false)
-  expect(messages.split(copilot).length).toBe(3)
-  expect(reauthor(dir, base, rewritten, "owner", "bot", "2+bot@x")).toBe(rewritten)
+    const rewritten = reauthor(dir, base, head, "owner", "bot", "2+bot@x")
+    expect(log(rewritten)).toEqual(
+      [
+        "reference|h@h|c@c",
+        "docs(drift): record audit findings|2+bot@x|2+bot@x",
+        "fix(drift): handle broken replies|2+bot@x|2+bot@x",
+        "test(memory): cover broken replies|2+bot@x|2+bot@x",
+        "human|h@h|c@c",
+      ].map((line, i) => `${line}|${trees[i]}`),
+    )
+    // Everything before Copilot's first commit keeps its identity.
+    expect(git("rev-parse", `${rewritten}~4`)).toBe(reference)
+    expect(git("log", "-1", "--format=%B", `${rewritten}~2`)).toBe(
+      `fix(drift): handle broken replies\n\nWhy.\n\n${copilot}`,
+    )
+    const messages = git("log", "--format=%B", `${base}..${rewritten}`)
+    expect(messages.includes(owner)).toBe(false)
+    expect(messages.split(copilot).length).toBe(4)
+    expect(reauthor(dir, base, rewritten, "owner", "bot", "2+bot@x")).toBe(rewritten)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test("drift workflows commit as the bot and re-author only finished, unchanged-workflow branches", () => {

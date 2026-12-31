@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { botCommitMessage } from "./drift/commit.ts"
 
 const COPILOT = "198982749+Copilot@users.noreply.github.com"
 const TRAILER = `Co-authored-by: copilot-swe-agent[bot] <${COPILOT}>`
@@ -31,6 +32,8 @@ export function reauthor(cwd: string, base: string, head: string, owner: string,
     let message = `${body!.trimEnd()}\n`
     if (fromCopilot) {
       message = `${message.replace(accountTrailer, "").trimEnd()}\n`
+      const files = git(["diff", "--name-only", parent!, sha]).trim()
+      message = botCommitMessage(message, /^codex-map\.yaml$/.test(files) ? "docs" : "fix")
       if (!copilotTrailer.test(message)) message += `\n${TRAILER}\n`
     }
     const commit = git(["commit-tree", tree!, "-p", newParent, "-F", "-"], message, {
